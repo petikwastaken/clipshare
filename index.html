@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aplikace - Discord Auth Dev</title>
+    <style>
+        body { font-family: sans-serif; margin: 2rem; }
+        .card { border: 1px solid #ccc; padding: 1rem; max-width: 400px; border-radius: 8px; }
+        button { cursor: pointer; padding: 0.5rem 1rem; }
+    </style>
+</head>
+<body>
+
+    <div class="card">
+        <h1>Moje Aplikace</h1>
+        <!-- Sem skript dynamicky vykreslí tlačítko pro login nebo profil -->
+        <div id="auth-status">Načítám stav přihlášení...</div>
+    </div>
+
+    <script>
+        // Adresa našeho Flask API backendu
+        const BACKEND_URL = "http://127.0.0.1:5000";
+
+        /**
+         * Zjistí od Backendu, zda je uživatel přihlášen.
+         */
+        async function checkAuthentication() {
+            const statusContainer = document.getElementById("auth-status");
+
+            try {
+                // { credentials: "include" } je ZÁSADNÍ:
+                // Říká prohlížeči, aby s požadavkem poslal i Session Cookie z Backendu.
+                const response = await fetch(`${BACKEND_URL}/api/me`, { 
+                    method: "GET",
+                    credentials: "include" 
+                });
+
+                if (response.ok) {
+                    const data = await response.json();
+                    renderLoggedInUI(data.user);
+                } else {
+                    renderLoggedOutUI();
+                }
+            } catch (error) {
+                console.error("Chyba při komunikaci s backendem:", error);
+                statusContainer.innerHTML = `<p style="color:red;">Backend není dostupný (${BACKEND_URL})</p>`;
+            }
+        }
+
+        /**
+         * Vykreslí rozhraní pro PŘIHLÁŠENÉHO uživatele
+         */
+        function renderLoggedInUI(user) {
+            const statusContainer = document.getElementById("auth-status");
+            statusContainer.innerHTML = `
+                <p>Přihlášen jako: <strong>${user.username}</strong></p>
+                <p><small>Discord ID: ${user.id}</small></p>
+                <button onclick="handleLogout()">Odhlásit se</button>
+            `;
+        }
+
+        /**
+         * Vykreslí rozhraní pro NEPŘIHLÁŠENÉHO uživatele
+         */
+        function renderLoggedOutUI() {
+            const statusContainer = document.getElementById("auth-status");
+            // Tlačítko/odkaz přímo přesměruje prohlížeč na /login endpoint na Flasku
+            statusContainer.innerHTML = `
+                <p>Nejste přihlášeni.</p>
+                <a href="${BACKEND_URL}/login">
+                    <button>Přihlásit přes Discord</button>
+                </a>
+            `;
+        }
+
+        /**
+         * Zavolá logout endpoint na backendu a obnoví stránku
+         */
+        async function handleLogout() {
+            try {
+                await fetch(`${BACKEND_URL}/logout`, { 
+                    method: "POST",
+                    credentials: "include" 
+                });
+                // Po odhlášení načteme znovu stav
+                checkAuthentication();
+            } catch (error) {
+                alert("Odhlášení selhalo.");
+            }
+        }
+
+        // Při načtení HTML stránky ihned ověříme stav přihlášení
+        checkAuthentication();
+    </script>
+</body>
+</html>
