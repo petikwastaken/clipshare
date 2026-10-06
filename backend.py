@@ -2,10 +2,13 @@ import os
 from pathlib import Path
 import requests
 from dotenv import load_dotenv
-from flask import Flask, redirect, request, jsonify, session
+from flask import Flask, redirect, request, jsonify
 from flask_cors import CORS
 import secrets
-
+from psycopg_pool import ConnectionPool
+from psycopg.rows import dict_row
+import atexit
+from datetime import datetime, timedelta, timezone
 # ==============================================================================
 # 1. KONFIGURACE A INICIALIZACE
 # ==============================================================================
@@ -15,12 +18,26 @@ SCRIPT_DIR: Path = Path(__file__).resolve().parent
 load_dotenv(SCRIPT_DIR / ".env")
 
 app = Flask(__name__)
+app.config.update(
+    SESSION_COOKIE_SAMESITE='Lax', # Dovolí předat cookie po přesměrování z Discordu
+    SESSION_COOKIE_HTTPONLY=True,
+)
+# URL do DB s user:pass
+DATABASE_URL = os.environ["DATABASE_URL"]
+pool = ConnectionPool(
+    conninfo=DATABASE_URL,
+    min_size=1,       # Šetří paměť na Azure (drží jen jedno trvalé spojení)
+    max_size=10,      # Bezpečný strop, který nikdy nepřekročí limity databáze
+    kwargs={"row_factory": dict_row}  # Výsledky budou rovnou jako čitelné slovníky (dict)
+)
+atexit.register(pool.close) # po ukonceni/crashi BE se ukonci veskere pripojeni k DB
 
-# Klíč pro kryptografické podepisování Session Cookies (nutné pro session["user"])
-app.secret_key = os.environ["FLASK_SECRET_KEY"]
 
 # FRONTEND ADRESA: Kde běží tvůj statický web (např. přes python -m http.server 8000)
 FRONTEND_URL = "http://127.0.0.1:8000"
+# Kam Discord přesměruje uživatele po schválení přihlášení (musí odpovídat nastavení v Discord Portálu)
+REDIRECT_URI = "http://127.0.0.1:5000/callback"
+
 
 # CONFIG CORS:
 # - origins: Dovolí volání API pouze z adresy nášho Frontendu.
@@ -32,9 +49,6 @@ CORS(app, origins=[FRONTEND_URL], supports_credentials=True)
 CLIENT_ID = os.environ["DISCORD_CLIENT_ID"]
 CLIENT_SECRET = os.environ["DISCORD_CLIENT_SECRET"]
 
-# Kam Discord přesměruje uživatele po schválení přihlášení (musí odpovídat nastavení v Discord Portálu)
-REDIRECT_URI = "http://127.0.0.1:5000/callback"
-
 # Discord API endpointy
 DISCORD_AUTHORIZE_URL = "https://discord.com/oauth2/authorize"
 DISCORD_TOKEN_URL = "https://discord.com/api/oauth2/token"
@@ -44,18 +58,31 @@ DISCORD_USER_URL = "https://discord.com/api/users/@me"
 # ==============================================================================
 # 2. REST API ENDPOINTY PRO FRONTEND
 # ==============================================================================
-
 @app.route("/api/me", methods=["GET"])
 def get_me():
     """
     Ověření stavu přihlášení uživatele.
     Frontend tento endpoint volá hned po načtení stránky.
     """
-    user = session.get("user")
-    
+
+    client_token = request.cookies.get("relace")
+    print(f"Klientuv cookie je: {client_token}")
     # Pokud v session není uživatel, vrátíme HTTP 401 Unauthorized
-    if not user:
-        return jsonify({"authenticated": False}), 401
+    
+    with pool.connection() as c:
+        user = c.execute("SELECT * FROM sessions WHERE token_hash = %s", (client_token,)).fetchone()
+    if not user: # pokud uzivatel neni prihlasek tak 401 UNAUTHORIZED
+        response = jsonify({"authenticated": False})
+        response.delete_cookie("relace")
+        return response, 401
+
+    with pool.connection() as c:
+        username = c.execute("SELECT * FROM users WHERE discord_uid = %s", (user["discord_uid"],)).fetchone()
+
+    user = {
+        "id": user["discord_uid"],        # ID z Discordu (např. string "123456789")
+        "username": username["username"]    # Jméno uživatele
+    }
     
     # Uživatel je přihlášen, vrátíme jeho profil
     return jsonify({
@@ -67,9 +94,14 @@ def get_me():
 @app.route("/logout", methods=["POST"])
 def logout():
     """Smaže uživatelskou relaci (odhlásí uživatele)."""
-    session.clear()
-    return jsonify({"success": True}), 200
-
+    user = request.cookies.get("relace")
+    with pool.connection() as c:
+        c.execute("DELETE FROM sessions WHERE token_hash = %s", (user,))
+       
+    # Přímo na ní smažeme cookie a rovnou vrátíme (status 200 je automaticky)
+    response = jsonify({"success": True})
+    response.delete_cookie("relace")
+    return response
 
 # ==============================================================================
 # 3. DISCORD OAUTH2 FLOW (PŘESMĚROVÁNÍ)
@@ -94,14 +126,8 @@ def login():
     
     return redirect(prepared_request.url)
 
-
 @app.route("/callback", methods=["GET"])
 def callback():
-    """
-    KROK 2: Návrat z Discordu.
-    Discord přesměruje uživatele zpět sem s dočasným kódem v URL (/callback?code=XYZ).
-    Backend tento kód vymění za Access Token a získá data o uživateli.
-    """
     code = request.args.get("code")
     if not code:
         return jsonify({"error": "Autorizační kód nebyl dodán."}), 400
@@ -129,17 +155,28 @@ def callback():
         return jsonify({"error": "Selhalo načtení uživatelského profilu z Discordu."}), 400
 
     discord_user = user_response.json()
+    print(discord_user)
+    # --- C) Vygenerování tokenu a uložení na BE ---
+    token = secrets.token_urlsafe(32)
+    # Vypočítá aktuální čas + 24 hodin (v UTC zóně)
+    vypocitany_exp_cas = datetime.now(timezone.utc) + timedelta(hours=24)
+    with pool.connection() as c:
+        c.execute(
+        "INSERT INTO sessions (discord_uid, token_hash, created_at, expires_at) VALUES (%s, %s, %s, %s)",
+        (discord_user["id"], token, datetime.now(timezone.utc),vypocitany_exp_cas)
+    )
+    # --- D) Vytvoření Response objektu a nastavení čisté cookie ---
+    response = redirect(FRONTEND_URL)
+    response.set_cookie(
+        key="relace",
+        value=token,
+        httponly=True,   # Ochrana před XSS
+        samesite="Lax",  # Projde po redirectu z Discordu
+        secure=False,    # V produkci s HTTPS změň na True
+        max_age=86400    # 24 hodin
+    )
 
-    # --- C) Uložení potřebných dat do Flask Session (Cookie) ---
-    session["user"] = {
-        "id": discord_user["id"],
-        "username": discord_user["username"],
-        "avatar": discord_user.get("avatar"),
-    }
-
-    # --- D) Přesměrování zpět na FRONTEND ---
-    # Po úspěšném přihlášení vrátíme uživatele z backendu zpět na vizuální stránku FE
-    return redirect(FRONTEND_URL)
+    return response
 
 
 # ==============================================================================
