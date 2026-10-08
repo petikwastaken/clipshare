@@ -9,6 +9,8 @@ from psycopg_pool import ConnectionPool
 from psycopg.rows import dict_row
 import atexit
 from datetime import datetime, timedelta, timezone
+from functools import wraps
+import hashlib
 # ==============================================================================
 # 1. KONFIGURACE A INICIALIZACE
 # ==============================================================================
@@ -32,12 +34,10 @@ pool = ConnectionPool(
 )
 atexit.register(pool.close) # po ukonceni/crashi BE se ukonci veskere pripojeni k DB
 
-
 # FRONTEND ADRESA: Kde běží tvůj statický web (např. přes python -m http.server 8000)
 FRONTEND_URL = "http://127.0.0.1:8000"
 # Kam Discord přesměruje uživatele po schválení přihlášení (musí odpovídat nastavení v Discord Portálu)
 REDIRECT_URI = "http://127.0.0.1:5000/callback"
-
 
 # CONFIG CORS:
 # - origins: Dovolí volání API pouze z adresy nášho Frontendu.
@@ -54,11 +54,49 @@ DISCORD_AUTHORIZE_URL = "https://discord.com/oauth2/authorize"
 DISCORD_TOKEN_URL = "https://discord.com/api/oauth2/token"
 DISCORD_USER_URL = "https://discord.com/api/users/@me"
 
+def login_required(f):
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        client_token = request.cookies.get("relace")
+        termination = False
+        if client_token:
+            session_hash = hashlib.sha256(client_token.encode('utf-8')).hexdigest()
+            with pool.connection() as c:
+                user = c.execute("SELECT * FROM sessions WHERE token_hash = %s", (session_hash,)).fetchone()
+            if user:
+                if datetime.fromisoformat(str(user["expires_at"])) < datetime.now(timezone.utc):
+                    print("Uzivatelova session cookie neni platna! 401")
+                    termination = True
+                else:
+                    c.execute("UPDATE sessions SET last_used_at = %s WHERE token_hash = %s", (datetime.utcnow(), session_hash))
+                    print("Uzivatel autentizovan!")
+            else:
+                print("Uzivatelova session cookie neni v session DB! 401")
+                termination = True
+        else:
+            print("Uzivatel nema session cookie! 401")
+            termination = True       
 
+                
+        if termination == True:
+            response = jsonify({"authenticated": False})
+            response.delete_cookie(
+            key="relace",
+            path="/",
+            samesite="Lax",
+            httponly=True,
+            secure=False
+            )
+            return response, 401
+            
+            
+        return f(*args, **kwargs)
+    return decorated_function
 # ==============================================================================
 # 2. REST API ENDPOINTY PRO FRONTEND
 # ==============================================================================
 @app.route("/api/me", methods=["GET"])
+@login_required
 def get_me():
     """
     Ověření stavu přihlášení uživatele.
@@ -66,41 +104,41 @@ def get_me():
     """
 
     client_token = request.cookies.get("relace")
-    print(f"Klientuv cookie je: {client_token}")
-    # Pokud v session není uživatel, vrátíme HTTP 401 Unauthorized
-    
+    token_hash = hashlib.sha256(client_token.encode('utf-8')).hexdigest()
     with pool.connection() as c:
-        user = c.execute("SELECT * FROM sessions WHERE token_hash = %s", (client_token,)).fetchone()
-    if not user: # pokud uzivatel neni prihlasek tak 401 UNAUTHORIZED
-        response = jsonify({"authenticated": False})
-        response.delete_cookie("relace")
-        return response, 401
-
-    with pool.connection() as c:
-        username = c.execute("SELECT * FROM users WHERE discord_uid = %s", (user["discord_uid"],)).fetchone()
-
-    user = {
-        "id": user["discord_uid"],        # ID z Discordu (např. string "123456789")
-        "username": username["username"]    # Jméno uživatele
+        session = c.execute("SELECT * FROM sessions WHERE token_hash = %s", (token_hash,)).fetchone()
+        user = c.execute("SELECT * FROM users WHERE discord_uid = %s", (session["discord_uid"],)).fetchone()
+        
+    user_data = {
+        "id": session["discord_uid"],
+        "username": user["username"]
     }
     
-    # Uživatel je přihlášen, vrátíme jeho profil
     return jsonify({
         "authenticated": True,
-        "user": user
+        "user": user_data
     }), 200
 
 
 @app.route("/logout", methods=["POST"])
+@login_required
 def logout():
     """Smaže uživatelskou relaci (odhlásí uživatele)."""
-    user = request.cookies.get("relace")
+    session = request.cookies.get("relace")
+    print(session)
     with pool.connection() as c:
-        c.execute("DELETE FROM sessions WHERE token_hash = %s", (user,))
+        session_hash = hashlib.sha256(session.encode('utf-8')).hexdigest()
+        c.execute("DELETE FROM sessions WHERE token_hash = %s", (session_hash,))
        
     # Přímo na ní smažeme cookie a rovnou vrátíme (status 200 je automaticky)
     response = jsonify({"success": True})
-    response.delete_cookie("relace")
+    response.delete_cookie(
+    key="relace",
+    path="/",
+    samesite="Lax",
+    httponly=True,
+    secure=False
+    )
     return response
 
 # ==============================================================================
@@ -155,25 +193,25 @@ def callback():
         return jsonify({"error": "Selhalo načtení uživatelského profilu z Discordu."}), 400
 
     discord_user = user_response.json()
-    print(discord_user)
     # --- C) Vygenerování tokenu a uložení na BE ---
-    token = secrets.token_urlsafe(32)
+    new_token = secrets.token_urlsafe(32)
+    new_token_hashed = hashlib.sha256(new_token.encode('utf-8')).hexdigest()
     # Vypočítá aktuální čas + 24 hodin (v UTC zóně)
     vypocitany_exp_cas = datetime.now(timezone.utc) + timedelta(hours=24)
     with pool.connection() as c:
         c.execute(
-        "INSERT INTO sessions (discord_uid, token_hash, created_at, expires_at) VALUES (%s, %s, %s, %s)",
-        (discord_user["id"], token, datetime.now(timezone.utc),vypocitany_exp_cas)
+        "INSERT INTO sessions (discord_uid, token_hash, created_at, expires_at, last_used_at, ip_address, user_agent) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+        (discord_user["id"], new_token_hashed, datetime.now(timezone.utc),vypocitany_exp_cas, datetime.now(timezone.utc), request.remote_addr,request.headers.get('User-Agent'))
     )
     # --- D) Vytvoření Response objektu a nastavení čisté cookie ---
     response = redirect(FRONTEND_URL)
     response.set_cookie(
         key="relace",
-        value=token,
+        value=new_token,
         httponly=True,   # Ochrana před XSS
         samesite="Lax",  # Projde po redirectu z Discordu
         secure=False,    # V produkci s HTTPS změň na True
-        max_age=86400    # 24 hodin
+        max_age=86400    # 86400 = 24 hodin
     )
 
     return response
