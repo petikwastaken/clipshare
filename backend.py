@@ -11,6 +11,7 @@ import atexit
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 import hashlib
+from pprint import pprint
 # ==============================================================================
 # 1. KONFIGURACE A INICIALIZACE
 # ==============================================================================
@@ -59,6 +60,7 @@ def login_required(f):
     def decorated_function(*args, **kwargs):
         client_token = request.cookies.get("relace")
         termination = False
+        session_hash = None
         if client_token:
             session_hash = hashlib.sha256(client_token.encode('utf-8')).hexdigest()
             with pool.connection() as c:
@@ -68,7 +70,8 @@ def login_required(f):
                     print("Uzivatelova session cookie neni platna! 401")
                     termination = True
                 else:
-                    c.execute("UPDATE sessions SET last_used_at = %s WHERE token_hash = %s", (datetime.utcnow(), session_hash))
+                    with pool.connection() as c:
+                        c.execute("UPDATE sessions SET last_used_at = %s WHERE token_hash = %s", (datetime.now(timezone.utc), session_hash))
                     print("Uzivatel autentizovan!")
             else:
                 print("Uzivatelova session cookie neni v session DB! 401")
@@ -79,6 +82,8 @@ def login_required(f):
 
                 
         if termination == True:
+            with pool.connection() as c:
+                c.execute("DELETE FROM sessions WHERE token_hash = %s", (session_hash,))
             response = jsonify({"authenticated": False})
             response.delete_cookie(
             key="relace",
@@ -216,6 +221,14 @@ def callback():
 
     return response
 
+
+@app.route("/api/clips", methods=["GET"])
+@login_required
+def clips_get():
+    with pool.connection() as c:
+        clips = c.execute("SELECT * FROM clips ORDER BY id DESC LIMIT %s OFFSET %s", (10,0)).fetchall()
+    pprint(clips)
+    return jsonify(clips), 200
 
 # ==============================================================================
 # 4. SPUŠTĚNÍ APLIKACE
