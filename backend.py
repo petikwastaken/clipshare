@@ -12,6 +12,10 @@ from datetime import datetime, timedelta, timezone
 from functools import wraps
 import hashlib
 from pprint import pprint
+import boto3
+from botocore.exceptions import ClientError
+from botocore.config import Config
+import uuid
 # ==============================================================================
 # 1. KONFIGURACE A INICIALIZACE
 # ==============================================================================
@@ -45,6 +49,28 @@ REDIRECT_URI = "http://127.0.0.1:5000/callback"
 # - supports_credentials=True: DŮLEŽITÉ! Umožní prohlížeči sdílet Cookies/Session
 #   mezi portem 8000 (FE) a 5000 (BE).
 CORS(app, origins=[FRONTEND_URL], supports_credentials=True)
+
+# S3 promenne a konfigurace
+S3_ENDPOINT   = os.environ["R2_ENDPOINT"]
+S3_ACCESS_KEY = os.environ["R2_ACCESS_KEY"]
+S3_SECRET_KEY = os.environ["R2_SECRET_KEY"]
+S3_BUCKET     = os.environ["R2_BUCKET"]
+
+# Speciální konfigurace pro R2 (vynucení AWS v4 signatury pro správné fungování Presigned URLs)
+r2_config = Config(
+    signature_version='s3v4',
+    retries={'max_attempts': 3}
+)
+
+# Inicializace klienta
+s3_client = boto3.client(
+    "s3",
+    endpoint_url=S3_ENDPOINT,
+    aws_access_key_id=S3_ACCESS_KEY,
+    aws_secret_access_key=S3_SECRET_KEY,
+    region_name="auto", # dulezite pri pouzivani cloudflare r2
+    config=r2_config
+)
 
 # Discord OAuth2 údaje z .env
 CLIENT_ID = os.environ["DISCORD_CLIENT_ID"]
@@ -198,6 +224,9 @@ def callback():
         return jsonify({"error": "Selhalo načtení uživatelského profilu z Discordu."}), 400
 
     discord_user = user_response.json()
+    with pool.connection() as c:
+        if not c.execute("SELECT discord_uid FROM users WHERE discord_uid=%s", (discord_user["id"],)).fetchone():
+            return jsonify({"error": "Tento discord uzivatel neni povolen."}), 401
     # --- C) Vygenerování tokenu a uložení na BE ---
     new_token = secrets.token_urlsafe(32)
     new_token_hashed = hashlib.sha256(new_token.encode('utf-8')).hexdigest()
@@ -222,18 +251,187 @@ def callback():
     return response
 
 
-@app.route("/api/clips", methods=["GET"])
+@app.route("/api/clips/latest", methods=["GET"])
 @login_required
 def clips_get():
+    # 1. Bezpečné získání a validace 'count'
+    limit = 32
+    try:
+        count = int(request.args.get("count", 10))  # Výchozí hodnota je 10, pokud chybí
+        if count > limit:
+            count = limit
+        elif count < 1:
+            count = 1
+    except (ValueError, TypeError):
+        return jsonify({"error": "Parametr 'count' musí být platné číslo."}), 400
+
+    # 2. Bezpečné získání a validace 'offset'
+    try:
+        offset_raw = request.args.get("offset", 0)  # Výchozí hodnota je 0
+        offset = int(offset_raw)
+        if offset < 0:
+            offset = 0
+    except (ValueError, TypeError):
+        return jsonify({"error": "Parametr 'offset' musí být platné číslo."}), 400
     with pool.connection() as c:
-        clips = c.execute("SELECT * FROM clips ORDER BY id DESC LIMIT %s OFFSET %s", (10,0)).fetchall()
-    pprint(clips)
+        clips = c.execute("SELECT * FROM clips ORDER BY id DESC LIMIT %s OFFSET %s", (count,offset)).fetchall()
     return jsonify(clips), 200
 
-# ==============================================================================
-# 4. SPUŠTĚNÍ APLIKACE
-# ==============================================================================
+# ---------------------------------------------------------------------------
+# FÁZE A: Inicializace Multipart Uploadu
+# ---------------------------------------------------------------------------
+@app.route('/api/upload/start', methods=['POST'])
+@login_required
+def start_upload():
+    data = request.json or {}
+    filename = data.get('filename')
+    duration = data.get('duration')
+
+    if not filename:
+        return jsonify({"error": "Chybí povinný parametr: filename"}), 400
+    if not duration:
+        return jsonify({"error": "Chybí povinný parametr: duration"}), 400
+
+    ext = os.path.splitext(filename)[1].lower()
+    safe_ext = ext if ext in {'.mp4', '.webm'} else ''
+
+    key = f"clips/{uuid.uuid4()}{safe_ext}"
+
+    try:
+        response = s3_client.create_multipart_upload(
+            Bucket=S3_BUCKET,
+            Key=key,
+            Metadata={
+                'original-filename': str(filename),
+                'duration': str(duration)
+            }
+        )
+
+        return jsonify({
+            "uploadId": response['UploadId'],
+            "key": response['Key']
+        }), 200
+
+    except ClientError as e:
+        return jsonify({
+            "error": f"S3 chyba při inicializaci: {e.response['Error']['Message']}"
+        }), 500
+
+@app.route('/api/upload/part-url', methods=['POST'])
+@login_required
+def get_part_url():
+    data = request.json or {}
+    upload_id = data.get('uploadId')
+    key = data.get('key')
+    part_number = data.get('partNumber')
+
+    if not all([upload_id, key, part_number]):
+        return jsonify({"error": "Chybí povinné parametry: uploadId, key nebo partNumber"}), 400
+
+    try:
+        part_number = int(part_number)
+    except (TypeError, ValueError):
+        return jsonify({"error": "partNumber musí být číslo"}), 400
+
+    if not 1 <= part_number <= 10000:
+        return jsonify({"error": "partNumber musí být mezi 1 a 10000"}), 400
+
+    try:
+        presigned_url = s3_client.generate_presigned_url(
+            ClientMethod='upload_part',
+            Params={
+                'Bucket': S3_BUCKET,
+                'Key': key,
+                'UploadId': upload_id,
+                'PartNumber': part_number
+            },
+            ExpiresIn=900
+        )
+
+        return jsonify({"url": presigned_url}), 200
+
+    except ClientError:
+        return jsonify({"error": "Nepodařilo se vygenerovat URL pro nahrání části."}), 500
+
+
+@app.route('/api/upload/complete', methods=['POST'])
+@login_required
+def complete_upload():
+    """
+    Krok 3: Frontend úspěšně nahrál všechny kousky a posílá seznam ETagů ke spojení.
+    Přijímá: {'uploadId': '...', 'key': '...', 'parts': [{'PartNumber': 1, 'ETag': '...'}, ...]}
+    Vrací: Potvrzení o spojení a finální URL adresu souboru.
+    """
+    client_token = request.cookies.get("relace")
+    with pool.connection() as c:
+        discord_uid = c.execute("SELECT * FROM sessions WHERE token_hash = %s", (hashlib.sha256(client_token.encode('utf-8')).hexdigest(),)).fetchone()["discord_uid"]
+    data = request.json or {}
+    upload_id = data.get('uploadId')
+    key = data.get('key')
+    parts = data.get('parts')
+    
+    if not all([upload_id, key, parts]):
+        return jsonify({"error": "Chybí povinné parametry pro dokončení uploadu"}), 400
+        
+    try:
+        # Validace a seřazení částí podle čísla (S3/R2 to striktně vyžaduje)
+        sorted_parts = sorted(parts, key=lambda x: int(x['PartNumber'])) # 2. Přetypování na int pro jistotu
+        
+        response = s3_client.complete_multipart_upload(
+            Bucket=S3_BUCKET,
+            Key=key,
+            UploadId=upload_id,
+            MultipartUpload={
+                'Parts': sorted_parts
+            }
+        )
+        
+        # Vytáhneme original-filename z custom metadat (S3 je vrací se všemi malými písmeny)
+        s3_metadata = s3_client.head_object(Bucket=S3_BUCKET, Key=key)
+        metadata_dict = s3_metadata.get('Metadata', {})
+        filename = metadata_dict.get('original-filename')
+        duration = metadata_dict.get('duration')
+                # 3. Zápis do databáze a získání nového ID přesně v tvém stylu
+        with pool.connection() as c:
+            new_clip_id = c.execute(
+                """
+                INSERT INTO clips (
+                    owner_discord_uid, title, description, storage_key, thumbnail_key,
+                    duration, can_be_public, clipped_at, uploaded_via, start_time, 
+                    end_time, filename, status
+                ) VALUES (
+                    %(owner_discord_uid)s, %(title)s, %(description)s, %(storage_key)s, %(thumbnail_key)s,
+                    %(duration)s, %(can_be_public)s, %(clipped_at)s, %(uploaded_via)s, %(start_time)s, 
+                    %(end_time)s, %(filename)s, %(status)s
+                )
+                RETURNING id;
+                """,
+                {
+                    "owner_discord_uid": discord_uid,
+                    "title": "NEOZNAČENÝ KLIP",
+                    "description": None,
+                    "storage_key": key,
+                    "thumbnail_key": None,
+                    "duration": float(duration),
+                    "can_be_public": False,
+                    "clipped_at": datetime.now(timezone.utc),
+                    "uploaded_via": "toBeImplemented",
+                    "start_time": 0.0,
+                    "end_time": float(duration),
+                    "filename": filename,
+                    "status": "uploaded"
+                }
+            ).fetchone()["id"] # <-- Hned za execute vytáhneme první hodnotu (ID)
+
+        return jsonify({
+            "message": "Soubor byl úspěšně spojen",
+            "clip_id": new_clip_id
+        }), 200
+        
+    except ClientError as e:
+        return jsonify({"error": f"Chyba při spojování souboru: {e.response['Error']['Message']}"}), 500
+    except Exception as e:
+        return jsonify({"error": f"Interní chyba serveru: {str(e)}"}), 500
 
 if __name__ == "__main__":
-    # Backend běží na portu 5000
     app.run(debug=True, port=5000)

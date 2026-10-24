@@ -11,7 +11,6 @@ print("Inicializace databázového poolu...")
 
 # Vytvoříme pool a necháme ho otevřený pro celou sérii testů
 with ConnectionPool(DATABASE_URL, min_size=1, max_size=20) as pool:
-    t.sleep(2)
     # Provedeme 5 dotazů v řadě za sebou
     for i in range(1, 10):
         starttime = t.time()

@@ -4,4 +4,4 @@ psycopg[binary]==3.3.6
 psycopg-pool==3.3.3
 python-dotenv==1.2.3
 requests==2.34.2
-prettyprint
+boto3==1.43.114
