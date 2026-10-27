@@ -42,7 +42,7 @@
             font-family: system-ui, sans-serif;
             margin: 0 auto;
             padding: 2rem 1rem 4rem;
-            max-width: 1100px;
+            max-width: 1600px;
             background: var(--bg);
             color: var(--text);
             line-height: 1.5;
@@ -205,6 +205,150 @@
 
         .inline-check { display: flex; align-items: center; gap: 0.4rem; font-weight: 400; font-size: 0.9rem; }
         .inline-check input { width: auto; margin: 0; }
+
+        .modal {
+            display: none;
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.85);
+            align-items: center;
+            justify-content: center;
+        }
+        .modal.active { display: flex; }
+        .modal-content {
+            position: relative;
+            max-width: 600px;
+            width: 90vw;
+            max-height: 90vh;
+            overflow-y: auto;
+            background: var(--card);
+            border-radius: 10px;
+            padding: 1.5rem;
+            border: 1px solid var(--border);
+        }
+        .modal-content.wide {
+            max-width: 800px;
+        }
+        .modal-close {
+            position: absolute;
+            top: 10px;
+            right: 15px;
+            background: transparent;
+            border: none;
+            color: var(--text);
+            font-size: 28px;
+            cursor: pointer;
+            padding: 0 5px;
+        }
+        .modal video {
+            width: 100%;
+            height: auto;
+            max-height: 90vh;
+            background: #000;
+        }
+        .modal-status {
+            color: var(--text);
+            text-align: center;
+            padding: 20px;
+        }
+        .edit-form label {
+            margin-bottom: 0.75rem;
+        }
+        .edit-form input[type="checkbox"] {
+            width: auto;
+            margin: 0 0.5rem 0 0;
+        }
+
+        .modal {
+            display: none;
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.85);
+            align-items: center;
+            justify-content: center;
+        }
+        .modal.active { display: flex; }
+        .modal-content {
+            position: relative;
+            max-width: 90vw;
+            max-height: 90vh;
+            width: 800px;
+        }
+        .modal-close {
+            position: absolute;
+            top: -40px;
+            right: 0;
+            background: transparent;
+            border: none;
+            color: #fff;
+            font-size: 32px;
+            cursor: pointer;
+            padding: 0 10px;
+        }
+        .modal video {
+            width: 100%;
+            height: auto;
+            max-height: 90vh;
+            background: #000;
+        }
+        .modal-status {
+            color: #fff;
+            text-align: center;
+            padding: 20px;
+        }
+
+        .clips-card {
+            overflow-x: auto;
+        }
+        .clips-card .parts-table {
+            min-width: 1300px;
+            font-size: 0.78rem;
+        }
+        .clips-card .parts-table th,
+        .clips-card .parts-table td {
+            padding: 0.45rem 0.5rem;
+        }
+        .clips-card .parts-table td {
+            max-width: 220px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .clips-card .parts-table td:last-child {
+            max-width: none;
+            overflow: visible;
+            white-space: normal;
+            text-align: left;
+        }
+        .action-cell {
+            width: 1%;
+            min-width: 240px;
+        }
+        .action-buttons {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px;
+            justify-content: flex-start;
+            align-items: flex-start;
+        }
+        .action-buttons button {
+            white-space: nowrap;
+            padding: 4px 8px;
+            font-size: 12px;
+            min-width: 64px;
+        }
+        .action-buttons .delete-btn {
+            border-color: var(--error);
+            color: var(--error);
+        }
     </style>
 </head>
 <body>
@@ -269,6 +413,45 @@
         <div id="partsTable">Zatím žádné části.</div>
     </div>
 
+    <div class="card clips-card">
+        <h2>Seznam klipů (/api/clips/latest)</h2>
+        <p class="hint">
+            Testování endpointu pro načtení klipů. Vyžaduje přihlášení. Používá kurzor podle <code>uploaded_at</code> přes parametr <code>created_before</code>.
+        </p>
+        <div class="grid">
+            <label>
+                Počet (count)
+                <input id="clipsCountInput" type="number" min="1" max="32" value="10">
+            </label>
+        </div>
+        <div class="actions">
+            <button id="clipsLoadBtn">Načíst poslední</button>
+            <button id="clipsLoadMoreBtn" class="secondary" disabled>Načíst starší</button>
+            <button id="clipsClearBtn" class="secondary">Vymazat seznam</button>
+        </div>
+        <div id="clipsStatus" class="status">Zatím nebyly načteny žádné klipy.</div>
+        <div id="clipsTableContainer"></div>
+    </div>
+
+    <div class="card">
+        <h2>Info klipu (/api/clip/info)</h2>
+        <p class="hint">
+            Testování endpointu pro detail konkrétního klipu. Vyžaduje přihlášení. Parametr <code>c</code> = public_id.
+        </p>
+        <div class="grid">
+            <label>
+                public_id
+                <input id="clipInfoId" type="text" placeholder="např. dc9ada02-cb33-4e47-97e2-6977de5ce7e1">
+            </label>
+        </div>
+        <div class="actions">
+            <button id="clipInfoBtn">Zobrazit info</button>
+            <button id="clipInfoClearBtn" class="secondary">Vymazat</button>
+        </div>
+        <div id="clipInfoStatus" class="status">Zatím nebylo načteno žádné info.</div>
+        <pre id="clipInfoResult" style="display: none;"></pre>
+    </div>
+
     <div class="card">
         <h2>Ruční request</h2>
         <p class="hint">
@@ -320,6 +503,53 @@
             </label>
         </div>
         <div id="fetchLog"></div>
+    </div>
+
+    <div id="videoModal" class="modal">
+        <div class="modal-content wide">
+            <button class="modal-close" id="modalCloseBtn">&times;</button>
+            <div id="modalStatus" class="modal-status">Načítám...</div>
+            <video id="modalVideo" controls style="display: none;"></video>
+        </div>
+    </div>
+
+    <div id="editModal" class="modal">
+        <div class="modal-content">
+            <button class="modal-close" id="editModalCloseBtn">&times;</button>
+            <h2 style="margin-top: 0;">Upravit klip</h2>
+            <input type="hidden" id="editPublicId">
+            <div class="edit-form">
+                <label>
+                    Název
+                    <input type="text" id="editTitle">
+                </label>
+                <label>
+                    Popis
+                    <textarea id="editDescription" rows="3"></textarea>
+                </label>
+                <label class="inline-check">
+                    <input type="checkbox" id="editCanBePublic">
+                    Lze nastavit jako veřejný (can_be_public)
+                </label>
+                <label>
+                    Start time
+                    <input type="number" id="editStartTime" step="0.001">
+                </label>
+                <label>
+                    End time
+                    <input type="number" id="editEndTime" step="0.001">
+                </label>
+                <label>
+                    Clipped at (ISO)
+                    <input type="text" id="editClippedAt" placeholder="2024-01-01T12:00:00+00:00">
+                </label>
+            </div>
+            <div class="actions">
+                <button id="editSaveBtn">Uložit</button>
+                <button id="editCancelBtn" class="secondary">Zrušit</button>
+            </div>
+            <div id="editStatus" class="status" style="display: none;"></div>
+        </div>
     </div>
 
     <script>
@@ -1374,12 +1604,26 @@
                     if (response.ok) {
                         const data = await response.json();
                         renderLoggedInUI(data.user);
-                    } else {
-                        renderLoggedOutUI();
+                        return;
                     }
+                    renderLoggedOutUI();
                 } catch (error) {
-                    const container = $("auth-status");
-                    container.textContent = `Backend není dostupný (${BACKEND_URL}): ${error.message}`;
+                    try {
+                        const response = await fetch(`${BACKEND_URL}/api/me`, {
+                            method: "GET",
+                            credentials: "same-origin"
+                        });
+                        if (response.ok) {
+                            const data = await response.json();
+                            renderLoggedInUI(data.user);
+                            return;
+                        }
+                        renderLoggedOutUI();
+                        return;
+                    } catch (error2) {
+                        const container = $("auth-status");
+                        container.textContent = `Backend není dostupný nebo CORS blokuje (${BACKEND_URL}). Zkontroluj, jestli frontend běží na portu uvedeném v backendu (FRONTEND_URL) nebo jestli backend povoluje tento origin. Chyba: ${error.message}`;
+                    }
                 }
             }
 
@@ -1394,6 +1638,413 @@
                     setStatus(uploadStatus, `Odhlášení selhalo: ${error.message}`, "error");
                 }
             }
+
+            let clipsListState = {
+                items: [],
+                lastUploadedAt: null,
+                loading: false
+            };
+
+            function renderClipsTable() {
+                const container = $("clipsTableContainer");
+                container.replaceChildren();
+
+                if (clipsListState.items.length === 0) {
+                    container.textContent = "Žádné klipy k zobrazení.";
+                    return;
+                }
+
+                const table = document.createElement("table");
+                table.className = "parts-table";
+
+                const head = document.createElement("thead");
+                const headRow = document.createElement("tr");
+                ["Akce", "public_id", "owner_discord_uid", "title", "description", "status", "duration", "filename", "clipped_at", "uploaded_at", "can_be_public", "start_time", "end_time"].forEach((label) => {
+                    const th = document.createElement("th");
+                    th.textContent = label;
+                    headRow.appendChild(th);
+                });
+                head.appendChild(headRow);
+                table.appendChild(head);
+
+                const body = document.createElement("tbody");
+                clipsListState.items.forEach((clip) => {
+                    const row = document.createElement("tr");
+
+                    const addCell = (value) => {
+                        const td = document.createElement("td");
+                        td.textContent = value === null || value === undefined ? "" : String(value);
+                        row.appendChild(td);
+                    };
+
+                    const actionTd = document.createElement("td");
+                    actionTd.className = "action-cell";
+
+                    const actionWrap = document.createElement("div");
+                    actionWrap.className = "action-buttons";
+
+                    const playBtn = document.createElement("button");
+                    playBtn.textContent = "Přehrát";
+                    playBtn.addEventListener("click", () => playClip(clip.public_id));
+                    actionWrap.appendChild(playBtn);
+
+                    const infoBtn = document.createElement("button");
+                    infoBtn.textContent = "Info";
+                    infoBtn.className = "secondary";
+                    infoBtn.addEventListener("click", () => showClipInfo(clip.public_id));
+                    actionWrap.appendChild(infoBtn);
+
+                    const editBtn = document.createElement("button");
+                    editBtn.textContent = "Upravit";
+                    editBtn.className = "secondary";
+                    editBtn.addEventListener("click", () => openEditModal(clip));
+                    actionWrap.appendChild(editBtn);
+
+                    const deleteBtn = document.createElement("button");
+                    deleteBtn.textContent = "Smazat";
+                    deleteBtn.className = "secondary delete-btn";
+                    deleteBtn.addEventListener("click", () => deleteClip(clip.public_id, clip.title));
+                    actionWrap.appendChild(deleteBtn);
+
+                    actionTd.appendChild(actionWrap);
+                    row.appendChild(actionTd);
+
+                    addCell(clip.public_id);
+                    addCell(clip.owner_discord_uid);
+                    addCell(clip.title);
+                    addCell(clip.description);
+                    addCell(clip.status);
+                    addCell(clip.duration);
+                    addCell(clip.filename);
+                    addCell(clip.clipped_at);
+                    addCell(clip.uploaded_at);
+                    addCell(clip.can_be_public);
+                    addCell(clip.start_time);
+                    addCell(clip.end_time);
+
+                    body.appendChild(row);
+                });
+                table.appendChild(body);
+                container.appendChild(table);
+            }
+
+            async function deleteClip(publicId, title) {
+                if (!confirm(`Opravdu chceš smazat klip "${title || publicId}"?`)) {
+                    return;
+                }
+
+                setStatus($("clipsStatus"), "Mažu klip...");
+                try {
+                    const response = await fetch(`${BACKEND_URL}/api/clip/delete?c=${encodeURIComponent(publicId)}`, {
+                        method: "DELETE",
+                        credentials: "include"
+                    });
+                    const { body } = await parseResponse(response);
+
+                    if (!response.ok) {
+                        throw errorFromResponse(response, body);
+                    }
+
+                    setStatus($("clipsStatus"), body.message || "Klip smazán.", "ok");
+                    clipsListState.items = clipsListState.items.filter((item) => item.public_id !== publicId);
+                    renderClipsTable();
+                } catch (error) {
+                    setStatus($("clipsStatus"), `Chyba při mazání: ${error.message}`, "error");
+                }
+            }
+
+            async function playClip(publicId) {
+                const modal = $("videoModal");
+                const modalVideo = $("modalVideo");
+                const modalStatus = $("modalStatus");
+                
+                modal.classList.add("active");
+                modalVideo.style.display = "none";
+                modalVideo.pause();
+                modalVideo.src = "";
+                modalStatus.textContent = "Načítám stream URL...";
+                modalStatus.style.display = "block";
+
+                try {
+                    const response = await fetch(`${BACKEND_URL}/api/clip/stream?public_id=${encodeURIComponent(publicId)}`, {
+                        method: "GET",
+                        credentials: "include"
+                    });
+                    const { body } = await parseResponse(response);
+
+                    if (!response.ok) {
+                        throw errorFromResponse(response, body);
+                    }
+
+                    if (!body || !body.stream_url) {
+                        throw new Error("Backend nevrátil stream_url");
+                    }
+
+                    modalStatus.textContent = "Načítám video...";
+                    modalVideo.src = body.stream_url;
+                    modalVideo.style.display = "block";
+                    modalStatus.style.display = "none";
+                    modalVideo.load();
+                    try {
+                        await modalVideo.play();
+                    } catch (e) {
+                        // autoplay může být blokován, uživatel musí kliknout
+                    }
+                } catch (error) {
+                    modalStatus.textContent = `Chyba: ${error.message}`;
+                    modalStatus.style.display = "block";
+                }
+            }
+
+            function openEditModal(clip) {
+                $("editPublicId").value = clip.public_id || "";
+                $("editTitle").value = clip.title || "";
+                $("editDescription").value = clip.description || "";
+                $("editCanBePublic").checked = !!clip.can_be_public;
+                $("editStartTime").value = clip.start_time !== null && clip.start_time !== undefined ? clip.start_time : "";
+                $("editEndTime").value = clip.end_time !== null && clip.end_time !== undefined ? clip.end_time : "";
+                $("editClippedAt").value = clip.clipped_at || "";
+                $("editStatus").style.display = "none";
+                $("editStatus").textContent = "";
+                $("editModal").classList.add("active");
+            }
+
+            function closeEditModal() {
+                $("editModal").classList.remove("active");
+            }
+
+            async function saveEditClip() {
+                const public_id = $("editPublicId").value;
+                if (!public_id) {
+                    setStatus($("editStatus"), "Chybí public_id", "error");
+                    $("editStatus").style.display = "block";
+                    return;
+                }
+
+                const payload = { public_id };
+                payload.title = $("editTitle").value;
+                payload.description = $("editDescription").value;
+                payload.can_be_public = $("editCanBePublic").checked;
+                const start_time = $("editStartTime").value;
+                const end_time = $("editEndTime").value;
+                const clipped_at = $("editClippedAt").value;
+                if (start_time !== "") payload.start_time = parseFloat(start_time);
+                if (end_time !== "") payload.end_time = parseFloat(end_time);
+                if (clipped_at !== "") payload.clipped_at = clipped_at;
+
+                $("editSaveBtn").disabled = true;
+                setStatus($("editStatus"), "Ukládám...", "");
+                $("editStatus").style.display = "block";
+
+                try {
+                    const response = await fetch(`${BACKEND_URL}/api/clip/edit`, {
+                        method: "POST",
+                        credentials: "include",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(payload)
+                    });
+                    const { body } = await parseResponse(response);
+
+                    if (!response.ok) {
+                        throw errorFromResponse(response, body);
+                    }
+
+                    setStatus($("editStatus"), body.message || "Uloženo", "ok");
+                    setTimeout(() => {
+                        closeEditModal();
+                        clipsListState.items = [];
+                        clipsListState.lastUploadedAt = null;
+                        loadClips({ loadMore: false });
+                    }, 600);
+                } catch (error) {
+                    setStatus($("editStatus"), `Chyba: ${error.message}`, "error");
+                } finally {
+                    $("editSaveBtn").disabled = false;
+                }
+            }
+
+            async function showClipInfo(publicId) {
+                const id = publicId || $("clipInfoId").value.trim();
+                if (!id) {
+                    setStatus($("clipInfoStatus"), "Zadej public_id", "error");
+                    $("clipInfoResult").style.display = "none";
+                    return;
+                }
+                $("clipInfoId").value = id;
+                setStatus($("clipInfoStatus"), "Načítám info...");
+                $("clipInfoResult").style.display = "none";
+
+                try {
+                    const response = await fetch(`${BACKEND_URL}/api/clip/info?c=${encodeURIComponent(id)}`, {
+                        method: "GET",
+                        credentials: "include"
+                    });
+                    const { body } = await parseResponse(response);
+
+                    if (!response.ok) {
+                        throw errorFromResponse(response, body);
+                    }
+
+                    setStatus($("clipInfoStatus"), `Načteno pro ${id}`, "ok");
+                    $("clipInfoResult").textContent = prettyText(JSON.stringify(body, null, 2));
+                    $("clipInfoResult").style.display = "block";
+                } catch (error) {
+                    setStatus($("clipInfoStatus"), `Chyba: ${error.message}`, "error");
+                    $("clipInfoResult").style.display = "none";
+                }
+            }
+
+            async function loadClips({ loadMore = false } = {}) {
+                if (clipsListState.loading) {
+                    return;
+                }
+                clipsListState.loading = true;
+                $("clipsLoadBtn").disabled = true;
+                $("clipsLoadMoreBtn").disabled = true;
+
+                try {
+                    const countInput = Number($("clipsCountInput").value);
+                    const count = Number.isFinite(countInput) && countInput >= 1 && countInput <= 32 ? Math.floor(countInput) : 10;
+
+                    const params = new URLSearchParams();
+                    params.set("count", String(count));
+                    if (loadMore && clipsListState.lastUploadedAt) {
+                        params.set("created_before", clipsListState.lastUploadedAt);
+                    }
+
+                    setStatus($("clipsStatus"), loadMore ? "Načítám starší klipy..." : "Načítám nejnovější klipy...");
+
+                    const response = await fetch(`${BACKEND_URL}/api/clips/latest?${params.toString()}`, {
+                        method: "GET",
+                        credentials: "include"
+                    });
+                    const { body } = await parseResponse(response);
+
+                    if (!response.ok) {
+                        throw errorFromResponse(response, body);
+                    }
+
+                    const clips = Array.isArray(body) ? body : [];
+
+                    if (loadMore) {
+                        clipsListState.items = clipsListState.items.concat(clips);
+                    } else {
+                        clipsListState.items = clips;
+                    }
+
+                    if (clips.length > 0) {
+                        const last = clips[clips.length - 1];
+                        clipsListState.lastUploadedAt = last.uploaded_at || null;
+                    } else if (!loadMore) {
+                        clipsListState.lastUploadedAt = null;
+                    }
+
+                    renderClipsTable();
+                    $("clipsLoadMoreBtn").disabled = clips.length < count;
+                    setStatus($("clipsStatus"), `Načteno: ${clips.length} klipů. Celkem v seznamu: ${clipsListState.items.length}.`, clips.length > 0 ? "ok" : "warn");
+                } catch (error) {
+                    setStatus($("clipsStatus"), `Chyba: ${error.message}`, "error");
+                } finally {
+                    clipsListState.loading = false;
+                    $("clipsLoadBtn").disabled = false;
+                    if (clipsListState.items.length > 0) {
+                        $("clipsLoadMoreBtn").disabled = false;
+                    }
+                }
+            }
+
+            $("clipsLoadBtn").addEventListener("click", () => {
+                clipsListState.items = [];
+                clipsListState.lastUploadedAt = null;
+                loadClips({ loadMore: false });
+            });
+            $("clipsLoadMoreBtn").addEventListener("click", () => {
+                loadClips({ loadMore: true });
+            });
+            $("clipsClearBtn").addEventListener("click", () => {
+                clipsListState.items = [];
+                clipsListState.lastUploadedAt = null;
+                $("clipsTableContainer").replaceChildren();
+                $("clipsTableContainer").textContent = "Žádné klipy k zobrazení.";
+                $("clipsLoadMoreBtn").disabled = true;
+                setStatus($("clipsStatus"), "Seznam vymazán.");
+            });
+
+            $("modalCloseBtn").addEventListener("click", () => {
+                const modal = $("videoModal");
+                const modalVideo = $("modalVideo");
+                modal.classList.remove("active");
+                modalVideo.pause();
+                modalVideo.src = "";
+            });
+            $("videoModal").addEventListener("click", (e) => {
+                if (e.target.id === "videoModal") {
+                    const modal = $("videoModal");
+                    const modalVideo = $("modalVideo");
+                    modal.classList.remove("active");
+                    modalVideo.pause();
+                    modalVideo.src = "";
+                }
+            });
+            document.addEventListener("keydown", (e) => {
+                if (e.key === "Escape") {
+                    const videoModal = $("videoModal");
+                    const modalVideo = $("modalVideo");
+                    if (videoModal.classList.contains("active")) {
+                        videoModal.classList.remove("active");
+                        modalVideo.pause();
+                        modalVideo.src = "";
+                    }
+                    const editModal = $("editModal");
+                    if (editModal.classList.contains("active")) {
+                        editModal.classList.remove("active");
+                    }
+                }
+            });
+
+            $("editModalCloseBtn").addEventListener("click", closeEditModal);
+            $("editCancelBtn").addEventListener("click", closeEditModal);
+            $("editModal").addEventListener("click", (e) => {
+                if (e.target.id === "editModal") {
+                    closeEditModal();
+                }
+            });
+            $("editSaveBtn").addEventListener("click", saveEditClip);
+
+            $("clipInfoBtn").addEventListener("click", () => showClipInfo());
+            $("clipInfoClearBtn").addEventListener("click", () => {
+                $("clipInfoId").value = "";
+                $("clipInfoResult").style.display = "none";
+                setStatus($("clipInfoStatus"), "Zatím nebylo načteno žádné info.");
+            });
+
+            $("modalCloseBtn").addEventListener("click", () => {
+                const modal = $("videoModal");
+                const modalVideo = $("modalVideo");
+                modal.classList.remove("active");
+                modalVideo.pause();
+                modalVideo.src = "";
+            });
+            $("videoModal").addEventListener("click", (e) => {
+                if (e.target.id === "videoModal") {
+                    const modal = $("videoModal");
+                    const modalVideo = $("modalVideo");
+                    modal.classList.remove("active");
+                    modalVideo.pause();
+                    modalVideo.src = "";
+                }
+            });
+            document.addEventListener("keydown", (e) => {
+                if (e.key === "Escape") {
+                    const modal = $("videoModal");
+                    const modalVideo = $("modalVideo");
+                    if (modal.classList.contains("active")) {
+                        modal.classList.remove("active");
+                        modalVideo.pause();
+                        modalVideo.src = "";
+                    }
+                }
+            });
 
             $("fileInput").addEventListener("change", (event) => {
                 const file = event.target.files && event.target.files[0];
@@ -1455,6 +2106,8 @@
             syncUI();
             fillManualFromState();
             checkAuthentication();
+            $("clipsTableContainer").textContent = "Žádné klipy k zobrazení.";
+            $("clipsLoadMoreBtn").disabled = true;
         })();
     </script>
 </body>

@@ -250,31 +250,45 @@ def callback():
 
     return response
 
-
 @app.route("/api/clips/latest", methods=["GET"])
 @login_required
 def clips_get():
-    # 1. Bezpečné získání a validace 'count'
-    limit = 32
+    # 1. Validace počtu
     try:
-        count = int(request.args.get("count", 10))  # Výchozí hodnota je 10, pokud chybí
-        if count > limit:
-            count = limit
-        elif count < 1:
-            count = 1
+        count = max(1, min(32, int(request.args.get("count", 10))))
     except (ValueError, TypeError):
         return jsonify({"error": "Parametr 'count' musí být platné číslo."}), 400
 
-    # 2. Bezpečné získání a validace 'offset'
-    try:
-        offset_raw = request.args.get("offset", 0)  # Výchozí hodnota je 0
-        offset = int(offset_raw)
-        if offset < 0:
-            offset = 0
-    except (ValueError, TypeError):
-        return jsonify({"error": "Parametr 'offset' musí být platné číslo."}), 400
+    # 2. Zpracování časového kurzoru
+    cursor_time = None
+    created_before = request.args.get("created_before")
+    if created_before:
+        try:
+            cursor_time = datetime.fromisoformat(created_before)
+            if cursor_time.tzinfo is None:
+                raise ValueError()
+        except (ValueError, TypeError):
+            return jsonify({"error": "Parametr 'created_before' musí být platný ISO čas včetně časové zóny."}), 400
+
+    # 3. Načtení klipů z databáze jedním dotazem
+    query = """
+        SELECT public_id, owner_discord_uid, title, description,
+               duration, clipped_at, uploaded_at, filename, status, can_be_public
+        FROM clips
+        WHERE (%s::timestamptz IS NULL OR uploaded_at < %s)
+        ORDER BY uploaded_at DESC
+        LIMIT %s
+    """
     with pool.connection() as c:
-        clips = c.execute("SELECT * FROM clips ORDER BY id DESC LIMIT %s OFFSET %s", (count,offset)).fetchall()
+        clips = c.execute(query, (cursor_time, cursor_time, count)).fetchall()
+
+    # 4. Úprava formátu pro JSON výstup
+    for clip in clips:
+        clip["public_id"] = str(clip["public_id"])
+        for field in ("uploaded_at", "clipped_at"):
+            if clip[field]:
+                clip[field] = clip[field].isoformat()
+
     return jsonify(clips), 200
 
 # ---------------------------------------------------------------------------
@@ -393,7 +407,7 @@ def complete_upload():
         duration = metadata_dict.get('duration')
                 # 3. Zápis do databáze a získání nového ID přesně v tvém stylu
         with pool.connection() as c:
-            new_clip_id = c.execute(
+            new_clip_public_id = c.execute(
                 """
                 INSERT INTO clips (
                     owner_discord_uid, title, description, storage_key, thumbnail_key,
@@ -404,7 +418,7 @@ def complete_upload():
                     %(duration)s, %(can_be_public)s, %(clipped_at)s, %(uploaded_via)s, %(start_time)s, 
                     %(end_time)s, %(filename)s, %(status)s
                 )
-                RETURNING id;
+                RETURNING public_id;
                 """,
                 {
                     "owner_discord_uid": discord_uid,
@@ -413,19 +427,19 @@ def complete_upload():
                     "storage_key": key,
                     "thumbnail_key": None,
                     "duration": float(duration),
-                    "can_be_public": False,
+                    "can_be_public": True,
                     "clipped_at": datetime.now(timezone.utc),
-                    "uploaded_via": "toBeImplemented",
+                    "uploaded_via": "N/A",
                     "start_time": 0.0,
                     "end_time": float(duration),
                     "filename": filename,
                     "status": "uploaded"
                 }
-            ).fetchone()["id"] # <-- Hned za execute vytáhneme první hodnotu (ID)
+            ).fetchone()["public_id"] # <-- Hned za execute vytáhneme první hodnotu (ID)
 
         return jsonify({
             "message": "Soubor byl úspěšně spojen",
-            "clip_id": new_clip_id
+            "clip_id": new_clip_public_id
         }), 200
         
     except ClientError as e:
@@ -433,5 +447,181 @@ def complete_upload():
     except Exception as e:
         return jsonify({"error": f"Interní chyba serveru: {str(e)}"}), 500
 
+@app.route('/api/clip/stream', methods=['GET'])
+@login_required
+def stream_clip():
+    # Získání ID z adresy za otazníkem (?id=123)
+    public_clip_id = request.args.get('public_id')
+    if not public_clip_id:
+        return jsonify({"error": "Parametr 'id' je povinný"}), 400
+    
+    with pool.connection() as c:
+        key = c.execute("SELECT storage_key FROM clips WHERE public_id = %s", [public_clip_id]).fetchone()
+    if not key:
+        return jsonify({"error": "Klip s timto public_id neexistuje"}), 404
+    
+    url = s3_client.generate_presigned_url("get_object", Params={"Bucket": S3_BUCKET, "Key": key["storage_key"]}, ExpiresIn=300)
+    return jsonify({"stream_url": url}), 200
+
+@app.route('/api/clip/edit', methods=['POST'])
+@login_required
+def edit_clip():
+    data = request.get_json(silent=True) or {}
+    public_id = data.get('public_id')
+
+    if not public_id:
+        return jsonify({"error": "Parametr 'public_id' je povinný"}), 400
+
+    allowed_fields = ['title', 'description', 'can_be_public', 'start_time', 'end_time', 'clipped_at']
+
+    updates = []
+    values = []
+
+    # Projdeme povolená pole a připravíme dynamický SQL update
+    for field in allowed_fields:
+        if field in data:
+            updates.append(f"{field} = %s")
+            values.append(data[field])
+
+    if not updates:
+        return jsonify({"error": "Nebyla poskytnuta žádná data k úpravě"}), 400
+
+    # Stav spravuje backend, nastavíme ho natvrdo na 'ready'
+    updates.append("status = %s")
+    values.append("ready")
+
+    values.append(public_id)
+    query = "UPDATE clips SET " + ", ".join(updates) + " WHERE public_id = %s"
+
+    try:
+        with pool.connection() as c:
+            cursor = c.execute(query, values)
+            if cursor.rowcount == 0:
+                return jsonify({"error": "Klip s tímto public_id neexistuje"}), 404
+        return jsonify({"message": "Klip byl úspěšně aktualizován"}), 200
+    except Exception:
+        return jsonify({"error": "Nepodařilo se aktualizovat klip"}), 500
+
+from uuid import UUID
+
+
+@app.route("/api/clip/info", methods=["GET"])
+@login_required
+def clip_info():
+    # 1. Získání a validace public_id z URL
+    try:
+        public_id = UUID(request.args.get("c", ""))
+    except (ValueError, TypeError, AttributeError):
+        return jsonify({"error": "Neplatné nebo chybějící public_id."}), 400
+
+    # 2. Načtení informací o klipu
+    with pool.connection() as c:
+        clip = c.execute("""
+            SELECT
+                public_id,
+                owner_discord_uid,
+                title,
+                description,
+                duration,
+                can_be_public,
+                clipped_at,
+                uploaded_via,
+                uploaded_at,
+                start_time,
+                end_time,
+                filename,
+                status
+            FROM clips
+            WHERE public_id = %s
+        """, (public_id,)).fetchone()
+
+    # 3. Pokud klip neexistuje
+    if clip is None:
+        return jsonify({"error": "Klip nebyl nalezen."}), 404
+    # Odstraněna manuální konverze: Flask (DefaultJSONProvider) sám serializuje uuid.UUID i datetime objekty do JSONu.
+    return jsonify(clip), 200
+
+@app.route("/api/clip/delete", methods=["DELETE"])
+@login_required
+def clip_delete():
+    # 1. Získání a validace public_id
+    try:
+        public_id = str(UUID(request.args.get("c", "")))
+    except (ValueError, TypeError, AttributeError):
+        return jsonify({"error": "Neplatné nebo chybějící public_id."}), 400
+
+    # 2. Získání discord_uid přihlášeného uživatele z cookie relace
+    client_token = request.cookies.get("relace")
+    session_hash = hashlib.sha256(client_token.encode('utf-8')).hexdigest()
+    with pool.connection() as c:
+        session_row = c.execute("SELECT discord_uid FROM sessions WHERE token_hash = %s", (session_hash,)).fetchone()
+    if session_row is None:
+        return jsonify({"error": "Session nebyla nalezena."}), 401
+
+    discord_uid = str(session_row["discord_uid"])
+
+    # 3. Načtení klipu z databáze
+    with pool.connection() as c:
+        clip = c.execute("""
+            SELECT owner_discord_uid, storage_key, thumbnail_key
+            FROM clips
+            WHERE public_id = %s
+        """, (public_id,)).fetchone()
+
+    if clip is None:
+        return jsonify({"error": "Klip nebyl nalezen."}), 404
+
+    # 4. Kontrola, jestli klip patří přihlášenému uživateli
+    if str(clip["owner_discord_uid"]) != discord_uid:
+        return jsonify({"error": "Nemáš oprávnění tento klip smazat."}), 403
+
+    # 5. Smazání videa a thumbnailu z Cloudflare R2
+    try:
+        s3_client.delete_object(
+            Bucket=S3_BUCKET,
+            Key=clip["storage_key"]
+        )
+
+        if clip["thumbnail_key"]:
+            s3_client.delete_object(
+                Bucket=S3_BUCKET,
+                Key=clip["thumbnail_key"]
+            )
+
+    except ClientError:
+        app.logger.exception("Nepodařilo se smazat klip z R2.")
+        return jsonify({
+            "error": "Nepodařilo se smazat soubory z úložiště."
+        }), 502
+
+    # 6. Smazání záznamu z databáze
+    try:
+        with pool.connection() as c:
+            deleted = c.execute("""
+                DELETE FROM clips
+                WHERE public_id = %s
+                  AND owner_discord_uid = %s
+                RETURNING public_id
+            """, (public_id, discord_uid)).fetchone()
+
+    except Exception:
+        app.logger.exception("Nepodařilo se smazat klip z databáze.")
+        return jsonify({
+            "error": (
+                "Soubory byly odstraněny z úložiště, "
+                "ale databázový záznam se nepodařilo smazat."
+            )
+        }), 500
+
+    if deleted is None:
+        return jsonify({
+            "error": "Klip už neexistuje nebo změnil vlastníka."
+        }), 409
+
+    return jsonify({
+        "message": "Klip byl úspěšně smazán.",
+        "public_id": public_id
+    }), 200
+    
 if __name__ == "__main__":
     app.run(debug=True, port=5000)

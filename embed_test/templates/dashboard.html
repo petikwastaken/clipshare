@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }}</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #0b1120; color: #e5e7eb; font: 15px/1.55 system-ui, sans-serif; }
+    main { max-width: 1100px; margin: 0 auto; padding: 40px 20px 72px; }
+    h1 { margin: 0 0 8px; font-size: clamp(28px, 5vw, 42px); }
+    h2 { margin: 32px 0 12px; font-size: 20px; }
+    p { color: #cbd5e1; }
+    a { color: #93c5fd; }
+    code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    code { background: #1f2937; padding: 2px 6px; border-radius: 6px; }
+    pre { background: #111827; border: 1px solid #1f2937; border-radius: 12px; padding: 16px; overflow-x: auto; color: #d1d5db; }
+    .panel { background: #111827; border: 1px solid #1f2937; border-radius: 16px; padding: 20px; margin-top: 20px; }
+    .warning { background: #422006; border-color: #a16207; color: #fde68a; }
+    .ok { color: #86efac; }
+    .bad { color: #fca5a5; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 12px 10px; text-align: left; border-bottom: 1px solid #1f2937; vertical-align: top; }
+    th { color: #94a3b8; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
+    tr:last-child td { border-bottom: 0; }
+    .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+    .public { background: #064e3b; color: #a7f3d0; }
+    .private { background: #7f1d1d; color: #fecaca; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .actions form { display: inline; }
+    button { border: 1px solid #374151; background: #1f2937; color: #e5e7eb; border-radius: 9px; padding: 7px 11px; cursor: pointer; font: inherit; }
+    button:hover { background: #374151; }
+    .links { display: flex; flex-direction: column; gap: 5px; }
+    .muted { color: #94a3b8; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+    .config-item { background: #0b1120; border: 1px solid #1f2937; border-radius: 10px; padding: 10px 12px; }
+    .config-item strong { display: block; color: #94a3b8; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 3px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>{{ title }}</h1>
+    <p>Mock DB + reálné R2. Share link se generuje až při sdílení a při zrušení se S3 objekt přejmenuje.</p>
+
+    {% if config.localhost_warning %}
+    <div class="panel warning">
+      <strong>Discord z localhostu náhled nenačte.</strong>
+      Pro reálný embed test nastav <code>PUBLIC_BASE_URL</code> na veřejný tunel (ngrok/cloudflared) a spusť backend znovu.
+    </div>
+    {% endif %}
+
+    {% if not config.r2_configured %}
+    <div class="panel warning">
+      <strong>R2 není nakonfigurované.</strong>
+      Zkontroluj <code>.env</code> v rootu projektu (<code>R2_ENDPOINT</code>, <code>R2_BUCKET</code>, <code>R2_ACCESS_KEY</code>, <code>R2_SECRET_KEY</code>).
+    </div>
+    {% endif %}
+
+    <div class="panel">
+      <h2 style="margin-top:0">Jak to funguje</h2>
+      <p>Pro každý klip může existovat <strong>jeden share link</strong>. Když uživatel klikne „Vytvořit link“, backend zkontroluje, jestli už link existuje. Pokud ano, vrátí ho. Jinak vygeneruje nový náhodný token.</p>
+      <p>Při přepnutí klipu na <strong>soukromý</strong> se <strong>share link NESMAŽE</strong> – zůstává funkční. S3 objekt se přesune pod nový klíč (copy + delete), čímž všechny staré presigned URL okamžitě přestanou fungovat. Na <code>/s/{token}</code> se zobrazí stránka „Tento klip je soukromý“ (200 OK). Endpoint <code>/s/{token}/embed</code> vrací <code>403</code>.</p>
+      <p class="muted">Staré presigned URL nacachované v Discordu mohou kvůli již staženému bufferu ještě chvíli fungovat, ale jakmile klient udělá další range request, dostane <code>404</code>.</p>
+      <p>V nouzi lze použít <strong>Regenerovat link</strong> – vygeneruje se nový token, starý přestane fungovat. Užitečné pokud už nefunguje ovlivnit cache a chceš zablokovat přístup novým diskuzím.</p>
+      <p class="muted">Presigned URL pro video platí {{ config.presign_ttl_days }} dní. Thumbnaily jsou v tomto testu statické; v produkci mohou být přes presigned URL bez nutnosti revokace.</p>
+    </div>
+
+    <div class="panel">
+      <h2 style="margin-top:0">Testovací klipy</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>clip_id</th>
+            <th>Název</th>
+            <th>Stav</th>
+            <th>Share link</th>
+            <th>Akce</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for clip in clips %}
+          <tr>
+            <td><code>{{ clip.id }}</code></td>
+            <td>
+              <strong>{{ clip.title }}</strong><br>
+              <span class="muted">{{ clip.storage_key }}</span>
+            </td>
+            <td><span class="badge {{ 'public' if clip.public else 'private' }}">{{ 'veřejný' if clip.public else 'soukromý' }}</span></td>
+            <td>
+              <div class="links">
+                {% if clip.share_token %}
+                  <a href="/s/{{ clip.share_token }}">/s/{{ clip.share_token }}</a>
+                  <a href="/s/{{ clip.share_token }}?no_redirect=1">bez JS redirectu</a>
+                  <a href="/s/{{ clip.share_token }}/embed">embed endpoint</a>
+                {% else %}
+                  <span class="muted">zatím žádný</span>
+                {% endif %}
+              </div>
+            </td>
+            <td>
+              <div class="actions">
+                <form method="post" action="/test/clips/{{ clip.id }}/share">
+                  <button type="submit">{% if clip.share_token %}Zobrazit{% else %}Vytvořit{% endif %} link</button>
+                </form>
+                {% if clip.share_token %}
+                <form method="post" action="/test/clips/{{ clip.id }}/regenerate">
+                  <button type="submit">Regenerovat link</button>
+                </form>
+                {% endif %}
+                <form method="post" action="/test/clips/{{ clip.id }}/toggle">
+                  <button type="submit">Přepnout na {{ 'soukromý' if clip.public else 'veřejný' }}</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="panel">
+      <h2 style="margin-top:0">Konfigurace</h2>
+      <div class="grid">
+        <div class="config-item"><strong>Public base URL</strong><code>{{ config.base_url }}</code></div>
+        <div class="config-item"><strong>R2</strong><span class="{{ 'ok' if config.r2_configured else 'bad' }}">{{ 'nakonfigurováno' if config.r2_configured else 'chybí' }}</span></div>
+        <div class="config-item"><strong>Bucket</strong><code>{{ config.bucket or '—' }}</code></div>
+        <div class="config-item"><strong>Video key</strong><code>{{ config.video_key }}</code></div>
+        <div class="config-item"><strong>Presign TTL</strong><code>{{ config.presign_ttl }} s ({{ config.presign_ttl_days }} dní)</code></div>
+        <div class="config-item"><strong>JS redirect</strong><code>{{ config.spa_redirect_url }}</code></div>
+        <div class="config-item"><strong>Barva veřejný</strong><code style="background:{{ config.accent_color_public }};color:#fff">{{ config.accent_color_public }}</code></div>
+        <div class="config-item"><strong>Barva soukromý</strong><code style="background:{{ config.accent_color_private }};color:#fff">{{ config.accent_color_private }}</code></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2 style="margin-top:0">Rychlé ověření</h2>
+      {% set sample_clip = clips[0] %}
+      <pre>curl -i -X POST "{{ config.base_url }}/test/clips/{{ sample_clip.id }}/share?json=1"
+# pak použij token z výstupu:
+curl -i {{ config.base_url }}/s/<token>?no_redirect=1
+curl -i {{ config.base_url }}/s/<token>/embed
+curl -i -X POST "{{ config.base_url }}/test/clips/{{ sample_clip.id }}/toggle?json=1"
+curl -s {{ config.base_url }}/test/state | python3 -m json.tool</pre>
+      <p class="muted">Embed endpoint má vracet 302 na R2 pro veřejný klip a 403 po přepnutí na soukromý.</p>
+    </div>
+  </main>
+</body>
+</html>
