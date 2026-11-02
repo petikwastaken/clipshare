@@ -7,6 +7,7 @@ from flask_cors import CORS
 import secrets
 from psycopg_pool import ConnectionPool
 from psycopg.rows import dict_row
+from psycopg.errors import UniqueViolation
 import atexit
 from datetime import datetime, timedelta, timezone
 from functools import wraps
@@ -16,6 +17,7 @@ import boto3
 from botocore.exceptions import ClientError
 from botocore.config import Config
 import uuid
+from uuid import UUID
 # ==============================================================================
 # 1. KONFIGURACE A INICIALIZACE
 # ==============================================================================
@@ -40,9 +42,12 @@ pool = ConnectionPool(
 atexit.register(pool.close) # po ukonceni/crashi BE se ukonci veskere pripojeni k DB
 
 # FRONTEND ADRESA: Kde běží tvůj statický web (např. přes python -m http.server 8000)
-FRONTEND_URL = "http://127.0.0.1:8000"
+FRONTEND_URL = "https://clipshare.tech"
 # Kam Discord přesměruje uživatele po schválení přihlášení (musí odpovídat nastavení v Discord Portálu)
-REDIRECT_URI = "http://127.0.0.1:5000/callback"
+REDIRECT_URI = "https://clipshare.tech"
+
+# TAGY
+ALLOWED_TAG_CATEGORIES = ["members", "games", "events", "other"]
 
 # CONFIG CORS:
 # - origins: Dovolí volání API pouze z adresy nášho Frontendu.
@@ -270,24 +275,52 @@ def clips_get():
         except (ValueError, TypeError):
             return jsonify({"error": "Parametr 'created_before' musí být platný ISO čas včetně časové zóny."}), 400
 
-    # 3. Načtení klipů z databáze jedním dotazem
+    # 3. Načtení klipů a jejich tagů
     query = """
-        SELECT public_id, owner_discord_uid, title, description,
+        SELECT id, public_id, owner_discord_uid, title, description,
                duration, clipped_at, uploaded_at, filename, status, can_be_public
         FROM clips
         WHERE (%s::timestamptz IS NULL OR uploaded_at < %s)
         ORDER BY uploaded_at DESC
         LIMIT %s
     """
+
     with pool.connection() as c:
         clips = c.execute(query, (cursor_time, cursor_time, count)).fetchall()
+
+        tags_by_clip = {}
+
+        if clips:
+            clip_ids = [clip["id"] for clip in clips]
+
+            tag_rows = c.execute("""
+                SELECT
+                    ct.clip_id,
+                    t.id,
+                    t.label,
+                    t.category,
+                    t.text_color,
+                    t.background_color
+                FROM clips_tags ct
+                JOIN tags t ON t.id = ct.tag_id
+                WHERE ct.clip_id = ANY(%s)
+                ORDER BY ct.clip_id, t.category, t.label
+            """, (clip_ids,)).fetchall()
+
+            for tag in tag_rows:
+                clip_id = tag.pop("clip_id")
+                tags_by_clip.setdefault(clip_id, []).append(tag)
 
     # 4. Úprava formátu pro JSON výstup
     for clip in clips:
         clip["public_id"] = str(clip["public_id"])
+
         for field in ("uploaded_at", "clipped_at"):
             if clip[field]:
                 clip[field] = clip[field].isoformat()
+
+        clip["tags"] = tags_by_clip.get(clip["id"], [])
+        clip.pop("id", None)
 
     return jsonify(clips), 200
 
@@ -502,9 +535,6 @@ def edit_clip():
     except Exception:
         return jsonify({"error": "Nepodařilo se aktualizovat klip"}), 500
 
-from uuid import UUID
-
-
 @app.route("/api/clip/info", methods=["GET"])
 @login_required
 def clip_info():
@@ -518,6 +548,7 @@ def clip_info():
     with pool.connection() as c:
         clip = c.execute("""
             SELECT
+                id,
                 public_id,
                 owner_discord_uid,
                 title,
@@ -533,12 +564,29 @@ def clip_info():
                 status
             FROM clips
             WHERE public_id = %s
-        """, (public_id,)).fetchone()
+        """, (public_id,)).fetchone() # Interní ID klipu do odpovědi neposíláme viz bod 5
 
-    # 3. Pokud klip neexistuje
-    if clip is None:
-        return jsonify({"error": "Klip nebyl nalezen."}), 404
-    # Odstraněna manuální konverze: Flask (DefaultJSONProvider) sám serializuje uuid.UUID i datetime objekty do JSONu.
+        # 3. Pokud klip neexistuje
+        if clip is None:
+            return jsonify({"error": "Klip nebyl nalezen."}), 404
+
+        # 4. Načtení tagů klipu
+        clip["tags"] = c.execute("""
+            SELECT
+                t.id,
+                t.label,
+                t.category,
+                t.text_color,
+                t.background_color
+            FROM clips_tags ct
+            JOIN tags t ON t.id = ct.tag_id
+            WHERE ct.clip_id = %s
+            ORDER BY t.category, t.label
+        """, (clip["id"],)).fetchall()
+
+    # 5. Interní ID klipu do odpovědi neposíláme
+    clip.pop("id", None)
+
     return jsonify(clip), 200
 
 @app.route("/api/clip/delete", methods=["DELETE"])
@@ -554,7 +602,11 @@ def clip_delete():
     client_token = request.cookies.get("relace")
     session_hash = hashlib.sha256(client_token.encode('utf-8')).hexdigest()
     with pool.connection() as c:
-        session_row = c.execute("SELECT discord_uid FROM sessions WHERE token_hash = %s", (session_hash,)).fetchone()
+        session_row = c.execute(
+            "SELECT discord_uid FROM sessions WHERE token_hash = %s",
+            (session_hash,)
+        ).fetchone()
+
     if session_row is None:
         return jsonify({"error": "Session nebyla nalezena."}), 401
 
@@ -563,7 +615,7 @@ def clip_delete():
     # 3. Načtení klipu z databáze
     with pool.connection() as c:
         clip = c.execute("""
-            SELECT owner_discord_uid, storage_key, thumbnail_key
+            SELECT id, owner_discord_uid, storage_key, thumbnail_key
             FROM clips
             WHERE public_id = %s
         """, (public_id,)).fetchone()
@@ -594,15 +646,23 @@ def clip_delete():
             "error": "Nepodařilo se smazat soubory z úložiště."
         }), 502
 
-    # 6. Smazání záznamu z databáze
+    # 6. Smazání vazeb a záznamu z databáze
     try:
         with pool.connection() as c:
-            deleted = c.execute("""
-                DELETE FROM clips
-                WHERE public_id = %s
-                  AND owner_discord_uid = %s
-                RETURNING public_id
-            """, (public_id, discord_uid)).fetchone()
+            with c.transaction():
+                # 6a. Nejdřív smažeme vazby v clips_tags
+                c.execute(
+                    "DELETE FROM clips_tags WHERE clip_id = %s",
+                    (clip["id"],)
+                )
+
+                # 6b. Potom samotný klip
+                deleted = c.execute("""
+                    DELETE FROM clips
+                    WHERE public_id = %s
+                      AND owner_discord_uid = %s
+                    RETURNING public_id
+                """, (public_id, discord_uid)).fetchone()
 
     except Exception:
         app.logger.exception("Nepodařilo se smazat klip z databáze.")
@@ -622,6 +682,328 @@ def clip_delete():
         "message": "Klip byl úspěšně smazán.",
         "public_id": public_id
     }), 200
-    
+
+# TAGY
+@app.route("/api/tags", methods=["GET"])
+@login_required
+def tags_get():
+    """Vrátí seznam všech tagů."""
+    with pool.connection() as c:
+        tags = c.execute("""
+            SELECT id, label, category, text_color, background_color
+            FROM tags
+            ORDER BY category, label
+        """).fetchall()
+    return jsonify(tags), 200
+
+@app.route("/api/tags", methods=["POST"])
+@login_required
+def tag_create():
+    """Vytvoří nový tag."""
+    data = request.json or {}
+
+    label = data.get("label")
+    category = data.get("category")
+    text_color = data.get("text_color")
+    background_color = data.get("background_color")
+
+    # 1. Kontrola povinných údajů
+    if not isinstance(label, str) or not label.strip():
+        return jsonify({"error": "Chybí povinný parametr: label"}), 400
+
+    if not isinstance(category, str) or not category.strip():
+        return jsonify({"error": "Chybí povinný parametr: category"}), 400
+
+    if not isinstance(text_color, str) or not text_color.strip():
+        return jsonify({"error": "Chybí povinný parametr: text_color"}), 400
+
+    if not isinstance(background_color, str) or not background_color.strip():
+        return jsonify({"error": "Chybí povinný parametr: background_color"}), 400
+
+    label = label.strip()
+    category = category.strip().lower()
+    text_color = text_color.strip().lower()
+    background_color = background_color.strip().lower()
+
+    # 2. Kontrola délky a povolené kategorie
+    if len(label) > 32:
+        return jsonify({"error": "Label může mít maximálně 32 znaků."}), 400
+
+    if category not in ALLOWED_TAG_CATEGORIES:
+        return jsonify({
+            "error": f"Kategorie musí být jedna z: {ALLOWED_TAG_CATEGORIES} "
+        }), 400
+
+    # 3. Kontrola barev
+    for color_name, color_value in (
+        ("text_color", text_color),
+        ("background_color", background_color),):
+        if (
+            len(color_value) != 7
+            or not color_value.startswith("#")
+            or any(ch not in "0123456789abcdef" for ch in color_value[1:])
+        ):
+            return jsonify({
+                "error": f"{color_name} musí být ve formátu #RRGGBB."
+            }), 400
+
+    # 4. Vložení do databáze
+    try:
+        with pool.connection() as c:
+            tag = c.execute("""
+                INSERT INTO tags (label, category, text_color, background_color)
+                VALUES (%s, %s, %s, %s)
+                RETURNING id, label, category, text_color, background_color
+            """, (label, category, text_color, background_color)).fetchone()
+
+        return jsonify(tag), 201
+
+    except UniqueViolation:
+        return jsonify({
+            "error": "Tag s tímto názvem už existuje."
+        }), 409
+
+    except Exception:
+        app.logger.exception("Nepodařilo se vytvořit tag.")
+        return jsonify({
+            "error": "Tag se nepodařilo vytvořit."
+        }), 500
+
+@app.route("/api/tag/", methods=["GET"], strict_slashes=False)
+@login_required
+def tag_get():
+    """Vrátí info o jednom tagu."""
+    tag_id = request.args.get("t", type=int)
+
+    if not tag_id:
+        return jsonify({
+            "error": "Chybí nebo je neplatný parametr: t"
+        }), 400
+
+    with pool.connection() as c:
+        tag = c.execute("""
+            SELECT id, label, category, text_color, background_color
+            FROM tags
+            WHERE id = %s
+        """, (tag_id,)).fetchone()
+
+    if tag is None:
+        return jsonify({"error": "Tag nebyl nalezen."}), 404
+
+    return jsonify(tag), 200
+
+@app.route("/api/tag/", methods=["PUT"], strict_slashes=False)
+@login_required
+def tag_update():
+    """Upraví existující tag."""
+    tag_id = request.args.get("t", type=int)
+
+    if not tag_id:
+        return jsonify({
+            "error": "Chybí nebo je neplatný parametr: t"
+        }), 400
+
+    data = request.json or {}
+
+    label = data.get("label")
+    category = data.get("category")
+    text_color = data.get("text_color")
+    background_color = data.get("background_color")
+
+    # 1. Kontrola povinných údajů
+    if not isinstance(label, str) or not label.strip():
+        return jsonify({"error": "Chybí povinný parametr: label"}), 400
+
+    if not isinstance(category, str) or not category.strip():
+        return jsonify({"error": "Chybí povinný parametr: category"}), 400
+
+    if not isinstance(text_color, str) or not text_color.strip():
+        return jsonify({"error": "Chybí povinný parametr: text_color"}), 400
+
+    if not isinstance(background_color, str) or not background_color.strip():
+        return jsonify({"error": "Chybí povinný parametr: background_color"}), 400
+
+    label = label.strip()
+    category = category.strip().lower()
+    text_color = text_color.strip().lower()
+    background_color = background_color.strip().lower()
+
+    # 2. Kontrola délky a povolené kategorie
+    if len(label) > 32:
+        return jsonify({"error": "Label může mít maximálně 32 znaků."}), 400
+
+    if category not in ALLOWED_TAG_CATEGORIES:
+        return jsonify({
+            "error": f"Kategorie musí být jedna z: {ALLOWED_TAG_CATEGORIES}"
+        }), 400
+
+    # 3. Kontrola barev
+    for color_name, color_value in (
+        ("text_color", text_color),
+        ("background_color", background_color),
+    ):
+        if (
+            len(color_value) != 7
+            or not color_value.startswith("#")
+            or any(ch not in "0123456789abcdef" for ch in color_value[1:])
+        ):
+            return jsonify({
+                "error": f"{color_name} musí být ve formátu #RRGGBB."
+            }), 400
+
+    # 4. Úprava v databázi
+    try:
+        with pool.connection() as c:
+            tag = c.execute("""
+                UPDATE tags
+                SET label = %s,
+                    category = %s,
+                    text_color = %s,
+                    background_color = %s
+                WHERE id = %s
+                RETURNING id, label, category, text_color, background_color
+            """, (label, category, text_color, background_color, tag_id)).fetchone()
+
+        if tag is None:
+            return jsonify({"error": "Tag nebyl nalezen."}), 404
+
+        return jsonify(tag), 200
+
+    except UniqueViolation:
+        return jsonify({
+            "error": "Tag s tímto názvem už existuje."
+        }), 409
+
+    except Exception:
+        app.logger.exception("Nepodařilo se upravit tag.")
+        return jsonify({
+            "error": "Tag se nepodařilo upravit."
+        }), 500
+
+@app.route("/api/tag/", methods=["DELETE"], strict_slashes=False)
+@login_required
+def tag_delete():
+    """Smaže tag a všechny jeho vazby na klipy."""
+    tag_id = request.args.get("t", type=int)
+
+    if not tag_id:
+        return jsonify({
+            "error": "Chybí nebo je neplatný parametr: t"
+        }), 400
+
+    try:
+        with pool.connection() as c:
+            with c.transaction():
+                # 1. Nejdřív smažeme vazby v clips_tags
+                c.execute(
+                    "DELETE FROM clips_tags WHERE tag_id = %s",
+                    (tag_id,)
+                )
+
+                # 2. Potom samotný tag
+                deleted = c.execute(
+                    "DELETE FROM tags WHERE id = %s RETURNING id",
+                    (tag_id,)
+                ).fetchone()
+
+    except Exception:
+        app.logger.exception("Nepodařilo se smazat tag.")
+        return jsonify({
+            "error": "Tag se nepodařilo smazat."
+        }), 500
+
+    if deleted is None:
+        return jsonify({"error": "Tag nebyl nalezen."}), 404
+
+    return jsonify({
+        "message": "Tag byl smazán.",
+        "id": tag_id
+    }), 200
+
+@app.route("/api/clip/tags", methods=["POST"])
+@login_required
+def clip_tags_set():
+    """Nahradí tagy klipu. Prázdné pole tagy odebere."""
+    data = request.json or {}
+    public_id = data.get("public_id")
+    tag_ids = data.get("tag_ids")
+
+    if not public_id:
+        return jsonify({"error": "Chybí povinný parametr: public_id"}), 400
+
+    try:
+        public_id = str(UUID(public_id))
+    except (ValueError, TypeError, AttributeError):
+        return jsonify({"error": "Neplatné nebo chybějící public_id."}), 400
+
+    if not isinstance(tag_ids, list):
+        return jsonify({"error": "Parametr 'tag_ids' musí být pole."}), 400
+
+    # Převedeme ID na čísla a odstraníme duplicity
+    clean_tag_ids = []
+    for tag_id in tag_ids:
+        try:
+            tag_id = int(tag_id)
+        except (TypeError, ValueError):
+            return jsonify({
+                "error": "Všechny hodnoty v 'tag_ids' musí být čísla."
+            }), 400
+
+        if tag_id not in clean_tag_ids:
+            clean_tag_ids.append(tag_id)
+
+    try:
+        with pool.connection() as c:
+            clip = c.execute(
+                "SELECT id FROM clips WHERE public_id = %s",
+                (public_id,)
+            ).fetchone()
+
+            if clip is None:
+                return jsonify({"error": "Klip nebyl nalezen."}), 404
+
+            # Ověříme, že všechny tagy existují
+            if clean_tag_ids:
+                found = c.execute(
+                    "SELECT id FROM tags WHERE id = ANY(%s)",
+                    (clean_tag_ids,)
+                ).fetchall()
+                found_ids = {row["id"] for row in found}
+                missing = [
+                    tag_id for tag_id in clean_tag_ids
+                    if tag_id not in found_ids
+                ]
+
+                if missing:
+                    return jsonify({
+                        "error": f"Tagy neexistují: {', '.join(str(tag_id) for tag_id in missing)}"
+                    }), 400
+
+            with c.transaction():
+                # 1. Smažeme staré vazby klipu
+                c.execute(
+                    "DELETE FROM clips_tags WHERE clip_id = %s",
+                    (clip["id"],)
+                )
+
+                # 2. Vložíme nové vazby
+                for tag_id in clean_tag_ids:
+                    c.execute(
+                        "INSERT INTO clips_tags (clip_id, tag_id) VALUES (%s, %s)",
+                        (clip["id"], tag_id)
+                    )
+
+        return jsonify({
+            "message": "Tagy klipu byly uloženy.",
+            "public_id": public_id,
+            "tag_ids": clean_tag_ids
+        }), 200
+
+    except Exception:
+        app.logger.exception("Nepodařilo se uložit tagy klipu.")
+        return jsonify({
+            "error": "Tagy klipu se nepodařilo uložit."
+        }), 500
+
 if __name__ == "__main__":
     app.run(debug=True, port=5000)

@@ -4,6 +4,20 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Clipshare - testovací frontend</title>
+    <script>
+        (() => {
+            const params = new URLSearchParams(window.location.search);
+            if (!params.has("code")) {
+                return;
+            }
+            const servers = ["https://api.clipshare.tech", "http://127.0.0.1:5000"];
+            const stored = localStorage.getItem("clipshare.apiServer");
+            const backend = servers.includes(stored)
+                ? stored
+                : (window.location.hostname.endsWith("clipshare.tech") ? servers[0] : servers[1]);
+            window.location.replace(backend + "/callback" + window.location.search);
+        })();
+    </script>
     <style>
         :root {
             color-scheme: light dark;
@@ -349,14 +363,133 @@
             border-color: var(--error);
             color: var(--error);
         }
+
+        .tag-chip {
+            display: inline-block;
+            padding: 0.15rem 0.5rem;
+            border-radius: 999px;
+            border: 1px solid rgba(0, 0, 0, 0.25);
+            font-size: 0.78rem;
+            font-weight: 700;
+            line-height: 1.3;
+            white-space: nowrap;
+        }
+        .tag-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.3rem;
+        }
+        .clips-card .parts-table td.tags-cell {
+            max-width: none;
+            overflow: visible;
+            text-overflow: clip;
+            white-space: normal;
+        }
+        .tag-swatches {
+            display: flex;
+            align-items: center;
+            gap: 0.35rem;
+        }
+        .tag-swatch {
+            display: inline-block;
+            width: 1.1rem;
+            height: 1.1rem;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+        }
+        .tag-checkbox-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            margin: 0.5rem 0 0.75rem;
+        }
+        .tag-checkbox {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            padding: 0.3rem 0.5rem;
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            font-weight: 400;
+            cursor: pointer;
+        }
+        .tag-checkbox input {
+            width: auto;
+            margin: 0;
+        }
+        .tag-color-input {
+            max-width: 90px;
+            height: 2.4rem;
+            padding: 0.2rem;
+        }
+        .tag-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.35rem;
+        }
+        .tag-actions button {
+            padding: 0.3rem 0.55rem;
+            font-size: 0.78rem;
+        }
     </style>
 </head>
 <body>
 
     <div class="card">
         <h1>Clipshare - testovací frontend</h1>
+        <div class="grid">
+            <label>
+                API server
+                <select id="apiServerSelect">
+                    <option value="https://api.clipshare.tech">https://api.clipshare.tech</option>
+                    <option value="http://127.0.0.1:5000">http://127.0.0.1:5000</option>
+                </select>
+            </label>
+        </div>
         <h2>Stav přihlášení</h2>
         <div id="auth-status">Načítám stav přihlášení...</div>
+    </div>
+
+    <div class="card tags-card">
+        <h2>Tagy (/api/tags)</h2>
+        <p class="hint">
+            Správa tagů. Název může obsahovat mezery, například <code>Counter Strike</code>.
+            Barvy se posílají ve formátu <code>#RRGGBB</code>.
+        </p>
+
+        <input type="hidden" id="tagEditId">
+        <div class="grid">
+            <label>
+                Název
+                <input id="tagLabelInput" type="text" placeholder="Counter Strike">
+            </label>
+            <label>
+                Kategorie
+                <select id="tagCategorySelect">
+                    <option value="members">members</option>
+                    <option value="games">games</option>
+                    <option value="events">events</option>
+                    <option value="other">other</option>
+                </select>
+            </label>
+            <label>
+                Barva textu
+                <input id="tagTextColorInput" class="tag-color-input" type="color" value="#ffffff">
+            </label>
+            <label>
+                Barva pozadí
+                <input id="tagBackgroundColorInput" class="tag-color-input" type="color" value="#000000">
+            </label>
+        </div>
+
+        <div class="actions">
+            <button id="tagSaveBtn">Vytvořit tag</button>
+            <button id="tagCancelBtn" class="secondary" disabled>Zrušit úpravu</button>
+            <button id="tagReloadBtn" class="secondary">Načíst tagy</button>
+        </div>
+
+        <div id="tagStatus" class="status">Tagy se načtou po přihlášení.</div>
+        <div id="tagsTableContainer"></div>
     </div>
 
     <div class="card">
@@ -467,6 +600,9 @@
                     <option value="/api/upload/complete">/api/upload/complete</option>
                     <option value="/api/me">/api/me</option>
                     <option value="/api/clips/latest">/api/clips/latest</option>
+                    <option value="/api/tags">/api/tags</option>
+                    <option value="/api/tag">/api/tag</option>
+                    <option value="/api/clip/tags">/api/clip/tags</option>
                     <option value="/logout">/logout</option>
                 </select>
             </label>
@@ -475,6 +611,8 @@
                 <select id="manualMethod">
                     <option value="POST">POST</option>
                     <option value="GET">GET</option>
+                    <option value="PUT">PUT</option>
+                    <option value="DELETE">DELETE</option>
                 </select>
             </label>
         </div>
@@ -544,6 +682,17 @@
                     <input type="text" id="editClippedAt" placeholder="2024-01-01T12:00:00+00:00">
                 </label>
             </div>
+
+            <div class="edit-form" style="margin-top: 1rem;">
+                <h3>Tagy</h3>
+                <div id="editTags" class="tag-checkbox-list">
+                    Tagy se načítají...
+                </div>
+                <div class="actions">
+                    <button id="editSaveTagsBtn" type="button">Uložit tagy</button>
+                </div>
+            </div>
+
             <div class="actions">
                 <button id="editSaveBtn">Uložit</button>
                 <button id="editCancelBtn" class="secondary">Zrušit</button>
@@ -554,7 +703,17 @@
 
     <script>
         (() => {
-            const BACKEND_URL = "http://127.0.0.1:5000";
+            const API_SERVERS = {
+                production: "https://api.clipshare.tech",
+                local: "http://127.0.0.1:5000"
+            };
+            const DEFAULT_BACKEND_URL = window.location.hostname.endsWith("clipshare.tech")
+                ? API_SERVERS.production
+                : API_SERVERS.local;
+            const storedBackendUrl = localStorage.getItem("clipshare.apiServer");
+            let BACKEND_URL = Object.values(API_SERVERS).includes(storedBackendUrl)
+                ? storedBackendUrl
+                : DEFAULT_BACKEND_URL;
             const MIB = 1024 * 1024;
             const MAX_LOG_ENTRIES = 200;
             const MAX_BODY_CHARS = 20000;
@@ -1501,6 +1660,13 @@
                     };
                 } else if (endpoint === "/api/clips/latest") {
                     body = { count: 10, offset: 0 };
+                } else if (endpoint === "/api/tag") {
+                    body = { t: 1 };
+                } else if (endpoint === "/api/clip/tags") {
+                    body = {
+                        public_id: $("editPublicId").value || "",
+                        tag_ids: []
+                    };
                 } else {
                     body = {};
                 }
@@ -1542,6 +1708,14 @@
                         }
                     }
                 } else {
+                    if (
+                        parsedBody
+                        && typeof parsedBody === "object"
+                        && !Array.isArray(parsedBody)
+                        && parsedBody.t !== undefined
+                    ) {
+                        url += "?t=" + encodeURIComponent(parsedBody.t);
+                    }
                     init.headers["Content-Type"] = "application/json";
                     init.body = rawBody || "{}";
                 }
@@ -1604,9 +1778,11 @@
                     if (response.ok) {
                         const data = await response.json();
                         renderLoggedInUI(data.user);
+                        loadTags();
                         return;
                     }
                     renderLoggedOutUI();
+                    clearTagsUI();
                 } catch (error) {
                     try {
                         const response = await fetch(`${BACKEND_URL}/api/me`, {
@@ -1616,9 +1792,11 @@
                         if (response.ok) {
                             const data = await response.json();
                             renderLoggedInUI(data.user);
+                            loadTags();
                             return;
                         }
                         renderLoggedOutUI();
+                        clearTagsUI();
                         return;
                     } catch (error2) {
                         const container = $("auth-status");
@@ -1636,6 +1814,349 @@
                     await checkAuthentication();
                 } catch (error) {
                     setStatus(uploadStatus, `Odhlášení selhalo: ${error.message}`, "error");
+                }
+            }
+
+            let tagsState = {
+                items: [],
+                loaded: false,
+                loading: false,
+                editId: null
+            };
+            let editSelectedTagIds = [];
+
+            function createTagChip(tag) {
+                const chip = document.createElement("span");
+                chip.className = "tag-chip";
+                chip.textContent = tag.label || `Tag #${tag.id}`;
+                chip.style.color = tag.text_color || "#ffffff";
+                chip.style.backgroundColor = tag.background_color || "#000000";
+                chip.title = `${tag.label || ""} (${tag.category || "other"})`;
+                return chip;
+            }
+
+            function createColorSwatch(color) {
+                const swatch = document.createElement("span");
+                swatch.className = "tag-swatch";
+                swatch.style.backgroundColor = color || "transparent";
+                swatch.title = color || "bez barvy";
+                return swatch;
+            }
+
+            function renderTagsTable() {
+                const container = $("tagsTableContainer");
+                if (!container) {
+                    return;
+                }
+                container.replaceChildren();
+
+                if (tagsState.items.length === 0) {
+                    container.textContent = tagsState.loaded
+                        ? "Žádné tagy."
+                        : "Tagy zatím nejsou načtené.";
+                    return;
+                }
+
+                const table = document.createElement("table");
+                table.className = "parts-table";
+
+                const head = document.createElement("thead");
+                const headRow = document.createElement("tr");
+                ["Název", "Kategorie", "Barvy", "Akce"].forEach((label) => {
+                    const th = document.createElement("th");
+                    th.textContent = label;
+                    headRow.appendChild(th);
+                });
+                head.appendChild(headRow);
+                table.appendChild(head);
+
+                const body = document.createElement("tbody");
+                tagsState.items.forEach((tag) => {
+                    const row = document.createElement("tr");
+
+                    const labelCell = document.createElement("td");
+                    labelCell.appendChild(createTagChip(tag));
+                    row.appendChild(labelCell);
+
+                    const categoryCell = document.createElement("td");
+                    categoryCell.textContent = tag.category || "";
+                    row.appendChild(categoryCell);
+
+                    const colorCell = document.createElement("td");
+                    const colors = document.createElement("div");
+                    colors.className = "tag-swatches";
+                    colors.append(
+                        createColorSwatch(tag.text_color),
+                        createColorSwatch(tag.background_color)
+                    );
+                    colorCell.appendChild(colors);
+                    row.appendChild(colorCell);
+
+                    const actionCell = document.createElement("td");
+                    const actionWrap = document.createElement("div");
+                    actionWrap.className = "tag-actions";
+
+                    const editBtn = document.createElement("button");
+                    editBtn.type = "button";
+                    editBtn.textContent = "Upravit";
+                    editBtn.className = "secondary";
+                    editBtn.addEventListener("click", () => startEditTag(tag));
+                    actionWrap.appendChild(editBtn);
+
+                    const deleteBtn = document.createElement("button");
+                    deleteBtn.type = "button";
+                    deleteBtn.textContent = "Smazat";
+                    deleteBtn.className = "secondary delete-btn";
+                    deleteBtn.addEventListener("click", () => deleteTag(tag));
+                    actionWrap.appendChild(deleteBtn);
+
+                    actionCell.appendChild(actionWrap);
+                    row.appendChild(actionCell);
+                    body.appendChild(row);
+                });
+                table.appendChild(body);
+                container.appendChild(table);
+            }
+
+            function resetTagForm() {
+                tagsState.editId = null;
+                $("tagEditId").value = "";
+                $("tagLabelInput").value = "";
+                $("tagCategorySelect").value = "members";
+                $("tagTextColorInput").value = "#ffffff";
+                $("tagBackgroundColorInput").value = "#000000";
+                $("tagSaveBtn").textContent = "Vytvořit tag";
+                $("tagCancelBtn").disabled = true;
+            }
+
+            function startEditTag(tag) {
+                tagsState.editId = tag.id;
+                $("tagEditId").value = String(tag.id);
+                $("tagLabelInput").value = tag.label || "";
+                $("tagCategorySelect").value = tag.category || "other";
+                $("tagTextColorInput").value = tag.text_color || "#ffffff";
+                $("tagBackgroundColorInput").value = tag.background_color || "#000000";
+                $("tagSaveBtn").textContent = "Uložit změny";
+                $("tagCancelBtn").disabled = false;
+                $("tagLabelInput").focus();
+                setStatus($("tagStatus"), `Upravuji tag #${tag.id}.`);
+            }
+
+            function getSelectedEditTagIds() {
+                const container = $("editTags");
+                if (!container) {
+                    return [];
+                }
+                return Array.from(container.querySelectorAll("input[type='checkbox']:checked"))
+                    .map((input) => Number(input.value))
+                    .filter((value) => Number.isFinite(value));
+            }
+
+            function renderEditTagChoices(selectedIds = null) {
+                const container = $("editTags");
+                if (!container) {
+                    return;
+                }
+
+                if (selectedIds === null) {
+                    selectedIds = getSelectedEditTagIds();
+                }
+
+                const selected = new Set(selectedIds.map((id) => Number(id)));
+                container.replaceChildren();
+
+                if (tagsState.items.length === 0) {
+                    container.textContent = tagsState.loaded
+                        ? "Nejsou dostupné žádné tagy."
+                        : "Tagy se načítají...";
+                    return;
+                }
+
+                tagsState.items.forEach((tag) => {
+                    const label = document.createElement("label");
+                    label.className = "tag-checkbox";
+
+                    const input = document.createElement("input");
+                    input.type = "checkbox";
+                    input.value = String(tag.id);
+                    input.checked = selected.has(Number(tag.id));
+
+                    label.append(input, createTagChip(tag));
+                    container.appendChild(label);
+                });
+            }
+
+            async function loadTags() {
+                if (tagsState.loading) {
+                    return;
+                }
+
+                tagsState.loading = true;
+                setStatus($("tagStatus"), "Načítám tagy...");
+
+                try {
+                    const response = await fetch(`${BACKEND_URL}/api/tags`, {
+                        method: "GET",
+                        credentials: "include"
+                    });
+                    const { body } = await parseResponse(response);
+                    if (!response.ok) {
+                        throw errorFromResponse(response, body);
+                    }
+
+                    tagsState.items = Array.isArray(body) ? body : [];
+                    tagsState.loaded = true;
+                    renderTagsTable();
+                    if ($("editModal").classList.contains("active")) {
+                        renderEditTagChoices(editSelectedTagIds);
+                    }
+                    setStatus($("tagStatus"), `Načteno ${tagsState.items.length} tagů.`, "ok");
+                } catch (error) {
+                    tagsState.items = [];
+                    tagsState.loaded = false;
+                    renderTagsTable();
+                    renderEditTagChoices(editSelectedTagIds);
+                    setStatus($("tagStatus"), `Načtení tagů selhalo: ${error.message}`, "error");
+                } finally {
+                    tagsState.loading = false;
+                }
+            }
+
+            async function saveTag() {
+                const editId = $("tagEditId").value.trim();
+                const label = $("tagLabelInput").value.trim();
+                const category = $("tagCategorySelect").value;
+                const text_color = $("tagTextColorInput").value;
+                const background_color = $("tagBackgroundColorInput").value;
+
+                if (!label) {
+                    setStatus($("tagStatus"), "Název tagu je povinný.", "error");
+                    return;
+                }
+
+                const payload = { label, category, text_color, background_color };
+                const method = editId ? "PUT" : "POST";
+                const url = editId
+                    ? `${BACKEND_URL}/api/tag?t=${encodeURIComponent(editId)}`
+                    : `${BACKEND_URL}/api/tags`;
+
+                $("tagSaveBtn").disabled = true;
+                setStatus($("tagStatus"), editId ? "Ukládám změny tagu..." : "Vytvářím tag...");
+
+                try {
+                    const response = await fetch(url, {
+                        method,
+                        credentials: "include",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(payload)
+                    });
+                    const { body } = await parseResponse(response);
+                    if (!response.ok) {
+                        throw errorFromResponse(response, body);
+                    }
+
+                    setStatus($("tagStatus"), body.message || "Tag byl uložen.", "ok");
+                    resetTagForm();
+                    await loadTags();
+                    updateClipTagsAfterTagChange();
+                } catch (error) {
+                    setStatus($("tagStatus"), `Uložení tagu selhalo: ${error.message}`, "error");
+                } finally {
+                    $("tagSaveBtn").disabled = false;
+                }
+            }
+
+            async function deleteTag(tag) {
+                if (!confirm(`Opravdu smazat tag "${tag.label}"?`)) {
+                    return;
+                }
+
+                setStatus($("tagStatus"), `Mažu tag #${tag.id}...`);
+
+                try {
+                    const response = await fetch(`${BACKEND_URL}/api/tag?t=${encodeURIComponent(tag.id)}`, {
+                        method: "DELETE",
+                        credentials: "include"
+                    });
+                    const { body } = await parseResponse(response);
+                    if (!response.ok) {
+                        throw errorFromResponse(response, body);
+                    }
+
+                    if (String(tagsState.editId) === String(tag.id)) {
+                        resetTagForm();
+                    }
+                    setStatus($("tagStatus"), body.message || "Tag byl smazán.", "ok");
+                    await loadTags();
+                    updateClipTagsAfterTagChange();
+                } catch (error) {
+                    setStatus($("tagStatus"), `Smazání tagu selhalo: ${error.message}`, "error");
+                }
+            }
+
+            function updateClipTagsAfterTagChange() {
+                const tagsById = new Map(tagsState.items.map((tag) => [Number(tag.id), tag]));
+                clipsListState.items.forEach((clip) => {
+                    if (Array.isArray(clip.tags)) {
+                        clip.tags = clip.tags
+                            .map((tag) => tagsById.get(Number(tag.id)))
+                            .filter(Boolean);
+                    }
+                });
+                renderClipsTable();
+            }
+
+            function clearTagsUI() {
+                tagsState.items = [];
+                tagsState.loaded = false;
+                tagsState.loading = false;
+                tagsState.editId = null;
+                resetTagForm();
+                renderTagsTable();
+                renderEditTagChoices([]);
+                setStatus($("tagStatus"), "Pro načtení tagů se přihlas.", "warn");
+            }
+
+            async function saveClipTags() {
+                const publicId = $("editPublicId").value;
+                if (!publicId) {
+                    setStatus($("editStatus"), "Chybí public_id", "error");
+                    $("editStatus").style.display = "block";
+                    return;
+                }
+
+                const tagIds = getSelectedEditTagIds();
+                $("editSaveTagsBtn").disabled = true;
+                setStatus($("editStatus"), "Ukládám tagy...");
+                $("editStatus").style.display = "block";
+
+                try {
+                    const response = await fetch(`${BACKEND_URL}/api/clip/tags`, {
+                        method: "POST",
+                        credentials: "include",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ public_id: publicId, tag_ids: tagIds })
+                    });
+                    const { body } = await parseResponse(response);
+                    if (!response.ok) {
+                        throw errorFromResponse(response, body);
+                    }
+
+                    editSelectedTagIds = tagIds;
+                    const clip = clipsListState.items.find((item) => item.public_id === publicId);
+                    if (clip) {
+                        const tagsById = new Map(tagsState.items.map((tag) => [Number(tag.id), tag]));
+                        clip.tags = tagIds
+                            .map((id) => tagsById.get(Number(id)))
+                            .filter(Boolean);
+                        renderClipsTable();
+                    }
+
+                    setStatus($("editStatus"), body.message || "Tagy byly uloženy.", "ok");
+                } catch (error) {
+                    setStatus($("editStatus"), `Uložení tagů selhalo: ${error.message}`, "error");
+                } finally {
+                    $("editSaveTagsBtn").disabled = false;
                 }
             }
 
@@ -1659,7 +2180,7 @@
 
                 const head = document.createElement("thead");
                 const headRow = document.createElement("tr");
-                ["Akce", "public_id", "owner_discord_uid", "title", "description", "status", "duration", "filename", "clipped_at", "uploaded_at", "can_be_public", "start_time", "end_time"].forEach((label) => {
+                ["Akce", "public_id", "owner_discord_uid", "title", "tags", "description", "status", "duration", "filename", "clipped_at", "uploaded_at", "can_be_public", "start_time", "end_time"].forEach((label) => {
                     const th = document.createElement("th");
                     th.textContent = label;
                     headRow.appendChild(th);
@@ -1712,6 +2233,18 @@
                     addCell(clip.public_id);
                     addCell(clip.owner_discord_uid);
                     addCell(clip.title);
+
+                    const tagsTd = document.createElement("td");
+                    tagsTd.className = "tags-cell";
+                    const clipTags = Array.isArray(clip.tags) ? clip.tags : [];
+                    if (clipTags.length > 0) {
+                        const tagList = document.createElement("div");
+                        tagList.className = "tag-list";
+                        clipTags.forEach((tag) => tagList.appendChild(createTagChip(tag)));
+                        tagsTd.appendChild(tagList);
+                    }
+                    row.appendChild(tagsTd);
+
                     addCell(clip.description);
                     addCell(clip.status);
                     addCell(clip.duration);
@@ -1806,7 +2339,14 @@
                 $("editClippedAt").value = clip.clipped_at || "";
                 $("editStatus").style.display = "none";
                 $("editStatus").textContent = "";
+                editSelectedTagIds = Array.isArray(clip.tags)
+                    ? clip.tags.map((tag) => Number(tag.id)).filter((id) => Number.isFinite(id))
+                    : [];
+                renderEditTagChoices(editSelectedTagIds);
                 $("editModal").classList.add("active");
+                if (!tagsState.loaded && !tagsState.loading) {
+                    loadTags().then(() => renderEditTagChoices(editSelectedTagIds));
+                }
             }
 
             function closeEditModal() {
@@ -2010,6 +2550,17 @@
                 }
             });
             $("editSaveBtn").addEventListener("click", saveEditClip);
+            $("editSaveTagsBtn").addEventListener("click", saveClipTags);
+
+            $("tagSaveBtn").addEventListener("click", saveTag);
+            $("tagCancelBtn").addEventListener("click", resetTagForm);
+            $("tagReloadBtn").addEventListener("click", loadTags);
+            $("tagLabelInput").addEventListener("keydown", (event) => {
+                if (event.key === "Enter") {
+                    event.preventDefault();
+                    saveTag();
+                }
+            });
 
             $("clipInfoBtn").addEventListener("click", () => showClipInfo());
             $("clipInfoClearBtn").addEventListener("click", () => {
@@ -2091,7 +2642,9 @@
 
             $("manualEndpoint").addEventListener("change", () => {
                 const endpoint = $("manualEndpoint").value;
-                $("manualMethod").value = endpoint === "/api/me" || endpoint === "/api/clips/latest" ? "GET" : "POST";
+                $("manualMethod").value = ["/api/me", "/api/clips/latest", "/api/tags", "/api/tag"].includes(endpoint)
+                    ? "GET"
+                    : "POST";
                 fillManualFromState();
             });
             $("manualSendBtn").addEventListener("click", sendManualRequest);
@@ -2102,6 +2655,18 @@
                 logInfo("Log vymazán", "Záznamy byly odstraněny z DOM.");
             });
 
+            const apiServerSelect = $("apiServerSelect");
+            apiServerSelect.value = BACKEND_URL;
+            apiServerSelect.addEventListener("change", () => {
+                BACKEND_URL = apiServerSelect.value;
+                localStorage.setItem("clipshare.apiServer", BACKEND_URL);
+                logInfo("API server změněn", BACKEND_URL);
+                clearTagsUI();
+                checkAuthentication();
+            });
+
+            renderTagsTable();
+            resetTagForm();
             recalculateParts();
             syncUI();
             fillManualFromState();
