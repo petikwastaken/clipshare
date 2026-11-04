@@ -1,7 +1,7 @@
 import ssl
 import requests
 from flask import Flask, request, send_from_directory
-
+from werkzeug.exceptions import NotFound
 app = Flask(__name__)
 
 # Složka, kde máš svůj index.html a statické soubory
@@ -46,12 +46,14 @@ def router(path):
 
     # 2. SCÉNÁŘ: Uživatel jde na hlavní doménu clipshare.tech (nebo cokoliv jiného)
     else:
-        # Pokud uživatel jde na hlavní stránku, pošleme mu index.html
-        if path == '':
-            return send_from_directory(FRONTEND_FOLDER, 'index.html')
-        
-        # Jinak mu pošleme konkrétní statický soubor (css, js, obrázek)
-        return send_from_directory(FRONTEND_FOLDER, path)
+        # Prázdná cesta = hlavní stránka.
+        # Konkrétní cesta = css, js, obrázek...
+        filename = path or "index.html"
+
+        try:
+            return send_from_directory(FRONTEND_FOLDER, filename)
+        except NotFound:
+            return send_from_directory(FRONTEND_FOLDER, "404.html"), 404
 
 if __name__ == '__main__':
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

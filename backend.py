@@ -1,90 +1,40 @@
+import json
 import os
-from pathlib import Path
-import requests
-from dotenv import load_dotenv
-from flask import Flask, redirect, request, jsonify
-from flask_cors import CORS
-import secrets
-from psycopg_pool import ConnectionPool
-from psycopg.rows import dict_row
-from psycopg.errors import UniqueViolation
-import atexit
+from urllib.parse import quote
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 import hashlib
-from pprint import pprint
-import boto3
-from botocore.exceptions import ClientError
-from botocore.config import Config
+import atexit
 import uuid
 from uuid import UUID
-# ==============================================================================
-# 1. KONFIGURACE A INICIALIZACE
-# ==============================================================================
 
-# Načtení proměnných prostředí z .env souboru ve stejné složce
-SCRIPT_DIR: Path = Path(__file__).resolve().parent
-load_dotenv(SCRIPT_DIR / ".env")
+import requests
+from flask import Flask, redirect, request, jsonify, render_template, make_response
+from flask_cors import CORS
+from botocore.exceptions import BotoCoreError, ClientError
+from psycopg.errors import UniqueViolation
+import secrets
+
+import config
+
+atexit.register(config.pool.close)
 
 app = Flask(__name__)
 app.config.update(
-    SESSION_COOKIE_SAMESITE='Lax', # Dovolí předat cookie po přesměrování z Discordu
+    SESSION_COOKIE_SAMESITE="Lax",  # Dovolí předat cookie po přesměrování z Discordu
     SESSION_COOKIE_HTTPONLY=True,
 )
-# URL do DB s user:pass
-DATABASE_URL = os.environ["DATABASE_URL"]
-pool = ConnectionPool(
-    conninfo=DATABASE_URL,
-    min_size=1,       # Šetří paměť na Azure (drží jen jedno trvalé spojení)
-    max_size=10,      # Bezpečný strop, který nikdy nepřekročí limity databáze
-    kwargs={"row_factory": dict_row}  # Výsledky budou rovnou jako čitelné slovníky (dict)
-)
-atexit.register(pool.close) # po ukonceni/crashi BE se ukonci veskere pripojeni k DB
 
-# FRONTEND ADRESA: Kde běží tvůj statický web (např. přes python -m http.server 8000)
-FRONTEND_URL = "https://clipshare.tech"
-# Kam Discord přesměruje uživatele po schválení přihlášení (musí odpovídat nastavení v Discord Portálu)
-REDIRECT_URI = "https://clipshare.tech"
+CORS(app, origins=config.ALLOWED_CORS_ORIGINS, supports_credentials=True)
 
-# TAGY
-ALLOWED_TAG_CATEGORIES = ["members", "games", "events", "other"]
-
-# CONFIG CORS:
-# - origins: Dovolí volání API pouze z adresy nášho Frontendu.
-# - supports_credentials=True: DŮLEŽITÉ! Umožní prohlížeči sdílet Cookies/Session
-#   mezi portem 8000 (FE) a 5000 (BE).
-CORS(app, origins=[FRONTEND_URL], supports_credentials=True)
-
-# S3 promenne a konfigurace
-S3_ENDPOINT   = os.environ["R2_ENDPOINT"]
-S3_ACCESS_KEY = os.environ["R2_ACCESS_KEY"]
-S3_SECRET_KEY = os.environ["R2_SECRET_KEY"]
-S3_BUCKET     = os.environ["R2_BUCKET"]
-
-# Speciální konfigurace pro R2 (vynucení AWS v4 signatury pro správné fungování Presigned URLs)
-r2_config = Config(
-    signature_version='s3v4',
-    retries={'max_attempts': 3}
-)
-
-# Inicializace klienta
-s3_client = boto3.client(
-    "s3",
-    endpoint_url=S3_ENDPOINT,
-    aws_access_key_id=S3_ACCESS_KEY,
-    aws_secret_access_key=S3_SECRET_KEY,
-    region_name="auto", # dulezite pri pouzivani cloudflare r2
-    config=r2_config
-)
-
-# Discord OAuth2 údaje z .env
-CLIENT_ID = os.environ["DISCORD_CLIENT_ID"]
-CLIENT_SECRET = os.environ["DISCORD_CLIENT_SECRET"]
-
-# Discord API endpointy
-DISCORD_AUTHORIZE_URL = "https://discord.com/oauth2/authorize"
-DISCORD_TOKEN_URL = "https://discord.com/api/oauth2/token"
-DISCORD_USER_URL = "https://discord.com/api/users/@me"
+# ZMĚNA: Pomocná funkce pro sestavení URL avataru z Discord CDN.
+# Vlastní avatar: https://cdn.discordapp.com/avatars/{uid}/{hash}.png
+# Default avatar: index se vypočítá z posledních bitů user_id, aby se shodoval s Discord výchozími barvami.
+def discord_avatar_url(discord_uid, avatar_hash):
+    if avatar_hash:
+        return f"https://cdn.discordapp.com/avatars/{discord_uid}/{avatar_hash}.png?size=256"
+    index = (int(discord_uid) >> 22) % 6
+    return f"https://cdn.discordapp.com/embed/avatars/{index}.png"
 
 def login_required(f):
     @wraps(f)
@@ -92,36 +42,39 @@ def login_required(f):
         client_token = request.cookies.get("relace")
         termination = False
         session_hash = None
+        new_expires = datetime.now(timezone.utc) + timedelta(hours=config.SESSION_DELKA_HODIN)
         if client_token:
             session_hash = hashlib.sha256(client_token.encode('utf-8')).hexdigest()
-            with pool.connection() as c:
+            with config.pool.connection() as c:
                 user = c.execute("SELECT * FROM sessions WHERE token_hash = %s", (session_hash,)).fetchone()
             if user:
                 if datetime.fromisoformat(str(user["expires_at"])) < datetime.now(timezone.utc):
-                    print("Uzivatelova session cookie neni platna! 401")
                     termination = True
                 else:
-                    with pool.connection() as c:
-                        c.execute("UPDATE sessions SET last_used_at = %s WHERE token_hash = %s", (datetime.now(timezone.utc), session_hash))
-                    print("Uzivatel autentizovan!")
+                    with config.pool.connection() as c:
+                        c.execute(
+                            "UPDATE sessions SET last_used_at = %s, expires_at = %s WHERE token_hash = %s",
+                            (datetime.now(timezone.utc), new_expires, session_hash)
+                        )
+
             else:
-                print("Uzivatelova session cookie neni v session DB! 401")
+
                 termination = True
         else:
-            print("Uzivatel nema session cookie! 401")
+
             termination = True       
 
-                
-        if termination == True:
-            with pool.connection() as c:
-                c.execute("DELETE FROM sessions WHERE token_hash = %s", (session_hash,))
+        if termination:
+            if session_hash is not None:
+                with config.pool.connection() as c:
+                    c.execute("DELETE FROM sessions WHERE token_hash = %s", (session_hash,))
             response = jsonify({"authenticated": False})
             response.delete_cookie(
-            key="relace",
-            path="/",
-            samesite="Lax",
-            httponly=True,
-            secure=False
+                key="relace",
+                path="/",
+                samesite="Lax",
+                httponly=True,
+                secure=False
             )
             return response, 401
             
@@ -141,13 +94,16 @@ def get_me():
 
     client_token = request.cookies.get("relace")
     token_hash = hashlib.sha256(client_token.encode('utf-8')).hexdigest()
-    with pool.connection() as c:
+    with config.pool.connection() as c:
         session = c.execute("SELECT * FROM sessions WHERE token_hash = %s", (token_hash,)).fetchone()
         user = c.execute("SELECT * FROM users WHERE discord_uid = %s", (session["discord_uid"],)).fetchone()
         
+    # ZMĚNA: Vracíme i global_name a avatar_url (sestavený z avatar_hash).
     user_data = {
         "id": session["discord_uid"],
-        "username": user["username"]
+        "username": user["username"],
+        "global_name": user.get("global_name"),
+        "avatar_url": discord_avatar_url(session["discord_uid"], user.get("avatar_hash")),
     }
     
     return jsonify({
@@ -155,14 +111,36 @@ def get_me():
         "user": user_data
     }), 200
 
+# ZMĚNA: Nový endpoint pro překlad discord UID na jméno a avatar uživatele.
+@app.route("/api/user/<discord_uid>", methods=["GET"])
+@login_required
+def get_user_by_uid(discord_uid):
+    with config.pool.connection() as c:
+        user = c.execute(
+            """
+            SELECT discord_uid, username, global_name, avatar_hash
+            FROM users
+            WHERE discord_uid = %s
+            """,
+            (discord_uid,)
+        ).fetchone()
+
+    if user is None:
+        return jsonify({"error": "Uživatel neexistuje."}), 404
+
+    return jsonify({
+        "id": user["discord_uid"],
+        "username": user["username"],
+        "global_name": user.get("global_name"),
+        "avatar_url": discord_avatar_url(user["discord_uid"], user.get("avatar_hash")),
+    }), 200
 
 @app.route("/logout", methods=["POST"])
 @login_required
 def logout():
     """Smaže uživatelskou relaci (odhlásí uživatele)."""
     session = request.cookies.get("relace")
-    print(session)
-    with pool.connection() as c:
+    with config.pool.connection() as c:
         session_hash = hashlib.sha256(session.encode('utf-8')).hexdigest()
         c.execute("DELETE FROM sessions WHERE token_hash = %s", (session_hash,))
        
@@ -188,69 +166,119 @@ def login():
     Uživatel klikne na FE na 'Přihlásit' -> zavolá se tento endpoint
     -> backend sestaví URL a přesměruje uživatele na přihlašovací stránku Discordu.
     """
+    print(config.REDIRECT_URI)
     params = {
-        "client_id": CLIENT_ID,
-        "redirect_uri": REDIRECT_URI,
+        "client_id": config.CLIENT_ID,
+        "redirect_uri": config.REDIRECT_URI,
         "response_type": "code",
         "scope": "identify", # Žádáme pouze o základní identitu uživatele
     }
 
     # Sestavení finální URL s parametrama (https://discord.com/oauth2/authorize?client_id=...)
-    prepared_request = requests.Request("GET", DISCORD_AUTHORIZE_URL, params=params).prepare()
+    prepared_request = requests.Request("GET", config.DISCORD_AUTHORIZE_URL, params=params).prepare()
     
     return redirect(prepared_request.url)
 
-@app.route("/callback", methods=["GET"])
+# ZMĚNA: /callback nově přijímá GET (web redirect) i POST (Discord Activity, JSON body).
+@app.route("/callback", methods=["GET", "POST"])
 def callback():
-    code = request.args.get("code")
+    # ZMĚNA: GET bere code z query, POST z JSON těla.
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        code = data.get("code")
+    else:
+        code = request.args.get("code")
+
+    # ZMĚNA: GET při chybě přesměruje na FE, POST vrací JSON chybu.
+    def callback_error(error_code, status_code):
+        if request.method == "POST":
+            return jsonify({"error": error_code}), status_code
+        return redirect(f"{config.SPA_PAGE_URL}?error={error_code}", code=302)
+
     if not code:
-        return jsonify({"error": "Autorizační kód nebyl dodán."}), 400
+        return callback_error("missing_code", 400)
 
     # --- A) Výměna 'code' za 'access_token' ---
     payload_token = {
-        "client_id": CLIENT_ID,
-        "client_secret": CLIENT_SECRET,
+        "client_id": config.CLIENT_ID,
+        "client_secret": config.CLIENT_SECRET,
         "grant_type": "authorization_code",
         "code": code,
-        "redirect_uri": REDIRECT_URI,
     }
-    
-    token_response = requests.post(DISCORD_TOKEN_URL, data=payload_token)
+    # ZMĚNA: Webový OAuth posílá redirect_uri, Activity token exchange ho neposílá.
+    if request.method == "GET":
+        payload_token["redirect_uri"] = config.REDIRECT_URI
+
+    token_response = requests.post(config.DISCORD_TOKEN_URL, data=payload_token)
     if token_response.status_code != 200:
-        return jsonify({"error": "Selhala výměna kódu za access token."}), 400
+        return callback_error("token_exchange", 502)
 
     access_token = token_response.json().get("access_token")
 
     # --- B) Získání profilu uživatele z Discord API ---
     headers = {"Authorization": f"Bearer {access_token}"}
-    user_response = requests.get(DISCORD_USER_URL, headers=headers)
-    
+    user_response = requests.get(config.DISCORD_USER_URL, headers=headers)
+
     if user_response.status_code != 200:
-        return jsonify({"error": "Selhalo načtení uživatelského profilu z Discordu."}), 400
+        return callback_error("profile", 502)
 
     discord_user = user_response.json()
-    with pool.connection() as c:
+    
+    with config.pool.connection() as c:
         if not c.execute("SELECT discord_uid FROM users WHERE discord_uid=%s", (discord_user["id"],)).fetchone():
-            return jsonify({"error": "Tento discord uzivatel neni povolen."}), 401
+            return callback_error("not_allowed", 403)
+    # ZMĚNA: Uložení/aktualizace uživatelského profilu a avatar_hash v DB.
+    avatar_hash = discord_user.get("avatar")
+
+    with config.pool.connection() as c:
+        c.execute(
+            """
+            INSERT INTO users (discord_uid, username, global_name, avatar_hash)
+            VALUES (%s, %s, %s, %s)
+            ON CONFLICT (discord_uid) DO UPDATE SET
+                username = EXCLUDED.username,
+                global_name = EXCLUDED.global_name,
+                avatar_hash = EXCLUDED.avatar_hash
+            """,
+            (
+                discord_user["id"],
+                discord_user.get("username"),
+                discord_user.get("global_name"),
+                avatar_hash,
+            )
+        )
     # --- C) Vygenerování tokenu a uložení na BE ---
     new_token = secrets.token_urlsafe(32)
     new_token_hashed = hashlib.sha256(new_token.encode('utf-8')).hexdigest()
     # Vypočítá aktuální čas + 24 hodin (v UTC zóně)
-    vypocitany_exp_cas = datetime.now(timezone.utc) + timedelta(hours=24)
-    with pool.connection() as c:
+    vypocitany_exp_cas = datetime.now(timezone.utc) + timedelta(hours=config.SESSION_DELKA_HODIN)
+    with config.pool.connection() as c:
         c.execute(
         "INSERT INTO sessions (discord_uid, token_hash, created_at, expires_at, last_used_at, ip_address, user_agent) VALUES (%s, %s, %s, %s, %s, %s, %s)",
         (discord_user["id"], new_token_hashed, datetime.now(timezone.utc),vypocitany_exp_cas, datetime.now(timezone.utc), request.remote_addr,request.headers.get('User-Agent'))
     )
     # --- D) Vytvoření Response objektu a nastavení čisté cookie ---
-    response = redirect(FRONTEND_URL)
+    # ZMĚNA: GET přesměruje na FE, POST vrací JSON s přihlášeným uživatelem.
+    if request.method == "POST":
+        response = jsonify({
+            "authenticated": True,
+            "user": {
+                "id": discord_user["id"],
+                "username": discord_user.get("username"),
+                "global_name": discord_user.get("global_name"),
+                "avatar_url": discord_avatar_url(discord_user["id"], avatar_hash),
+            },
+        })
+    else:
+        response = redirect(config.SPA_PAGE_URL)
+
     response.set_cookie(
         key="relace",
         value=new_token,
         httponly=True,   # Ochrana před XSS
         samesite="Lax",  # Projde po redirectu z Discordu
         secure=False,    # V produkci s HTTPS změň na True
-        max_age=86400    # 86400 = 24 hodin
+        max_age=config.SESSION_DELKA_HODIN * 60 * 60 # zapis ve vterinach
     )
 
     return response
@@ -275,17 +303,21 @@ def clips_get():
         except (ValueError, TypeError):
             return jsonify({"error": "Parametr 'created_before' musí být platný ISO čas včetně časové zóny."}), 400
 
-    # 3. Načtení klipů a jejich tagů
+    # 3. Načtení klipů, jejich tagů a informací o majiteli
+    # ZMĚNA: JOIN na users, aby se vracelo jméno/avatar majitele klipu.
     query = """
-        SELECT id, public_id, owner_discord_uid, title, description,
-               duration, clipped_at, uploaded_at, filename, status, can_be_public
-        FROM clips
-        WHERE (%s::timestamptz IS NULL OR uploaded_at < %s)
-        ORDER BY uploaded_at DESC
+        SELECT
+            c.id, c.public_id, c.owner_discord_uid, c.title, c.description,
+            c.duration, c.clipped_at, c.uploaded_at, c.filename, c.status, c.can_be_public, c.thumbnail_key,
+            u.username AS owner_username, u.global_name AS owner_global_name, u.avatar_hash AS owner_avatar_hash
+        FROM clips c
+        LEFT JOIN users u ON u.discord_uid = c.owner_discord_uid
+        WHERE (%s::timestamptz IS NULL OR c.uploaded_at < %s)
+        ORDER BY c.uploaded_at DESC
         LIMIT %s
     """
 
-    with pool.connection() as c:
+    with config.pool.connection() as c:
         clips = c.execute(query, (cursor_time, cursor_time, count)).fetchall()
 
         tags_by_clip = {}
@@ -320,7 +352,33 @@ def clips_get():
                 clip[field] = clip[field].isoformat()
 
         clip["tags"] = tags_by_clip.get(clip["id"], [])
+
+        # ZMĚNA: Přidáme objekt s informacemi o majiteli klipu (avatar URL se sestaví z avatar_hash).
+        clip["owner"] = {
+            "discord_uid": clip["owner_discord_uid"],
+            "username": clip.get("owner_username"),
+            "global_name": clip.get("owner_global_name"),
+            "avatar_url": discord_avatar_url(clip["owner_discord_uid"], clip.get("owner_avatar_hash")),
+        }
+
+        if clip["thumbnail_key"]:
+            try:
+                clip["thumbnail_url"] = config.s3_client.generate_presigned_url(
+                    "get_object",
+                    Params={"Bucket": config.S3_BUCKET, "Key": clip["thumbnail_key"]},
+                    ExpiresIn=3600,
+                )
+            except (BotoCoreError, ClientError):
+                app.logger.exception("Nepodařilo se vygenerovat thumbnail URL.")
+                clip["thumbnail_url"] = config.DEFAULT_THUMBNAIL_URL if clip["can_be_public"] else config.PRIVATE_PLACEHOLDER_URL
+        else:
+            clip["thumbnail_url"] = config.DEFAULT_THUMBNAIL_URL
+
         clip.pop("id", None)
+        clip.pop("thumbnail_key", None)
+        clip.pop("owner_username", None)
+        clip.pop("owner_global_name", None)
+        clip.pop("owner_avatar_hash", None)
 
     return jsonify(clips), 200
 
@@ -340,13 +398,16 @@ def start_upload():
         return jsonify({"error": "Chybí povinný parametr: duration"}), 400
 
     ext = os.path.splitext(filename)[1].lower()
-    safe_ext = ext if ext in {'.mp4', '.webm'} else ''
+    # Povolujeme jen video formáty, které prohlížeče umějí přehrát.
+    # Cizí soubory by stejně nefungovaly ve SPA, takže je odmítneme hned na začátku.
+    if ext not in {'.mp4', '.webm'}:
+        return jsonify({"error": "Nepodporovaný formát souboru. Povolené: .mp4, .webm"}), 400
 
-    key = f"clips/{uuid.uuid4()}{safe_ext}"
+    key = f"clips/{uuid.uuid4()}{ext}"
 
     try:
-        response = s3_client.create_multipart_upload(
-            Bucket=S3_BUCKET,
+        response = config.s3_client.create_multipart_upload(
+            Bucket=config.S3_BUCKET,
             Key=key,
             Metadata={
                 'original-filename': str(filename),
@@ -384,10 +445,10 @@ def get_part_url():
         return jsonify({"error": "partNumber musí být mezi 1 a 10000"}), 400
 
     try:
-        presigned_url = s3_client.generate_presigned_url(
+        presigned_url = config.s3_client.generate_presigned_url(
             ClientMethod='upload_part',
             Params={
-                'Bucket': S3_BUCKET,
+                'Bucket': config.S3_BUCKET,
                 'Key': key,
                 'UploadId': upload_id,
                 'PartNumber': part_number
@@ -410,7 +471,7 @@ def complete_upload():
     Vrací: Potvrzení o spojení a finální URL adresu souboru.
     """
     client_token = request.cookies.get("relace")
-    with pool.connection() as c:
+    with config.pool.connection() as c:
         discord_uid = c.execute("SELECT * FROM sessions WHERE token_hash = %s", (hashlib.sha256(client_token.encode('utf-8')).hexdigest(),)).fetchone()["discord_uid"]
     data = request.json or {}
     upload_id = data.get('uploadId')
@@ -424,8 +485,8 @@ def complete_upload():
         # Validace a seřazení částí podle čísla (S3/R2 to striktně vyžaduje)
         sorted_parts = sorted(parts, key=lambda x: int(x['PartNumber'])) # 2. Přetypování na int pro jistotu
         
-        response = s3_client.complete_multipart_upload(
-            Bucket=S3_BUCKET,
+        response = config.s3_client.complete_multipart_upload(
+            Bucket=config.S3_BUCKET,
             Key=key,
             UploadId=upload_id,
             MultipartUpload={
@@ -434,12 +495,21 @@ def complete_upload():
         )
         
         # Vytáhneme original-filename z custom metadat (S3 je vrací se všemi malými písmeny)
-        s3_metadata = s3_client.head_object(Bucket=S3_BUCKET, Key=key)
+        s3_metadata = config.s3_client.head_object(Bucket=config.S3_BUCKET, Key=key)
         metadata_dict = s3_metadata.get('Metadata', {})
         filename = metadata_dict.get('original-filename')
-        duration = metadata_dict.get('duration')
+        duration_raw = metadata_dict.get('duration')
+        if not duration_raw:
+            return jsonify({"error": "Chybí metadata s délkou videa."}), 400
+
+        try:
+            duration = float(duration_raw)
+            if duration <= 0:
+                raise ValueError
+        except (ValueError, TypeError):
+            return jsonify({"error": "Neplatná délka videa v metadatech."}), 400
                 # 3. Zápis do databáze a získání nového ID přesně v tvém stylu
-        with pool.connection() as c:
+        with config.pool.connection() as c:
             new_clip_public_id = c.execute(
                 """
                 INSERT INTO clips (
@@ -459,12 +529,12 @@ def complete_upload():
                     "description": None,
                     "storage_key": key,
                     "thumbnail_key": None,
-                    "duration": float(duration),
+                    "duration": duration,
                     "can_be_public": True,
                     "clipped_at": datetime.now(timezone.utc),
                     "uploaded_via": "N/A",
                     "start_time": 0.0,
-                    "end_time": float(duration),
+                    "end_time": duration,
                     "filename": filename,
                     "status": "uploaded"
                 }
@@ -483,18 +553,35 @@ def complete_upload():
 @app.route('/api/clip/stream', methods=['GET'])
 @login_required
 def stream_clip():
-    # Získání ID z adresy za otazníkem (?id=123)
-    public_clip_id = request.args.get('public_id')
+    public_clip_id = request.args.get('c')
     if not public_clip_id:
-        return jsonify({"error": "Parametr 'id' je povinný"}), 400
-    
-    with pool.connection() as c:
-        key = c.execute("SELECT storage_key FROM clips WHERE public_id = %s", [public_clip_id]).fetchone()
-    if not key:
+        return jsonify({"error": "Parametr 'c' je povinný"}), 400
+
+    with config.pool.connection() as c:
+        clip = c.execute(
+            "SELECT storage_key, start_time, end_time, duration FROM clips WHERE public_id = %s",
+            [public_clip_id]
+        ).fetchone()
+
+    if not clip:
         return jsonify({"error": "Klip s timto public_id neexistuje"}), 404
-    
-    url = s3_client.generate_presigned_url("get_object", Params={"Bucket": S3_BUCKET, "Key": key["storage_key"]}, ExpiresIn=300)
-    return jsonify({"stream_url": url}), 200
+
+    try:
+        url = config.s3_client.generate_presigned_url(
+            "get_object",
+            Params={"Bucket": config.S3_BUCKET, "Key": clip["storage_key"]},
+            ExpiresIn=300
+        )
+    except (BotoCoreError, ClientError):
+        app.logger.exception("Nepodařilo se vygenerovat stream URL.")
+        return jsonify({"error": "Stream není dostupný."}), 500
+
+    return jsonify({
+        "stream_url": url,
+        "start_time": clip["start_time"],
+        "end_time": clip["end_time"],
+        "duration": clip["duration"],
+    }), 200
 
 @app.route('/api/clip/edit', methods=['POST'])
 @login_required
@@ -527,7 +614,7 @@ def edit_clip():
     query = "UPDATE clips SET " + ", ".join(updates) + " WHERE public_id = %s"
 
     try:
-        with pool.connection() as c:
+        with config.pool.connection() as c:
             cursor = c.execute(query, values)
             if cursor.rowcount == 0:
                 return jsonify({"error": "Klip s tímto public_id neexistuje"}), 404
@@ -545,7 +632,7 @@ def clip_info():
         return jsonify({"error": "Neplatné nebo chybějící public_id."}), 400
 
     # 2. Načtení informací o klipu
-    with pool.connection() as c:
+    with config.pool.connection() as c:
         clip = c.execute("""
             SELECT
                 id,
@@ -601,7 +688,7 @@ def clip_delete():
     # 2. Získání discord_uid přihlášeného uživatele z cookie relace
     client_token = request.cookies.get("relace")
     session_hash = hashlib.sha256(client_token.encode('utf-8')).hexdigest()
-    with pool.connection() as c:
+    with config.pool.connection() as c:
         session_row = c.execute(
             "SELECT discord_uid FROM sessions WHERE token_hash = %s",
             (session_hash,)
@@ -613,7 +700,7 @@ def clip_delete():
     discord_uid = str(session_row["discord_uid"])
 
     # 3. Načtení klipu z databáze
-    with pool.connection() as c:
+    with config.pool.connection() as c:
         clip = c.execute("""
             SELECT id, owner_discord_uid, storage_key, thumbnail_key
             FROM clips
@@ -629,14 +716,14 @@ def clip_delete():
 
     # 5. Smazání videa a thumbnailu z Cloudflare R2
     try:
-        s3_client.delete_object(
-            Bucket=S3_BUCKET,
+        config.s3_client.delete_object(
+            Bucket=config.S3_BUCKET,
             Key=clip["storage_key"]
         )
 
         if clip["thumbnail_key"]:
-            s3_client.delete_object(
-                Bucket=S3_BUCKET,
+            config.s3_client.delete_object(
+                Bucket=config.S3_BUCKET,
                 Key=clip["thumbnail_key"]
             )
 
@@ -648,7 +735,7 @@ def clip_delete():
 
     # 6. Smazání vazeb a záznamu z databáze
     try:
-        with pool.connection() as c:
+        with config.pool.connection() as c:
             with c.transaction():
                 # 6a. Nejdřív smažeme vazby v clips_tags
                 c.execute(
@@ -688,7 +775,7 @@ def clip_delete():
 @login_required
 def tags_get():
     """Vrátí seznam všech tagů."""
-    with pool.connection() as c:
+    with config.pool.connection() as c:
         tags = c.execute("""
             SELECT id, label, category, text_color, background_color
             FROM tags
@@ -729,9 +816,9 @@ def tag_create():
     if len(label) > 32:
         return jsonify({"error": "Label může mít maximálně 32 znaků."}), 400
 
-    if category not in ALLOWED_TAG_CATEGORIES:
+    if category not in config.ALLOWED_TAG_CATEGORIES:
         return jsonify({
-            "error": f"Kategorie musí být jedna z: {ALLOWED_TAG_CATEGORIES} "
+            "error": f"Kategorie musí být jedna z: {config.ALLOWED_TAG_CATEGORIES} "
         }), 400
 
     # 3. Kontrola barev
@@ -749,7 +836,7 @@ def tag_create():
 
     # 4. Vložení do databáze
     try:
-        with pool.connection() as c:
+        with config.pool.connection() as c:
             tag = c.execute("""
                 INSERT INTO tags (label, category, text_color, background_color)
                 VALUES (%s, %s, %s, %s)
@@ -769,7 +856,7 @@ def tag_create():
             "error": "Tag se nepodařilo vytvořit."
         }), 500
 
-@app.route("/api/tag/", methods=["GET"], strict_slashes=False)
+@app.route("/api/tag", methods=["GET"])
 @login_required
 def tag_get():
     """Vrátí info o jednom tagu."""
@@ -780,7 +867,7 @@ def tag_get():
             "error": "Chybí nebo je neplatný parametr: t"
         }), 400
 
-    with pool.connection() as c:
+    with config.pool.connection() as c:
         tag = c.execute("""
             SELECT id, label, category, text_color, background_color
             FROM tags
@@ -792,7 +879,7 @@ def tag_get():
 
     return jsonify(tag), 200
 
-@app.route("/api/tag/", methods=["PUT"], strict_slashes=False)
+@app.route("/api/tag", methods=["PUT"])
 @login_required
 def tag_update():
     """Upraví existující tag."""
@@ -832,9 +919,9 @@ def tag_update():
     if len(label) > 32:
         return jsonify({"error": "Label může mít maximálně 32 znaků."}), 400
 
-    if category not in ALLOWED_TAG_CATEGORIES:
+    if category not in config.ALLOWED_TAG_CATEGORIES:
         return jsonify({
-            "error": f"Kategorie musí být jedna z: {ALLOWED_TAG_CATEGORIES}"
+            "error": f"Kategorie musí být jedna z: {config.ALLOWED_TAG_CATEGORIES}"
         }), 400
 
     # 3. Kontrola barev
@@ -853,7 +940,7 @@ def tag_update():
 
     # 4. Úprava v databázi
     try:
-        with pool.connection() as c:
+        with config.pool.connection() as c:
             tag = c.execute("""
                 UPDATE tags
                 SET label = %s,
@@ -880,7 +967,7 @@ def tag_update():
             "error": "Tag se nepodařilo upravit."
         }), 500
 
-@app.route("/api/tag/", methods=["DELETE"], strict_slashes=False)
+@app.route("/api/tag", methods=["DELETE"])
 @login_required
 def tag_delete():
     """Smaže tag a všechny jeho vazby na klipy."""
@@ -892,7 +979,7 @@ def tag_delete():
         }), 400
 
     try:
-        with pool.connection() as c:
+        with config.pool.connection() as c:
             with c.transaction():
                 # 1. Nejdřív smažeme vazby v clips_tags
                 c.execute(
@@ -953,7 +1040,7 @@ def clip_tags_set():
             clean_tag_ids.append(tag_id)
 
     try:
-        with pool.connection() as c:
+        with config.pool.connection() as c:
             clip = c.execute(
                 "SELECT id FROM clips WHERE public_id = %s",
                 (public_id,)
@@ -1005,5 +1092,593 @@ def clip_tags_set():
             "error": "Tagy klipu se nepodařilo uložit."
         }), 500
 
+# EMBEDY - ziskani share linku
+@app.route("/api/clip/share", methods=["POST"])
+@login_required
+def clip_share():
+    # 1. Validace public_id z JSON těla
+    data = request.get_json(silent=True) or {}
+    try:
+        public_id = UUID(data.get("public_id", ""))
+    except (ValueError, TypeError, AttributeError):
+        return jsonify({"error": "Neplatné nebo chybějící public_id."}), 400
+
+    token = None
+
+    with config.pool.connection() as c:
+        # 2. Ověření existence klipu.
+        clip = c.execute("""
+            SELECT id
+            FROM clips
+            WHERE public_id = %s
+            FOR UPDATE
+        """, (public_id,)).fetchone()
+
+        if clip is None:
+            return jsonify({"error": "Klip nebyl nalezen."}), 404
+
+        # 3. Zkusíme najít existující share link
+        existing_token = c.execute("""
+            SELECT token
+            FROM share_links
+            WHERE clip_id = %s
+            ORDER BY created_at DESC, id DESC
+            LIMIT 1
+        """, (clip["id"],)).fetchone()
+
+        if existing_token:
+            token = existing_token["token"]
+        else:
+            # 4. Vytvoření nového tokenu s retry při kolizi
+            for _ in range(10):
+                candidate = secrets.token_urlsafe(7)
+
+                try:
+                    with c.transaction():
+                        token = c.execute("""
+                            INSERT INTO share_links (clip_id, token)
+                            VALUES (%s, %s)
+                            RETURNING token
+                        """, (clip["id"], candidate)).fetchone()["token"]
+                    break
+                except UniqueViolation:
+                    token = None
+
+    if token is None:
+        return jsonify({"error": "Nepodařilo se vytvořit share odkaz."}), 500
+
+    return jsonify({
+        "public_id": str(public_id),
+        "token": token,
+        "share_url": f"{config.PUBLIC_BASE_URL}/s/{token}"
+    }), 200
+#specialni endpoint pro shared klipy - info
+@app.route("/s/<token>/info", methods=["GET"])
+def share_info(token):
+    # token z URL není public_id klipu.
+    # Je to náhodný share token z tabulky share_links.
+    # Podle něj zjistíme, ke kterému klipu patří, a jestli vůbec existuje.
+    with config.pool.connection() as c:
+        clip = c.execute(
+            """
+            SELECT
+                c.id AS clip_id,
+                c.public_id,
+                c.title,
+                c.description,
+                c.duration,
+                c.clipped_at,
+                c.start_time,
+                c.end_time,
+                c.can_be_public
+            FROM share_links sl
+            JOIN clips c ON c.id = sl.clip_id
+            WHERE sl.token = %s
+            """,
+            (token,),
+        ).fetchone()
+
+        # Tagy dáváme jen u veřejného klipu.
+        # U soukromého by mohl název tagu prozradit obsah.
+        if clip is not None and clip["can_be_public"]:
+            tags = c.execute(
+                """
+                SELECT
+                    t.id,
+                    t.label,
+                    t.category,
+                    t.text_color,
+                    t.background_color
+                FROM clips_tags ct
+                JOIN tags t ON t.id = ct.tag_id
+                WHERE ct.clip_id = %s
+                ORDER BY t.category, t.label
+                """,
+                (clip["clip_id"],),
+            ).fetchall()
+        else:
+            tags = []
+    # Když token v databázi není, vrátíme 404.
+    # Nechceme vracet prázdný JSON ani chybu 500.
+    if clip is None:
+        response = jsonify({"error": "Odkaz neexistuje."})
+        response.status_code = 404
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    # can_be_public říká, jestli je klip označený jako veřejný.
+    # storage_key je v DB NOT NULL, takže veřejný klip je vždy streamovatelný.
+    # Proto stačí kontrolovat jen can_be_public.
+    is_public = bool(clip["can_be_public"])
+
+    # Adresy skládáme přímo tady, ať je vidět, co přesně route vrací.
+    # config.PUBLIC_BASE_URL je například http://127.0.0.1:5000
+    # nebo v produkci https://api.clipshare.tech.
+    share_url = f"{config.PUBLIC_BASE_URL}/s/{token}"
+    stream_url = f"{config.PUBLIC_BASE_URL}/s/{token}/stream" if is_public else None
+    thumbnail_url = f"{config.PUBLIC_BASE_URL}/s/{token}/thumbnail"
+
+    # Veřejný klip může ukázat normální název a popis.
+    # Soukromý klip záměrně neprozradí delku.
+    # Přihlášený uživatel si pak stejně načte plná data přes /api/clip/info.
+    if is_public:
+        title = clip["title"] or "ClipShare klip"
+        description = clip["description"]
+        duration = clip["duration"]
+        start_time = clip["start_time"]
+        end_time = clip["end_time"]
+        clipped_at = clip["clipped_at"].isoformat() if clip["clipped_at"] else None
+    else:
+        title = clip["title"] or "ClipShare klip"
+        description = "Soukromý klip, přihlaš se pro přehrání."
+        duration = None
+        start_time = None
+        end_time = None
+        clipped_at = clip["clipped_at"].isoformat() if clip["clipped_at"] else None
+
+    # public_id převádíme na string, protože UUID nejde přímo převést na JSON.
+    # Posíláme ho i u soukromého klipu. FE ho použije až po přihlášení
+    # pro normální playClip(public_id). Ownership se nekontroluje.
+    public_id = str(clip["public_id"])
+    response = jsonify({
+        "token": token,
+        "public_id": public_id,
+        "is_public": is_public,
+        "title": title,
+        "description": description,
+        "duration": duration,
+        "start_time": start_time,
+        "end_time": end_time,
+        "clipped_at": clipped_at,
+        "share_url": share_url,
+        "stream_url": stream_url,
+        "thumbnail_url": thumbnail_url,
+        "tags": tags,
+    })
+
+    # Info se může měnit podle stavu klipu, proto ho nechceme cachovat.
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+# co se stane kdyz nekdo pujde na ten share odkaz
+@app.route("/s/<token>", methods=["GET"])
+def share_page(token):
+    # 1. Podle share tokenu najdeme klip.
+    # token není public_id. Je to náhodný token z tabulky share_links.
+    with config.pool.connection() as c:
+        clip = c.execute(
+            """
+            SELECT
+                c.id AS clip_id,
+                c.public_id,
+                c.title,
+                c.description,
+                c.duration,
+                c.clipped_at,
+                c.can_be_public
+            FROM share_links sl
+            JOIN clips c ON c.id = sl.clip_id
+            WHERE sl.token = %s
+            """,
+            (token,),
+        ).fetchone()
+
+    # 2. Token neexistuje nebo klip byl smazaný.
+    # Backend nic nerenderuje. Pošle uživatele na frontendovou 404.
+    if clip is None:
+        response = redirect(f"{config.SPA_REDIRECT_URL}/404.html", code=302)
+        response.headers["Cache-Control"] = "no-store, max-age=0"
+        response.headers["X-Robots-Tag"] = "noindex"
+        return response
+
+    # 3. storage_key je v DB NOT NULL, takže veřejný klip je vždy streamovatelný.
+    # Proto stačí kontrolovat can_be_public.
+    is_public = bool(clip["can_be_public"])
+
+    # 4. Adresy skládáme přímo tady, ať je vidět, co SSR používá.
+    share_url = f"{config.PUBLIC_BASE_URL}/s/{token}"
+    placeholder_url = f"{config.SPA_REDIRECT_URL}/private-placeholder.jpg"
+
+    # 5. Instant redirect do SPA.
+    # Discord JavaScript nespouští, takže uvidí jen metadata v <head>.
+    # Prohlížeč JavaScript spustí a okamžitě skočí na FE.
+    redirect_url = f"{config.SPA_PAGE_URL}?s={quote(token)}"
+    if request.args.get("no_redirect") == "1":
+        redirect_url = None
+
+    # 6. Texty pro Discord a náhled.
+    if is_public:
+        page_title = clip["title"] or "ClipShare klip"
+        page_description = clip["description"] or "Klip nasdílený přes ClipShare."
+    else:
+        page_title = clip["title"] or "Soukromý klip"
+        page_description = "Tento klip je soukromý. Pro přehrání se přihlas na ClipShare."
+
+    # 7. Hezké datum pro text v Discordu.
+    if clip["clipped_at"]:
+        dt = clip["clipped_at"]
+        clipped_at_text = (
+            f"{dt.day}.{dt.month}.{dt.year % 100} "
+            f"v {dt.hour:02d}:{dt.minute:02d}"
+        )
+    else:
+        clipped_at_text = "neznámé datum"
+
+    # 8. URL pro video a thumbnail.
+    # Pro embed vracíme backendové endpointy. S3 presigned URL se vygeneruje až v nich.
+    if is_public:
+        stream_url = f"{config.PUBLIC_BASE_URL}/s/{token}/stream"
+        thumbnail_url = f"{config.PUBLIC_BASE_URL}/s/{token}/thumbnail"
+    else:
+        stream_url = None
+        thumbnail_url = placeholder_url
+
+    # 9. Discord component embed.
+    if is_public:
+        content = (
+            f"# **{page_title}**\n"
+            f"{clip['description'] or ''}\n\n"
+            f"`Klipnuto {clipped_at_text}`"
+        )
+        media_url = stream_url
+        accent_color = config.EMBED_ACCENT_COLOR_PUBLIC
+    else:
+        content = (
+            f"# **{page_title}**\n"
+            "Tento klip je soukromý. Pro přehrání se přihlas na ClipShare.\n\n"
+            f"`Klipnuto {clipped_at_text}`"
+        )
+        media_url = placeholder_url
+        accent_color = config.EMBED_ACCENT_COLOR_PRIVATE
+
+    component_payload = {
+        "component": {
+            "type": 17,
+            "accent_color": accent_color,
+            "components": [
+                {
+                    "type": 10,
+                    "content": content,
+                },
+                {
+                    "type": 12,
+                    "items": [
+                        {
+                            "media": {
+                                "url": media_url,
+                            }
+                        }
+                    ],
+                },
+                {
+                    "type": 1,
+                    "components": [
+                        {
+                            "type": 2,
+                            "style": 5,
+                            "label": "Otevřít ClipShare",
+                            "url": share_url,
+                        }
+                    ],
+                },
+            ],
+        }
+    }
+
+    # JSON jde do <script>. Replace </ chrání před názvem klipu,
+    # který by mohl obsahovat </script> a rozbít HTML.
+    component_embed_json = json.dumps(
+        component_payload,
+        ensure_ascii=False,
+        separators=(",", ":"),
+    ).replace("</", "<\\/")
+
+    # 10. Vrátíme HTML. Prohlížeč se z něj okamžitě přesměruje do SPA.
+    response = make_response(
+        render_template(
+            "share.html",
+            page_title=page_title,
+            description=page_description,
+            share_url=share_url,
+            og_video_url=stream_url,
+            thumbnail_url=thumbnail_url,
+            component_embed_json=component_embed_json,
+            redirect_url=redirect_url,
+        )
+    )
+    response.headers["Cache-Control"] = "no-store, max-age=0"
+    response.headers["X-Robots-Tag"] = "noindex"
+    return response
+
+@app.route("/s/<token>/stream", methods=["GET"])
+def share_stream(token):
+    with config.pool.connection() as c:
+        clip = c.execute(
+            """
+            SELECT c.storage_key, c.can_be_public
+            FROM share_links sl
+            JOIN clips c ON c.id = sl.clip_id
+            WHERE sl.token = %s
+            """,
+            (token,),
+        ).fetchone()
+
+    if clip is None or not clip["can_be_public"]:
+        return jsonify({"error": "Odkaz neexistuje."}), 404
+
+    try:
+        url = config.s3_client.generate_presigned_url(
+            "get_object",
+            Params={
+                "Bucket": config.S3_BUCKET,
+                "Key": clip["storage_key"],
+                "ResponseContentType": "video/mp4",
+                "ResponseContentDisposition": "inline",
+            },
+            ExpiresIn=config.PRESIGN_TTL,
+        )
+    except (BotoCoreError, ClientError):
+        app.logger.exception("Nepodařilo se vygenerovat stream URL.")
+        return jsonify({"error": "Stream není dostupný."}), 500
+
+    response = redirect(url, code=302)
+    response.headers["Cache-Control"] = "no-store, max-age=0"
+    return response
+
+@app.route("/s/<token>/thumbnail", methods=["GET"])
+def share_thumbnail(token):
+    with config.pool.connection() as c:
+        clip = c.execute(
+            """
+            SELECT c.thumbnail_key, c.can_be_public
+            FROM share_links sl
+            JOIN clips c ON c.id = sl.clip_id
+            WHERE sl.token = %s
+            """,
+            (token,),
+        ).fetchone()
+
+    if clip is None:
+        return jsonify({"error": "Odkaz neexistuje."}), 404
+
+    if not clip["can_be_public"]:
+        return redirect(config.PRIVATE_PLACEHOLDER_URL, code=302)
+
+    if not clip["thumbnail_key"]:
+        return redirect(config.DEFAULT_THUMBNAIL_URL, code=302)
+
+    try:
+        url = config.s3_client.generate_presigned_url(
+            "get_object",
+            Params={
+                "Bucket": config.S3_BUCKET,
+                "Key": clip["thumbnail_key"],
+            },
+            ExpiresIn=config.PRESIGN_TTL,
+        )
+    except (BotoCoreError, ClientError):
+        app.logger.exception("Nepodařilo se vygenerovat thumbnail URL.")
+        return redirect(config.DEFAULT_THUMBNAIL_URL, code=302)
+
+    response = redirect(url, code=302)
+    response.headers["Cache-Control"] = "no-store, max-age=0"
+    return response
+
+@app.route("/api/clip/thumbnail/url", methods=["POST"])
+@login_required
+def get_thumbnail_upload_url():
+    """
+    Generuje jen klic pod kterym se thumbnail ulozi.
+    Frontend uz neuploaduje primo do R2, ale posle soubor zpatky na backend.
+    """
+    data = request.get_json(silent=True) or {}
+    public_id = data.get("public_id")
+    ext = (data.get("ext") or "jpg").lower()
+
+    if not public_id:
+        return jsonify({"error": "Chybí public_id."}), 400
+
+    allowed = {"jpg", "jpeg", "png", "webp"}
+    if ext not in allowed:
+        return jsonify({"error": f"Nepovolený formát. Povolené: {', '.join(allowed)}."}), 400
+
+    # Overime ze klip existuje
+    with config.pool.connection() as c:
+        clip = c.execute(
+            "SELECT id FROM clips WHERE public_id = %s",
+            (public_id,)
+        ).fetchone()
+        if clip is None:
+            return jsonify({"error": "Klip neexistuje."}), 404
+
+    thumbnail_uuid = str(uuid.uuid4())
+    key = f"thumbnails/{thumbnail_uuid}.{ext}"
+
+    return jsonify({"key": key}), 200
+
+
+@app.route("/api/clip/thumbnail", methods=["POST"])
+@login_required
+def upload_and_confirm_thumbnail():
+    """
+    Prijme thumbnail jako multipart/form-data, nahraje ho na backend do R2
+    a ulozi thumbnail_key do DB. Resi problemy s CORS/mixed-content
+    pri primem uploadu z prohlizece.
+    """
+    public_id = request.form.get("public_id")
+    key = request.form.get("key")
+
+    if "file" not in request.files:
+        return jsonify({"error": "Chybí soubor."}), 400
+
+    file = request.files["file"]
+
+    if not public_id or not key:
+        return jsonify({"error": "Chybí public_id nebo key."}), 400
+
+    if not key.startswith("thumbnails/"):
+        return jsonify({"error": "Neplatný klíč."}), 400
+
+    ext = key.split(".")[-1].lower() if "." in key else ""
+    allowed = {"jpg", "jpeg", "png", "webp"}
+    if ext not in allowed:
+        return jsonify({"error": f"Nepovolený formát. Povolené: {', '.join(allowed)}."}), 400
+
+    content_type = "image/jpeg" if ext in ("jpg", "jpeg") else f"image/{ext}"
+
+    # Maximalni velikost 1 MB
+    file.seek(0, 2)
+    size = file.tell()
+    file.seek(0)
+    if size > 1024 * 1024:
+        return jsonify({"error": "Thumbnail je větší než 1 MB."}), 400
+
+    # Overime ze klip existuje a zjistime stary klic
+    with config.pool.connection() as c:
+        clip = c.execute(
+            "SELECT id, thumbnail_key FROM clips WHERE public_id = %s",
+            (public_id,)
+        ).fetchone()
+        if clip is None:
+            return jsonify({"error": "Klip neexistuje."}), 404
+
+        # Nahrajeme soubor do R2 z backendu — preskocime CORS/mixed-content
+        try:
+            config.s3_client.put_object(
+                Bucket=config.S3_BUCKET,
+                Key=key,
+                Body=file.stream,
+                ContentType=content_type,
+                ContentLength=size,
+            )
+        except (BotoCoreError, ClientError):
+            app.logger.exception("Nepodařilo se nahrát thumbnail do R2.")
+            return jsonify({"error": "Nahrání do úložiště selhalo."}), 502
+
+        old_key = clip["thumbnail_key"]
+        c.execute(
+            "UPDATE clips SET thumbnail_key = %s WHERE id = %s",
+            (key, clip["id"])
+        )
+
+    # Smazani stareho thumbnailu z R2
+    if old_key and old_key != key:
+        try:
+            config.s3_client.delete_object(Bucket=config.S3_BUCKET, Key=old_key)
+        except (BotoCoreError, ClientError):
+            app.logger.exception("Nepodařilo se smazat starý thumbnail.")
+
+    return jsonify({"message": "Thumbnail uložen."}), 200
+
+
+@app.route("/api/clip/thumbnail", methods=["DELETE"])
+@login_required
+def delete_clip_thumbnail():
+    """
+    Smaže thumbnail klipu z DB a z R2.
+    """
+    public_id = request.args.get("c")
+    if not public_id:
+        return jsonify({"error": "Chybí public_id."}), 400
+
+    with config.pool.connection() as c:
+        clip = c.execute(
+            "SELECT id, thumbnail_key FROM clips WHERE public_id = %s",
+            (public_id,)
+        ).fetchone()
+        if clip is None:
+            return jsonify({"error": "Klip neexistuje."}), 404
+
+        thumbnail_key = clip["thumbnail_key"]
+        if not thumbnail_key:
+            return jsonify({"message": "Thumbnail neexistuje."}), 200
+
+        c.execute(
+            "UPDATE clips SET thumbnail_key = NULL WHERE id = %s",
+            (clip["id"],)
+        )
+
+    try:
+        config.s3_client.delete_object(Bucket=config.S3_BUCKET, Key=thumbnail_key)
+    except (BotoCoreError, ClientError):
+        app.logger.exception("Nepodařilo se smazat thumbnail z R2.")
+
+    return jsonify({"message": "Thumbnail smazán."}), 200
+
+
+@app.route("/api/clip/thumbnail", methods=["GET"])
+@login_required
+def get_clip_thumbnail():
+    """
+    Vrati redirect na presigned URL thumbnailu klipu.
+    """
+    public_id = request.args.get("c")
+    if not public_id:
+        return jsonify({"error": "Chybí public_id."}), 400
+
+    with config.pool.connection() as c:
+        clip = c.execute(
+            "SELECT thumbnail_key FROM clips WHERE public_id = %s",
+            (public_id,)
+        ).fetchone()
+
+    if clip is None:
+        return jsonify({"error": "Klip neexistuje."}), 404
+
+    if clip["thumbnail_key"]:
+        try:
+            url = config.s3_client.generate_presigned_url(
+                "get_object",
+                Params={
+                    "Bucket": config.S3_BUCKET,
+                    "Key": clip["thumbnail_key"],
+                },
+                ExpiresIn=30
+            )
+            response = redirect(url, code=302)
+            response.headers["Cache-Control"] = "no-store, max-age=0"
+            return response
+        except (BotoCoreError, ClientError):
+            app.logger.exception("Nepodařilo se vygenerovat thumbnail URL.")
+            return redirect(config.DEFAULT_THUMBNAIL_URL, code=302)
+    else:
+        return redirect(config.DEFAULT_THUMBNAIL_URL, code=302)
+        
+@app.route("/health", methods=["GET"])
+def health():
+    try:
+        with config.pool.connection() as c:
+            c.execute("SELECT 1")
+        config.s3_client.head_bucket(Bucket=config.S3_BUCKET)
+        return jsonify({"status": "ok"}), 200
+    except Exception:
+        return jsonify({"status": "error"}), 503
+        
+
 if __name__ == "__main__":
+    print("\n")
+    print("░█▀▀░█░░░▀█▀░█▀█░█▀▀░█░█░█▀█░█▀▄░█▀▀")
+    print("░█░░░█░░░░█░░█▀▀░▀▀█░█▀█░█▀█░█▀▄░█▀▀")
+    print("░▀▀▀░▀▀▀░▀▀▀░▀░░░▀▀▀░▀░▀░▀░▀░▀░▀░▀▀▀")
     app.run(debug=True, port=5000)
