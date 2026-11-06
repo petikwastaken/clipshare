@@ -30,7 +30,7 @@ from botocore.config import Config
 # `override=True` znamená, že .env přebije systémové env proměnné.
 # Pokud ti nějaká hodnota „nehraje“, zkontroluj, co máš v .env.
 SCRIPT_DIR: Path = Path(__file__).resolve().parent
-load_dotenv(SCRIPT_DIR / ".env", override=True)
+load_dotenv(SCRIPT_DIR.parent / ".env", override=True)
 
 # ==============================================================================
 # Databáze

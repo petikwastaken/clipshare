@@ -146,7 +146,6 @@ When suggesting features, architecture or improvements, prioritize:
 
 - Do not turn Clipshare into a complicated social network.
 - Do not introduce features just because competing platforms have them.
-- Do not overengineer the initial version.
 - Do not assume unlimited storage or bandwidth.
 - Do not ignore operational costs.
 - Do not confuse a frontend prototype with a production-ready implementation.

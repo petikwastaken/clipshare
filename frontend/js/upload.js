@@ -1,0 +1,967 @@
+// Clipshare SPA – upload.js
+// Nahrávání: fronta více souborů, multipart do R2, formulář, nahrávání na pozadí.
+// Soubory se načítají v pevném pořadí (viz spa.html) a sdílejí jeden globální obor.
+"use strict";
+
+// ========================================================================
+// Upload klipů – fronta více souborů
+// ========================================================================
+// Po výběru se video hned (potichu) nahrává a uživatel mezitím vyplní
+// název → tagy → zbytek. Víc souborů = svislé taby vlevo, každý s průběhem.
+// Flow jednoho klipu (API.md 8 + 12):
+//   start → (part-url → PUT do R2) × N → complete → [po uložení] edit → tags → thumbnail
+const MIB = 1024 * 1024;
+const PART_SIZE = 8 * MIB;          // S3/R2: min. 5 MiB kromě poslední části
+const MAX_PARTS = 10000;
+const PART_RETRIES = 3;
+const UPLOAD_CONCURRENCY = 3;       // části jednoho videa nahrávané souběžně
+const SPEED_WINDOW_MS = 2000;
+const THUMB_MAX_BYTES = 1 * MIB;    // limit backendu
+const VIDEO_EXT = /\.(mp4|webm)$/i;
+const THUMB_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+
+const uploadDialog = $("upload");
+const upTags = createTagPicker($("up-tags"), "up-tags", { onChange: () => renderUploadFooter() });
+const up = { items: [], activeId: null, minimized: false, returnFocus: null };
+let upItemSeq = 0;
+
+const activeItem = () => up.items.find((i) => i.id === up.activeId) || null;
+const uploadsRunning = () => up.items.some((i) => i.state === "queued" || i.state === "uploading" || i.state === "saving");
+const needsDescription = (i) => !i.described && i.state !== "done";
+const tagKey = (tags) => (tags || []).map((t) => t.id).sort((a, b) => a - b).join(",");
+
+function formatBytes(bytes) {
+  if (!isFinite(bytes)) return "";
+  const units = ["B", "KB", "MB", "GB"];
+  let i = 0;
+  let n = bytes;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return `${n.toLocaleString("cs-CZ", { maximumFractionDigits: i === 0 ? 0 : 1 })} ${units[i]}`;
+}
+
+function formatMbit(bytesPerSec) {
+  const v = (bytesPerSec * 8) / 1e6;
+  return `${v.toLocaleString("cs-CZ", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} Mbit/s`;
+}
+
+function formatEta(sec) {
+  if (!isFinite(sec) || sec <= 0) return "";
+  const s = Math.ceil(sec);
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return s % 60 ? `${m} min ${s % 60} s` : `${m} min`;
+  return `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const abortError = () => new DOMException("Aborted", "AbortError");
+
+// ---- Video: délka + snímek pro náhled (lokálně v prohlížeči) ----------------
+function probeVideo(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const v = document.createElement("video");
+    v.preload = "auto";
+    v.muted = true;
+    v.playsInline = true;
+    let settled = false;
+    const finish = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      v.removeAttribute("src");
+      v.load();
+      URL.revokeObjectURL(url);
+      fn(value);
+    };
+    const timer = setTimeout(() => finish(reject, new Error("Video se nepodařilo načíst. Zkontroluj, že soubor není poškozený.")), 20000);
+    v.addEventListener("error", () => finish(reject, new Error("Tenhle soubor prohlížeč neumí přečíst. Zkus MP4 (H.264) nebo WebM.")), { once: true });
+    v.addEventListener("loadedmetadata", async () => {
+      let duration = v.duration;
+      if (!isFinite(duration)) {
+        // WebM často nemá délku v hlavičce → skok na konec ji donutí spočítat.
+        duration = await new Promise((res) => {
+          const t = setTimeout(() => res(NaN), 8000);
+          v.addEventListener("durationchange", function onChange() {
+            if (isFinite(v.duration)) { clearTimeout(t); v.removeEventListener("durationchange", onChange); res(v.duration); }
+          });
+          v.currentTime = 1e101;
+        });
+      }
+      if (!(duration > 0)) return finish(reject, new Error("Nepodařilo se zjistit délku videa."));
+      let frame = null;
+      try { frame = await captureFrame(v, Math.min(1, duration / 2)); } catch { frame = null; }
+      finish(resolve, { duration, frame });
+    }, { once: true });
+    v.src = url;
+  });
+}
+
+function captureFrame(v, time) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("seek timeout")), 6000);
+    v.addEventListener("seeked", async function onSeeked() {
+      if (Math.abs(v.currentTime - time) > 0.5) return;
+      v.removeEventListener("seeked", onSeeked);
+      clearTimeout(timer);
+      try {
+        const w0 = v.videoWidth;
+        const h0 = v.videoHeight;
+        if (!w0 || !h0) throw new Error("no video track");
+        for (const maxW of [1280, 960, 640]) {
+          const scale = Math.min(1, maxW / w0);
+          const c = document.createElement("canvas");
+          c.width = Math.round(w0 * scale);
+          c.height = Math.round(h0 * scale);
+          c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+          const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.82));
+          if (blob && blob.size <= THUMB_MAX_BYTES) return resolve(blob);
+        }
+        reject(new Error("frame too large"));
+      } catch (e) { reject(e); }
+    });
+    v.currentTime = time;
+  });
+}
+
+// PUT jedné části do R2 přes XHR (kvůli průběhu nahrávání).
+function putPart(url, blob, onProgress, signal) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", url);
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded); };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        const etag = xhr.getResponseHeader("ETag");
+        if (etag) resolve(etag);
+        else reject(Object.assign(new ApiError("Úložiště nevrátilo ETag. V CORS nastavení R2 bucketu chybí ETag v ExposeHeaders.", xhr.status), { fatal: true }));
+      } else {
+        reject(new ApiError(`Nahrání části do úložiště selhalo (HTTP ${xhr.status}).`, xhr.status));
+      }
+    };
+    xhr.onerror = () => reject(new ApiError("Spojení s úložištěm selhalo. Zkontroluj připojení (případně CORS nastavení R2 bucketu).", 0));
+    xhr.onabort = () => reject(abortError());
+    signal.addEventListener("abort", () => xhr.abort(), { once: true });
+    xhr.send(blob);
+  });
+}
+
+// ---- Náhled: nahrání na backend ---------------------------------------------
+const THUMB_EXT = { "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
+async function uploadThumbnail(publicId, blob, filename) {
+  const ext = THUMB_EXT[blob.type] || "jpg";
+  const { key } = await api("/api/clip/thumbnail/url", { method: "POST", body: JSON.stringify({ public_id: publicId, ext }) });
+  const form = new FormData();
+  form.append("public_id", publicId);
+  form.append("key", key);
+  form.append("file", blob, filename || `thumbnail.${ext}`);
+  await api("/api/clip/thumbnail", { method: "POST", body: form });
+}
+
+// ---- Animovaný náhled (GIF, viz gif.js) ---------------------------------------
+// Backend povoluje jen jpg/png/webp, dokud do `allowed` nepřibude „gif“.
+// Při odmítnutí se použije statický snímek a GIF se do konce relace nedělá.
+let gifThumbsRejected = false;
+let gifQueue = Promise.resolve(); // GIFy dělat po jednom (CPU)
+const isGifRejected = (err) => err.status === 400 && /form[aá]t|gif/i.test(err.message || "");
+
+function rejectGifThumbs() {
+  if (gifThumbsRejected) return;
+  gifThumbsRejected = true;
+  toast("Server zatím nepřijímá animované náhledy (GIF) – použil se snímek z videa.", "error");
+  up.items.forEach((i) => { if (!i.thumbDone) i.gifBlob = null; });
+  const item = activeItem();
+  if (item) renderUploadThumb(item);
+}
+
+function startItemGif(item) {
+  if (item.gifPromise || gifThumbsRejected || typeof makeVideoGif !== "function") return;
+  item.gifBusy = true;
+  const run = async () => {
+    if (!up.items.includes(item) || item.thumbDone || gifThumbsRejected) return;
+    try { item.gifBlob = await makeVideoGif(item.file, { duration: item.duration }); } catch { item.gifBlob = null; }
+  };
+  item.gifPromise = gifQueue = gifQueue.then(run).finally(() => {
+    item.gifBusy = false;
+    if (item.id === up.activeId) renderUploadThumb(item);
+  });
+}
+
+// ---- Položky fronty ----------------------------------------------------
+function makeItem(file) {
+  return {
+    id: ++upItemSeq, file, name: file.name, size: file.size,
+    title: file.name.replace(/\.[^.]+$/, "").slice(0, 200), description: "", isPublic: true, tags: [],
+    duration: null, frameBlob: null, customThumb: null, previewUrl: null, probed: false,
+    gifBlob: null, gifPromise: null, gifBusy: false,
+    state: "queued", phase: "Ve frontě", progress: 0, speed: 0, described: false,
+    multipart: null, clipId: null, thumbDone: false, savedTags: "", savedSnap: null,
+    error: null, warning: null, abort: null, tab: null,
+  };
+}
+
+function addFiles(fileList) {
+  const files = [...(fileList || [])];
+  const good = files.filter((f) => VIDEO_EXT.test(f.name) && f.size > 0);
+  const bad = files.length - good.length;
+  if (bad) {
+    const msg = bad === 1 && files.length === 1 ? "Podporujeme jen videa MP4 a WebM." : `${bad === 1 ? "1 soubor není" : `${bad} souborů není`} MP4 ani WebM, přeskočeno.`;
+    if (!up.items.length && !good.length) {
+      $("up-pick-error").replaceChildren(icon("alert", "icon-sm"), msg);
+      $("up-pick-error").hidden = false;
+    } else toast(msg, "error");
+  }
+  if (!good.length) return;
+  $("up-pick-error").hidden = true;
+  const added = good.map(makeItem);
+  up.items.push(...added);
+  if (!activeItem()) setActive(added[0].id, { focusTitle: true });
+  else { renderUploadTabs(); renderUploadFooter(); }
+  if (added.length > 1 || up.items.length > 1) toast(`${klipy(added.length)} ${added.length === 1 ? "přidán" : "přidány"} do nahrávání.`);
+  pump();
+}
+
+// Jedno video nahráváme naráz (jeho části souběžně), ostatní čekají ve frontě.
+function pump() {
+  if (up.items.some((i) => i.state === "uploading")) return;
+  const next = up.items.find((i) => i.state === "queued");
+  if (next) runItem(next);
+  else updatePill();
+}
+
+async function runItem(item) {
+  const ctrl = new AbortController();
+  item.abort = ctrl;
+  const signal = ctrl.signal;
+  item.state = "uploading";
+  item.error = null;
+  touch(item);
+  try {
+    if (!item.probed) {
+      item.phase = "Čtu video…";
+      touch(item);
+      const info = await probeVideo(item.file);
+      if (signal.aborted) throw abortError();
+      Object.assign(item, { duration: info.duration, frameBlob: info.frame, probed: true });
+      startItemGif(item);
+      if (item.id === up.activeId) { renderUploadFile(item); renderUploadThumb(item); }
+    }
+    if (!item.multipart) {
+      item.phase = "Připravuji nahrávání…";
+      touch(item);
+      const start = await api("/api/upload/start", {
+        method: "POST", signal,
+        body: JSON.stringify({ filename: item.file.name, duration: item.duration }),
+      });
+      item.multipart = { uploadId: start.uploadId, key: start.key, parts: buildParts(item.file) };
+      if (item.id === up.activeId) renderPartsList(item);
+    }
+    item.phase = "Nahrávám video…";
+    await uploadParts(item, signal);
+
+    item.phase = "Spojuji části videa…";
+    item.progress = 1;
+    item.speed = 0;
+    touch(item);
+    const mp = item.multipart;
+    const done = await api("/api/upload/complete", {
+      method: "POST", signal,
+      body: JSON.stringify({ uploadId: mp.uploadId, key: mp.key, parts: mp.parts.map((p) => ({ PartNumber: p.n, ETag: p.etag })) }),
+    });
+    if (!done?.clip_id) throw new ApiError("Server nevrátil ID nového klipu.", 500);
+    item.clipId = done.clip_id;
+    item.abort = null;
+    if (item.described) await saveItem(item);
+    else {
+      item.state = "uploaded";
+      item.phase = "Nahráno – doplň název a ulož";
+      touch(item);
+    }
+  } catch (err) {
+    item.abort = null;
+    if (signal.aborted || err.name === "AbortError" || err.status === 401) return;
+    item.state = "error";
+    item.error = item.clipId ? `Údaje se nepodařilo uložit. ${err.message}` : `${err.message}`;
+    touch(item);
+  } finally {
+    pump();
+  }
+}
+
+async function saveItem(item) {
+  if (!item.clipId) return;
+  item.state = "saving";
+  item.phase = "Ukládám údaje…";
+  item.error = null;
+  item.warning = null;
+  touch(item);
+  const warnings = [];
+  try {
+    await api("/api/clip/edit", {
+      method: "POST",
+      body: JSON.stringify({ public_id: item.clipId, title: item.title.trim(), description: item.description.trim() || null, can_be_public: item.isPublic }),
+    });
+    const key = tagKey(item.tags);
+    if (key !== item.savedTags) {
+      try {
+        await api("/api/clip/tags", { method: "POST", body: JSON.stringify({ public_id: item.clipId, tag_ids: item.tags.map((t) => t.id) }) });
+        item.savedTags = key;
+      } catch (err) {
+        if (err.status === 401) throw err;
+        warnings.push(`tagy (${err.message})`);
+      }
+    }
+    // Animovaný náhled se ještě dodělává → počkat (jinak by se nahrál jen snímek).
+    if (!item.customThumb && !item.thumbDone && item.gifBusy) {
+      item.phase = "Připravuji animovaný náhled…";
+      touch(item);
+      await item.gifPromise;
+    }
+    const gif = !item.customThumb && !gifThumbsRejected ? item.gifBlob : null;
+    const thumb = item.customThumb || gif || item.frameBlob;
+    if (thumb && !item.thumbDone) {
+      try {
+        await uploadThumbnail(item.clipId, thumb, item.customThumb ? item.customThumb.name : null);
+        item.thumbDone = true;
+      } catch (err) {
+        if (err.status === 401) throw err;
+        if (thumb === gif && isGifRejected(err) && item.frameBlob) {
+          // Backend (zatím) GIF nebere → statický snímek, a příště už GIF ani nedělat.
+          rejectGifThumbs();
+          try {
+            await uploadThumbnail(item.clipId, item.frameBlob, null);
+            item.thumbDone = true;
+          } catch (err2) {
+            if (err2.status === 401) throw err2;
+            warnings.push(`náhled (${err2.message})`);
+          }
+        } else warnings.push(`náhled (${err.message})`);
+      }
+    }
+    item.state = "done";
+    item.savedSnap = itemSnap(item);
+    item.warning = warnings.length ? `Klip je uložený, ale nepovedlo se: ${warnings.join(", ")}.` : null;
+    item.phase = "Uloženo";
+    touch(item);
+    scheduleClipsChanged();
+  } catch (err) {
+    if (err.status === 401) return;
+    item.state = "error";
+    item.error = `Údaje se nepodařilo uložit. ${err.message}`;
+    touch(item);
+  }
+}
+
+let clipsChangedTimer = 0;
+function scheduleClipsChanged() {
+  clearTimeout(clipsChangedTimer);
+  clipsChangedTimer = setTimeout(() => { if (state.user) onClipsChanged(); }, 800);
+}
+
+function itemSnap(i) {
+  return JSON.stringify([i.title.trim(), i.description.trim(), i.isPublic, tagKey(i.tags), !!i.customThumb && !i.thumbDone]);
+}
+
+// ---- Části videa --------------------------------------------------------
+function buildParts(file) {
+  const partSize = Math.max(PART_SIZE, Math.ceil(file.size / MAX_PARTS));
+  const parts = [];
+  for (let n = 1, off = 0; off < file.size; n++, off += partSize) {
+    parts.push({ n, start: off, end: Math.min(off + partSize, file.size), etag: null, state: "waiting", loaded: 0, speed: 0, samples: [], attempt: 0, startedAt: 0, finishedAt: 0, row: null });
+  }
+  return parts;
+}
+
+function recordSpeed(item, p, loaded) {
+  const now = performance.now();
+  p.loaded = loaded;
+  p.samples.push([now, loaded]);
+  while (p.samples.length > 2 && now - p.samples[1][0] > SPEED_WINDOW_MS) p.samples.shift();
+  const [t0, l0] = p.samples[0];
+  const dt = (now - t0) / 1000;
+  if (dt >= 0.25) p.speed = (loaded - l0) / dt;
+  markPart(item, p);
+}
+
+async function uploadOnePart(item, p, signal) {
+  const mp = item.multipart;
+  for (let attempt = 1; ; attempt++) {
+    Object.assign(p, { attempt, state: "active", loaded: 0, speed: 0, samples: [] });
+    markPart(item, p);
+    try {
+      const { url } = await api("/api/upload/part-url", {
+        method: "POST", signal,
+        body: JSON.stringify({ uploadId: mp.uploadId, key: mp.key, partNumber: p.n }),
+      });
+      p.startedAt = performance.now();
+      p.samples = [[p.startedAt, 0]];
+      p.etag = await putPart(url, item.file.slice(p.start, p.end), (loaded) => recordSpeed(item, p, loaded), signal);
+      Object.assign(p, { finishedAt: performance.now(), loaded: p.end - p.start, speed: 0, state: "done" });
+      markPart(item, p);
+      return;
+    } catch (err) {
+      p.speed = 0;
+      if (signal.aborted || err.name === "AbortError") { p.state = "waiting"; p.loaded = 0; markPart(item, p); throw err; }
+      if (err.fatal || err.status === 401 || attempt >= PART_RETRIES) { p.state = "error"; markPart(item, p); throw err; }
+      p.state = "retry";
+      markPart(item, p);
+      await wait(1000 * attempt);
+      if (signal.aborted) { p.state = "waiting"; p.loaded = 0; markPart(item, p); throw abortError(); }
+    }
+  }
+}
+
+async function uploadParts(item, signal) {
+  const mp = item.multipart;
+  const queue = mp.parts.filter((p) => !p.etag);
+  for (const p of queue) { p.state = "waiting"; p.loaded = 0; p.speed = 0; markPart(item, p); }
+  const inner = new AbortController();
+  const stop = () => inner.abort();
+  signal.addEventListener("abort", stop, { once: true });
+  let failure = null;
+  const worker = async () => {
+    for (let p = queue.shift(); p && !failure; p = queue.shift()) {
+      try { await uploadOnePart(item, p, inner.signal); }
+      catch (err) { if (err.name !== "AbortError" && !failure) failure = err; inner.abort(); }
+    }
+  };
+  try {
+    await Promise.all(Array.from({ length: Math.min(UPLOAD_CONCURRENCY, queue.length) }, worker));
+  } finally {
+    signal.removeEventListener("abort", stop);
+    for (const p of mp.parts) if (!p.etag && p.state === "active") { p.state = "waiting"; p.loaded = 0; markPart(item, p); }
+  }
+  if (signal.aborted) throw abortError();
+  if (failure) throw failure;
+}
+
+function renderPartsList(item) {
+  const listBox = $("up-parts-list");
+  const parts = item?.multipart?.parts || [];
+  listBox.replaceChildren(...parts.map((p) => {
+    p.row = el("div", { class: "part", role: "listitem" }, [
+      el("span", { class: "part-name", text: `Část ${p.n}` }),
+      el("div", { class: "part-bar", "aria-hidden": "true" }, el("span")),
+      el("span", { class: "part-status" }),
+    ]);
+    updatePartRow(p);
+    return p.row;
+  }));
+  $("up-parts").hidden = !parts.length;
+}
+
+function updatePartRow(p) {
+  if (!p.row?.isConnected) return;
+  const size = p.end - p.start;
+  const pct = p.state === "done" ? 100 : Math.min(100, Math.floor((p.loaded / size) * 100));
+  p.row.dataset.state = p.state;
+  p.row.children[1].firstChild.style.width = `${pct}%`;
+  let status;
+  switch (p.state) {
+    case "active":
+      status = p.speed > 0 ? `${pct} % · ${formatMbit(p.speed)}` : `${pct} % · začíná…`;
+      if (p.attempt > 1) status += ` · pokus ${p.attempt}/${PART_RETRIES}`;
+      break;
+    case "done": {
+      const secs = (p.finishedAt - p.startedAt) / 1000;
+      status = secs > 0 ? `Hotovo · ${formatMbit(size / secs)}` : "Hotovo";
+      break;
+    }
+    case "retry": status = "Chyba, zkouším znovu…"; break;
+    case "error": status = "Selhalo"; break;
+    default: status = `Čeká · ${formatBytes(size)}`;
+  }
+  p.row.children[2].textContent = status;
+}
+
+// ---- Překreslování (max. jednou za snímek) -------------------------------
+const dirtyItems = new Set();
+const dirtyParts = new Set();
+let uploadFrame = 0;
+
+function touch(item) {
+  dirtyItems.add(item);
+  if (!uploadFrame) uploadFrame = requestAnimationFrame(flushUpload);
+}
+function markPart(item, p) {
+  dirtyParts.add(p);
+  touch(item);
+}
+
+function itemProgress(item) {
+  const mp = item.multipart;
+  if (item.state === "done" || item.state === "uploaded" || item.state === "saving" || item.clipId) return { loaded: item.size, speed: 0 };
+  if (!mp) return { loaded: 0, speed: 0 };
+  let loaded = 0;
+  let speed = 0;
+  for (const p of mp.parts) {
+    if (p.etag) loaded += p.end - p.start;
+    else { loaded += p.loaded; if (p.state === "active") speed += p.speed; }
+  }
+  return { loaded, speed };
+}
+
+function flushUpload() {
+  uploadFrame = 0;
+  dirtyParts.forEach(updatePartRow);
+  dirtyParts.clear();
+  for (const item of dirtyItems) {
+    const { loaded, speed } = itemProgress(item);
+    item.progress = item.size ? loaded / item.size : 0;
+    item.speed = speed;
+    updateUploadTab(item);
+    if (item.id === up.activeId) renderUploadStatus(item);
+  }
+  dirtyItems.clear();
+  renderUploadFooter();
+  updatePill();
+}
+
+// ---- Taby ---------------------------------------------------------------
+function tabState(i) {
+  if (i.state === "uploaded") return "waiting";
+  return i.state; // queued | uploading | saving | done | error
+}
+
+function tabStatusNodes(i) {
+  const pct = Math.floor(i.progress * 100);
+  switch (i.state) {
+    case "queued": return [i.described ? icon("tick", "icon-xs") : null, "Ve frontě"];
+    case "uploading": return [`${pct} %`, i.described ? " · popis hotov" : ""];
+    case "uploaded": return [icon("pencil", "icon-xs"), "Čeká na popis"];
+    case "saving": return ["Ukládám…"];
+    case "done": return [icon("tick", "icon-xs"), "Hotovo"];
+    case "error": return [icon("alert", "icon-xs"), "Chyba"];
+    default: return [""];
+  }
+}
+
+function updateUploadTab(i) {
+  if (!i.tab) return;
+  const st = tabState(i);
+  i.tab.dataset.state = st;
+  i.tab.setAttribute("aria-selected", String(i.id === up.activeId));
+  i.tab.tabIndex = i.id === up.activeId ? 0 : -1;
+  const p = st === "done" || st === "waiting" || st === "error" ? 1 : st === "saving" ? 1 : i.progress;
+  i.tab.style.setProperty("--p", String(p));
+  i.tab.querySelector(".up-tab-status").replaceChildren(...tabStatusNodes(i).filter(Boolean));
+}
+
+function renderUploadTabs() {
+  const multi = up.items.length > 1;
+  uploadDialog.classList.toggle("is-multi", multi);
+  $("up-tabs").setAttribute("aria-hidden", String(!multi));
+  $("up-tabs").inert = !multi;
+  const list = $("up-tab-list");
+  const nodes = up.items.map((i) => {
+    if (!i.tab) {
+      i.tab = el("button", {
+        type: "button", class: "up-tab", role: "tab", id: `up-tab-${i.id}`, "aria-controls": "upload-form", title: i.name,
+        onclick: () => setActive(i.id, { focusTitle: false }),
+      }, [el("span", { class: "up-tab-name", text: i.name }), el("span", { class: "up-tab-status" })]);
+    }
+    updateUploadTab(i);
+    return i.tab;
+  });
+  list.replaceChildren(...nodes);
+  const done = up.items.filter((i) => i.state === "done").length;
+  $("up-tabs-count").textContent = `${done}/${up.items.length}`;
+  $("upload-title").textContent = multi ? `Nahrát klipy (${up.items.length})` : "Nahrát klip";
+}
+
+$("up-tab-list").addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  const i = up.items.findIndex((x) => x.id === up.activeId);
+  const next = up.items[(i + (e.key === "ArrowDown" ? 1 : -1) + up.items.length) % up.items.length];
+  if (!next) return;
+  e.preventDefault();
+  setActive(next.id, { focusTitle: false });
+  next.tab?.focus();
+});
+
+// ---- Formulář aktivního klipu -------------------------------------------
+function syncFormToItem(item) {
+  if (!item || $("up-step-form").hidden) return;
+  item.title = $("up-title").value;
+  item.description = $("up-desc").value;
+  item.isPublic = uploadDialog.querySelector('input[name="up-visibility"]:checked')?.value !== "private";
+  item.tags = upTags.getSelectedTags();
+}
+
+function setActive(id, { focusTitle = false } = {}) {
+  const prev = activeItem();
+  if (prev && prev.id !== id) syncFormToItem(prev);
+  up.activeId = id;
+  const item = activeItem();
+  if (!item) return;
+  $("up-step-pick").hidden = true;
+  $("up-step-form").hidden = false;
+  $("up-title").value = item.title;
+  $("up-desc").value = item.description;
+  uploadDialog.querySelector(`input[name="up-visibility"][value="${item.isPublic ? "public" : "private"}"]`).checked = true;
+  syncVisHint(uploadDialog);
+  upTags.reset();
+  upTags.setSelected(item.tags);
+  $("up-title-error").hidden = true;
+  $("up-title").removeAttribute("aria-invalid");
+  $("up-thumb-error").hidden = true;
+  renderUploadFile(item);
+  renderUploadThumb(item);
+  renderPartsList(item);
+  renderUploadStatus(item);
+  renderUploadTabs();
+  renderUploadFooter();
+  const body = uploadDialog.querySelector(".up-main .modal-body");
+  if (body && prev && prev.id !== id) { body.scrollTop = 0; body.classList.remove("is-swapping"); void body.offsetWidth; body.classList.add("is-swapping"); }
+  if (focusTitle) { $("up-title").focus(); $("up-title").select(); }
+}
+
+function renderUploadFile(item) {
+  $("up-file-name").textContent = item.name;
+  $("up-file-name").title = item.name;
+  $("up-file-meta").textContent = [formatBytes(item.size), item.duration ? formatDuration(item.duration) : null].filter(Boolean).join(" · ");
+}
+
+function renderUploadThumb(item) {
+  if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+  const gif = gifThumbsRejected ? null : item.gifBlob;
+  const blob = item.customThumb || gif || item.frameBlob;
+  item.previewUrl = blob ? URL.createObjectURL(blob) : null;
+  $("up-preview").replaceChildren(item.previewUrl ? el("img", { src: item.previewUrl, alt: "" }) : icon("video"));
+  $("up-thumb-note").textContent = item.customThumb ? `Vlastní obrázek: ${item.customThumb.name}`
+    : gif ? `Animovaný náhled z videa (GIF ${gif.gifInfo ? `${gif.gifInfo.width}×${gif.gifInfo.height}, ` : ""}${formatBytes(gif.size)}).`
+    : item.gifBusy && item.frameBlob ? "Snímek z videa. Připravuji animovaný náhled…"
+    : item.frameBlob ? "Použijeme snímek z videa."
+    : item.probed ? "Bez náhledu se zobrazí výchozí obrázek." : "Snímek z videa se připravuje…";
+  $("up-thumb-reset").hidden = !(item.customThumb && (gif || item.frameBlob));
+  $("up-thumb-reset").textContent = gif ? "Použít animovaný náhled" : "Použít snímek z videa";
+}
+
+function renderUploadStatus(item) {
+  const bar = $("up-bar");
+  const st = tabState(item);
+  bar.dataset.state = st;
+  const pct = Math.floor(item.progress * 100);
+  const indeterminate = (item.state === "uploading" && !item.multipart) || item.state === "saving" || item.phase === "Spojuji části videa…";
+  bar.classList.toggle("is-indeterminate", indeterminate);
+  bar.firstElementChild.style.width = indeterminate ? "" : `${st === "queued" ? 0 : (st === "uploading" ? pct : 100)}%`;
+  if (!indeterminate) bar.setAttribute("aria-valuenow", String(st === "uploading" ? pct : st === "queued" ? 0 : 100)); else bar.removeAttribute("aria-valuenow");
+
+  let phase = item.phase;
+  if (item.state === "uploading" && item.described) phase = `${phase} Údaje se uloží, až se video nahraje.`;
+  if (item.state === "queued") phase = item.described ? "Ve frontě – údaje se uloží po nahrání" : "Ve frontě, čeká na nahrání";
+  $("up-phase").textContent = phase;
+
+  const bytes = [];
+  if (item.state === "uploading" && item.multipart && !indeterminate) {
+    bytes.push(`${pct} %`, `${formatBytes(item.progress * item.size)} z ${formatBytes(item.size)}`);
+    if (item.speed > 0) {
+      bytes.push(formatMbit(item.speed));
+      const eta = formatEta(((1 - item.progress) * item.size) / item.speed);
+      if (eta) bytes.push(`zbývá ${eta}`);
+    }
+  }
+  $("up-bytes").textContent = bytes.join(" · ");
+
+  const mp = item.multipart;
+  if (mp) {
+    const done = mp.parts.filter((p) => p.etag).length;
+    const active = mp.parts.filter((p) => p.state === "active").length;
+    $("up-parts-summary").textContent = `${done} z ${mp.parts.length}${active ? ` · ${active} se nahrává` : ""}`;
+  }
+
+  $("up-item-error").hidden = item.state !== "error";
+  if (item.state === "error") $("up-item-error-text").textContent = item.error || "Něco se nepovedlo.";
+  $("up-warning").hidden = !item.warning;
+  if (item.warning) $("up-warning-text").textContent = item.warning;
+  $("up-done-note").hidden = item.state !== "done";
+  $("up-remove").hidden = item.state === "done" || item.state === "saving";
+}
+
+let lastFootKey = "";
+function renderUploadFooter() {
+  const foot = $("up-foot");
+  const item = activeItem();
+  const btn = (label, cls, onclick, type = "button", extra = []) =>
+    el("button", { class: `btn ${cls}`, type, onclick }, [label, ...extra]);
+  if (!item) {
+    if (lastFootKey !== "pick") foot.replaceChildren(btn("Zrušit", "btn-ghost", () => closeUpload()));
+    lastFootKey = "pick";
+    return;
+  }
+  syncFormToItem(item);
+  const total = up.items.length;
+  const done = up.items.filter((i) => i.state === "done").length;
+  const allDone = done === total;
+  const dirtyDone = item.state === "done" && itemSnap(item) !== item.savedSnap;
+  let primaryLabel;
+  if (item.state === "done" && !dirtyDone) primaryLabel = allDone ? "Hotovo" : "Další klip";
+  else if (item.state === "done") primaryLabel = "Uložit změny";
+  else if (item.described && !item.clipId) primaryLabel = "Uloženo, čeká na nahrání";
+  else primaryLabel = total > 1 ? "Uložit a další" : "Uložit klip";
+  // Překreslit jen při změně (jinak by tlačítkům během nahrávání utíkal fokus).
+  const key = [primaryLabel, total, done, uploadsRunning()].join("|");
+  if (key === lastFootKey) return;
+  lastFootKey = key;
+  const summary = total > 1 ? el("span", { class: "hint up-foot-summary", text: `${done} z ${total} hotovo` }) : null;
+  const secondary = uploadsRunning()
+    ? btn("Nahrávat na pozadí", "btn-ghost", () => minimizeUpload())
+    : btn("Zavřít", "btn-ghost", () => closeUpload());
+  const primary = btn(primaryLabel, "btn-primary", null, "submit", [kbd("Ctrl"), kbd("Enter")]);
+  primary.querySelectorAll(".kbd").forEach((k) => k.classList.add("kbd-on-primary"));
+  foot.replaceChildren(...[summary, el("span", { class: "spacer" }), secondary, primary].filter(Boolean));
+}
+
+// Uložení údajů aktivního klipu (a přechod na další bez popisu).
+$("upload-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const item = activeItem();
+  if (!item) return;
+  syncFormToItem(item);
+  const dirtyDone = item.state === "done" && itemSnap(item) !== item.savedSnap;
+  if (item.state === "done" && !dirtyDone) {
+    const next = up.items.find((i) => needsDescription(i));
+    if (next) setActive(next.id, { focusTitle: true });
+    else if (!up.items.some((i) => i.state !== "done")) closeUpload();
+    return;
+  }
+  if (!item.title.trim()) {
+    $("up-title-error").hidden = false;
+    $("up-title").setAttribute("aria-invalid", "true");
+    $("up-title").focus();
+    return;
+  }
+  item.described = true;
+  if (item.clipId && item.state !== "saving") saveItem(item);
+  else if (item.state === "error" && !item.clipId) { item.state = "queued"; pump(); }
+  touch(item);
+  const next = up.items.find((i) => i.id !== item.id && needsDescription(i));
+  if (next) setActive(next.id, { focusTitle: true });
+  else renderUploadFooter();
+});
+
+uploadDialog.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $("upload-form").requestSubmit(); }
+});
+
+for (const id of ["up-title", "up-desc"]) $(id).addEventListener("input", () => renderUploadFooter());
+$("up-title").addEventListener("input", () => {
+  if ($("up-title").value.trim()) { $("up-title-error").hidden = true; $("up-title").removeAttribute("aria-invalid"); }
+});
+uploadDialog.querySelectorAll('input[name="up-visibility"]').forEach((r) => r.addEventListener("change", () => renderUploadFooter()));
+
+$("up-retry").addEventListener("click", () => {
+  const item = activeItem();
+  if (!item || item.state !== "error") return;
+  if (item.clipId) { syncFormToItem(item); item.described = true; saveItem(item); }
+  else { item.state = "queued"; item.phase = "Ve frontě"; touch(item); pump(); }
+});
+
+$("up-remove").addEventListener("click", async () => {
+  const item = activeItem();
+  if (!item) return;
+  if (item.clipId && item.state !== "done") {
+    const ok = await confirmAction({
+      title: "Odebrat klip?",
+      body: `„${item.name}“ je už nahraný. Odebráním se z Clipshare smaže.`,
+      confirmLabel: "Smazat klip",
+      action: async () => {
+        try { await api(`/api/clip/delete?c=${encodeURIComponent(item.clipId)}`, { method: "DELETE" }); }
+        catch (err) { if (err.status !== 404) throw err; }
+      },
+    });
+    if (!ok) return;
+  }
+  removeItem(item);
+});
+
+function removeItem(item) {
+  item.abort?.abort();
+  if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+  const idx = up.items.indexOf(item);
+  up.items.splice(idx, 1);
+  item.tab?.remove();
+  if (!up.items.length) { showUploadPick(); return; }
+  const next = up.items[Math.min(idx, up.items.length - 1)];
+  up.activeId = null;
+  setActive(next.id, { focusTitle: false });
+  pump();
+}
+
+// Náhled (vlastní obrázek)
+$("up-thumb-file").addEventListener("change", (e) => {
+  const f = e.target.files?.[0];
+  e.target.value = "";
+  const item = activeItem();
+  const errBox = $("up-thumb-error");
+  errBox.hidden = true;
+  if (!f || !item) return;
+  if (!THUMB_TYPES.includes(f.type)) { errBox.replaceChildren(icon("alert", "icon-sm"), "Náhled musí být JPG, PNG, WebP nebo GIF."); errBox.hidden = false; return; }
+  if (f.size > THUMB_MAX_BYTES) { errBox.replaceChildren(icon("alert", "icon-sm"), `Obrázek má ${formatBytes(f.size)}, limit je 1 MB.`); errBox.hidden = false; return; }
+  item.customThumb = f;
+  item.thumbDone = false;
+  renderUploadThumb(item);
+  renderUploadFooter();
+});
+$("up-thumb-reset").addEventListener("click", () => {
+  const item = activeItem();
+  if (!item) return;
+  item.customThumb = null;
+  item.thumbDone = false;
+  renderUploadThumb(item);
+  renderUploadFooter();
+});
+
+// ---- Výběr souborů ------------------------------------------------------
+$("up-file").addEventListener("change", (e) => { addFiles(e.target.files); e.target.value = ""; });
+$("up-file-more").addEventListener("change", (e) => { addFiles(e.target.files); e.target.value = ""; });
+const dropZone = $("up-drop");
+dropZone.addEventListener("dragover", (e) => { e.preventDefault(); dropZone.classList.add("is-over"); });
+dropZone.addEventListener("dragleave", () => dropZone.classList.remove("is-over"));
+uploadDialog.addEventListener("dragover", (e) => e.preventDefault());
+uploadDialog.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dropZone.classList.remove("is-over");
+  if (e.dataTransfer?.files?.length) addFiles(e.dataTransfer.files);
+});
+
+// ---- Otevření / zavření / pozadí ---------------------------------------
+function showUploadPick() {
+  up.activeId = null;
+  $("up-step-pick").hidden = false;
+  $("up-step-form").hidden = true;
+  $("up-pick-error").hidden = true;
+  renderUploadTabs();
+  renderUploadFooter();
+}
+
+$("up-copy").addEventListener("click", (e) => {
+  const item = activeItem();
+  if (item?.clipId) copyShareLink({ public_id: item.clipId }, e.currentTarget);
+});
+
+function resetUpload() {
+  for (const i of up.items) { i.abort?.abort(); if (i.previewUrl) URL.revokeObjectURL(i.previewUrl); }
+  up.items = [];
+  up.minimized = false;
+  $("upload-form").reset();
+  upTags.reset();
+  $("up-parts-list").replaceChildren();
+  $("up-parts").hidden = true;
+  updatePill();
+  showUploadPick();
+}
+
+function openUpload(opener) {
+  if (isShown(uploadDialog)) return;
+  if (up.items.length) { restoreUpload(); return; }   // rozpracované nebo na pozadí
+  resetUpload();
+  loadTags(true);
+  up.returnFocus = opener || document.activeElement;
+  uploadDialog.showModal();
+  $("up-file").focus();
+}
+
+async function closeUpload(force = false) {
+  if (force) {
+    resetUpload();
+    if (uploadDialog.open) uploadDialog.close();
+    return;
+  }
+  if (!isShown(uploadDialog)) return;
+  syncFormToItem(activeItem());
+  if (uploadsRunning()) { minimizeUpload(); return; }
+  const pending = up.items.filter((i) => i.clipId && i.state !== "done");
+  if (pending.length) {
+    const choice = await askChoice({
+      title: `Uložit ${klipy(pending.length)}?`,
+      body: pending.length === 1
+        ? "Video je nahrané, ale údaje ještě nejsou uložené. Uložím ho s tím, co je vyplněné."
+        : "Videa jsou nahraná, ale údaje ještě nejsou uložené. Uložím je s tím, co je vyplněné.",
+      yesLabel: "Ano, uložit", noLabel: "Ne, smazat", cancelLabel: "Zpět",
+    });
+    if (choice === "cancel") return;
+    if (choice === "yes") {
+      for (const i of pending) { i.described = true; if (!i.title.trim()) i.title = i.name.replace(/\.[^.]+$/, ""); }
+      await Promise.all(pending.map(saveItem));
+      if (up.items.some((i) => i.state === "error")) { toast("Některé klipy se nepodařilo uložit.", "error"); return; }
+    } else {
+      await Promise.all(pending.map((i) => api(`/api/clip/delete?c=${encodeURIComponent(i.clipId)}`, { method: "DELETE" }).catch(() => {})));
+    }
+  }
+  uploadDialog.close();
+}
+
+function minimizeUpload() {
+  if (!uploadDialog.open) return;
+  syncFormToItem(activeItem());
+  up.minimized = true;
+  uploadDialog.close();
+  updatePill();
+  toast("Nahrávání běží na pozadí. Průběh najdeš vlevo dole.");
+}
+
+function restoreUpload() {
+  up.minimized = false;
+  updatePill();
+  if (!isShown(uploadDialog)) {
+    up.returnFocus = document.activeElement;
+    uploadDialog.showModal();
+  }
+  const item = activeItem();
+  if (item) setActive(item.id, { focusTitle: false });
+}
+
+uploadDialog.addEventListener("cancel", (e) => { e.preventDefault(); closeUpload(); });
+closeOnBackdrop(uploadDialog, () => closeUpload());
+$("upload-close").addEventListener("click", () => closeUpload());
+uploadDialog.addEventListener("close", () => {
+  const back = up.returnFocus;
+  up.returnFocus = null;
+  if (!up.minimized) resetUpload();
+  if (back && document.contains(back)) back.focus();
+});
+
+// ---- „Pilulka“ vlevo dole (nahrávání na pozadí) --------------------------
+function updatePill() {
+  const pill = $("upload-pill");
+  const n = up.items.length;
+  if (!up.minimized || !n) {
+    pill.hidden = true;
+    document.body.classList.remove("has-upload-pill");
+    return;
+  }
+  const running = up.items.filter((i) => i.state === "queued" || i.state === "uploading" || i.state === "saving");
+  const waiting = up.items.filter((i) => i.state === "uploaded");
+  const errors = up.items.filter((i) => i.state === "error");
+  const totalSize = up.items.reduce((a, i) => a + i.size, 0) || 1;
+  const loaded = up.items.reduce((a, i) => a + i.progress * i.size, 0);
+  const speed = up.items.reduce((a, i) => a + (i.state === "uploading" ? i.speed : 0), 0);
+  let st;
+  let title;
+  let sub;
+  if (running.length) {
+    st = "progress";
+    title = n === 1 ? `Nahrávám ${up.items[0].name}` : `Nahrávám ${n - running.length + 1}. z ${n} klipů`;
+    sub = `${Math.floor((loaded / totalSize) * 100)} %${speed > 0 ? ` · ${formatMbit(speed)}` : ""}`;
+  } else if (errors.length) {
+    st = "error"; title = "Nahrávání se zastavilo"; sub = "Klikni pro podrobnosti a nový pokus";
+  } else if (waiting.length) {
+    st = "waiting"; title = `${klipy(waiting.length)} ${waiting.length === 1 ? "čeká" : "čekají"} na popis`; sub = "Klikni a doplň název";
+  } else {
+    st = "done"; title = n === 1 ? "Klip je nahraný" : `${klipy(n)} nahráno`; sub = "Zobrazit";
+  }
+  pill.hidden = false;
+  document.body.classList.add("has-upload-pill");
+  pill.dataset.state = st;
+  $("upload-pill-icon").replaceChildren(st === "progress" ? el("span", { class: "spinner", "aria-hidden": "true" }) : icon(st === "done" ? "check" : st === "waiting" ? "pencil" : "alert"));
+  $("upload-pill-title").textContent = title;
+  $("upload-pill-sub").textContent = sub;
+  $("upload-pill-fill").style.width = `${st === "progress" ? Math.floor((loaded / totalSize) * 100) : 100}%`;
+  pill.setAttribute("aria-label", `${title}. ${sub}. Otevřít nahrávání.`);
+}
+
+$("upload-pill").addEventListener("click", restoreUpload);
+window.addEventListener("beforeunload", (e) => {
+  if (uploadsRunning() || up.items.some((i) => i.clipId && i.state !== "done")) { e.preventDefault(); e.returnValue = ""; }
+});

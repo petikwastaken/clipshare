@@ -447,6 +447,7 @@ Backend smaže session z DB a smaže cookie. Pokud už session neexistuje, vrát
 | `DELETE` | `/api/tag?t=<id>` | ano | Smazání tagu. |
 | `POST` | `/api/clip/tags` | ano | Nahrazení tagů klipu. |
 | `POST` | `/api/clip/share` | ano | Vytvoření/načtení share odkazu. |
+| `DELETE` | `/api/clip/share?c=<public_id>` | ano + owner | Zrušení všech share odkazů klipu. |
 | `GET` | `/s/<token>/info` | ne | Info o sdíleném klipu pro FE. |
 | `GET` | `/s/<token>` | ne | SSR HTML pro Discord embed, přesměruje do SPA. |
 | `GET` | `/s/<token>/stream` | ne | Redirect na video, jen veřejné klipy. |
@@ -462,7 +463,7 @@ Backend smaže session z DB a smaže cookie. Pokud už session neexistuje, vrát
 | Hodnota | Kde se posílá |
 |---|---|
 | `public_id` | JSON body u `/api/clip/edit`, `/api/clip/share`, `/api/clip/tags`, `/api/clip/thumbnail/url`, `/api/clip/thumbnail`. |
-| `c` | Query param u `GET /api/clip/stream`, `GET /api/clip/info`, `DELETE /api/clip/delete`, `GET /api/clip/thumbnail`, `DELETE /api/clip/thumbnail`. |
+| `c` | Query param u `GET /api/clip/stream`, `GET /api/clip/info`, `DELETE /api/clip/delete`, `DELETE /api/clip/share`, `GET /api/clip/thumbnail`, `DELETE /api/clip/thumbnail`. |
 | `token` | Path param u `/s/<token>...`; v JSONu ho vrací `/api/clip/share` a `/s/<token>/info`. |
 | `t` | Query param u `/api/tag`. |
 
@@ -1256,6 +1257,7 @@ Poznámky:
 - Klip má stabilní `public_id`.
 - Share odkaz používá náhodný `token` z tabulky `share_links`.
 - Jeden klip má ideálně jeden aktivní share link. `POST /api/clip/share` vrací existující nejnovější token, nebo vytvoří nový.
+- `DELETE /api/clip/share?c={public_id}` zruší všechny share odkazy klipu. Může ho volat jen vlastník klipu.
 - Share URL má tvar `{PUBLIC_BASE_URL}/s/{token}`.
 - `GET /s/{token}` je SSR HTML pro Discord embed. Prohlížeč se z něj přesměruje do SPA na `{SPA_REDIRECT_URL}/?s={token}`.
 - SPA si na share stránce zavolá `GET /s/{token}/info`.
@@ -1298,7 +1300,54 @@ Poznámky:
 - Token je URL-safe string, typicky kolem 10 znaků.
 - Share link funguje i pro soukromý klip, ale stream vyžaduje login.
 
-### 11.3 `GET /s/<token>/info`
+### 11.3 `DELETE /api/clip/share?c=<public_id>`
+
+Zruší všechny aktivní share tokeny daného klipu. Po zrušení přestanou staré share URL fungovat.
+
+**Auth:** ano + vlastník klipu
+
+**Query param:** `c` = `public_id`
+
+**Úspěch `200` (share existoval a byl zrušen):**
+
+```json
+{
+  "public_id": "1b82b6c8-2f3e-4b55-834a-1874c80d7cbd",
+  "revoked": true,
+  "revoked_count": 1,
+  "message": "Share odkaz byl zrušen."
+}
+```
+
+**Úspěch `200` (klip nemá aktivní share):**
+
+```json
+{
+  "public_id": "1b82b6c8-2f3e-4b55-834a-1874c80d7cbd",
+  "revoked": false,
+  "message": "Klip nemá aktivní share odkaz."
+}
+```
+
+Endpoint je idempotentní: pokud share odkaz neexistuje, vrací `200` s `revoked: false`.
+
+**Chyby:**
+
+| Status | Význam |
+|---|---|
+| `400` | Chybí nebo je neplatné `c`. |
+| `401` | Nepřihlášený. |
+| `403` | Klip patří jinému uživateli. |
+| `404` | Klip neexistuje. |
+| `500` | Share odkaz se nepodařilo zrušit. |
+
+Poznámky:
+
+- Maže se `share_links` vazba pro daný klip, ne klip samotný.
+- Operace je dostupná jen vlastníkovi klipu.
+- Pokud FE zobrazuje share URL, po úspěšném zrušení ji přestane zobrazovat nebo nabídne vytvoření nové.
+
+### 11.4 `GET /s/<token>/info`
 
 Veřejný endpoint pro SPA share stránku.
 
@@ -1366,7 +1415,7 @@ Poznámky:
 - `Cache-Control: no-store`.
 - Share info neobsahuje informace o majiteli. Pokud je potřebuješ, po přihlášení použij `/api/clip/info` + `/api/user/<owner_discord_uid>`.
 
-### 11.4 `GET /s/<token>`
+### 11.5 `GET /s/<token>`
 
 SSR HTML pro Discord a prohlížeč. Není určeno pro `fetch` z FE.
 
@@ -1384,7 +1433,7 @@ Chování:
 - Veřejný klip: embed obsahuje stream URL a thumbnail.
 - Soukromý klip: embed obsahuje placeholder a text „Tento klip je soukromý...“.
 
-### 11.5 `GET /s/<token>/stream`
+### 11.6 `GET /s/<token>/stream`
 
 Veřejný stream přes share token.
 
@@ -1405,7 +1454,7 @@ Poznámky:
 - Pro soukromý klip tento endpoint záměrně vrací `404`, i když token existuje.
 - Po loginu použij `/api/clip/stream?c=<public_id>`.
 
-### 11.6 `GET /s/<token>/thumbnail`
+### 11.7 `GET /s/<token>/thumbnail`
 
 Veřejný thumbnail přes share token.
 
@@ -1633,7 +1682,7 @@ Poznámky:
 | `302` | Redirect | U `/s/*`, `/login`, `GET /callback`, thumbnail redirectů nechat prohlížeč sledovat. |
 | `400` | Bad Request | Zobrazit chybu validace, neopakovat stejný request bez opravy. U `POST /callback` chybí `code`. |
 | `401` | Unauthorized | Uživatel není přihlášený. Zobrazit login, vyčistit stav. |
-| `403` | Forbidden | Uživatel nemá oprávnění (delete cizího klipu, `POST /callback` uživatel není v `users`). |
+| `403` | Forbidden | Uživatel nemá oprávnění (delete cizího klipu, zrušení share cizího klipu, `POST /callback` uživatel není v `users`). |
 | `404` | Not Found | Klip/tag/share neexistuje. Zobrazit 404 stav. |
 | `409` | Conflict | Duplicitní tag nebo race při delete. Obnovit data. |
 | `500` | Server Error | Zobrazit obecnou chybu, případně retry. |
@@ -1707,6 +1756,7 @@ try {
 | Přehrát | `GET /api/clip/stream?c=<public_id>` |
 | Detail | `GET /api/clip/info?c=<public_id>` |
 | Sdílet | `POST /api/clip/share` |
+| Zrušit sdílení | `DELETE /api/clip/share?c=<public_id>` |
 | Upravit | otevřít modal s `clip` daty |
 | Smazat | `DELETE /api/clip/delete?c=<public_id>` |
 
@@ -1832,7 +1882,16 @@ curl -sS \
   "https://api.clipshare.tech/api/clip/share"
 ```
 
-### 16.7 Tagy klipu
+### 16.7 Zrušení share
+
+```bash
+curl -sS \
+  -X DELETE \
+  -H "Cookie: $COOKIE" \
+  "https://api.clipshare.tech/api/clip/share?c=1b82b6c8-2f3e-4b55-834a-1874c80d7cbd"
+```
+
+### 16.8 Tagy klipu
 
 ```bash
 curl -sS \
@@ -1846,13 +1905,13 @@ curl -sS \
   "https://api.clipshare.tech/api/clip/tags"
 ```
 
-### 16.8 Share info bez auth
+### 16.9 Share info bez auth
 
 ```bash
 curl -sS "https://api.clipshare.tech/s/1Cu_-jiIRA/info"
 ```
 
-### 16.9 Fetch s cookies
+### 16.10 Fetch s cookies
 
 ```js
 const res = await fetch(`${API_BASE_URL}/api/clips/latest?count=10`, {
@@ -1861,7 +1920,7 @@ const res = await fetch(`${API_BASE_URL}/api/clips/latest?count=10`, {
 const clips = await res.json();
 ```
 
-### 16.10 Fetch upload start
+### 16.11 Fetch upload start
 
 ```js
 const res = await fetch(`${API_BASE_URL}/api/upload/start`, {
@@ -1879,7 +1938,7 @@ const res = await fetch(`${API_BASE_URL}/api/upload/start`, {
 const upload = await res.json();
 ```
 
-### 16.11 Fetch PUT do R2
+### 16.12 Fetch PUT do R2
 
 ```js
 const putRes = await fetch(presignedUrl, {
@@ -1893,7 +1952,7 @@ const putRes = await fetch(presignedUrl, {
 const etag = putRes.headers.get("ETag");
 ```
 
-### 16.12 Activity callback (POST)
+### 16.13 Activity callback (POST)
 
 ```js
 const res = await fetch(`${API_BASE_URL}/callback`, {
@@ -1988,10 +2047,11 @@ Backend záměrně nekontroluje vlastníka u většiny endpointů:
 | `POST /api/clip/edit` | ne |
 | `POST /api/clip/tags` | ne |
 | `POST /api/clip/share` | ne |
+| `DELETE /api/clip/share` | ano |
 | Thumbnail endpointy | ne |
 | `DELETE /api/clip/delete` | ano |
 
-To znamená, že jakýkoliv přihlášený uživatel může číst a upravovat cizí klipy. Smazat může jen vlastník.
+To znamená, že jakýkoliv přihlášený uživatel může číst a upravovat cizí klipy. Smazat klip nebo zrušit jeho share odkaz může jen vlastník.
 
 ### 18.2 Žádná registrace
 
@@ -2073,6 +2133,7 @@ Dokud to není vyřešené, ber `POST /callback` jako připravený backend krok,
 - [ ] Thumbnail se nahrává přes `POST /api/clip/thumbnail/url` (vrátí `key`) a pak `POST /api/clip/thumbnail` jako `multipart/form-data`.
 - [ ] Thumbnail se maže přes `DELETE /api/clip/thumbnail?c=<public_id>`.
 - [ ] Share se vytváří přes `POST /api/clip/share`; `share_url` se kopíruje uživateli.
+- [ ] Share se ruší přes `DELETE /api/clip/share?c=<public_id>`; po úspěchu se stará URL přestane zobrazovat.
 - [ ] Share stránka načítá `GET /s/<token>/info`.
 - [ ] Veřejný share přehrává přes `/s/<token>/stream`.
 - [ ] Soukromý share po loginu přehrává přes `/api/clip/stream?c=<public_id>`.

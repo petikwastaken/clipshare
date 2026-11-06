@@ -5,7 +5,7 @@ from werkzeug.exceptions import NotFound
 app = Flask(__name__)
 
 # Složka, kde máš svůj index.html a statické soubory
-FRONTEND_FOLDER = 'frontend'
+FRONTEND_FOLDER = '../frontend'
 
 @app.route('/', defaults={'path': ''}, methods=['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'])
 @app.route('/<path:path>', methods=['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'])

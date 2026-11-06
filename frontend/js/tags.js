@@ -1,0 +1,492 @@
+// Clipshare SPA – tags.js
+// Tagy: sdílené úložiště a výběr tagů (picker).
+// Soubory se načítají v pevném pořadí (viz spa.html) a sdílejí jeden globální obor.
+"use strict";
+
+// ========================================================================
+// Tagy – sdílené úložiště + výběr (tag picker)
+// ========================================================================
+const TAG_CATEGORIES = [
+  { id: "members", label: "Lidé" },
+  { id: "games", label: "Hry" },
+  { id: "events", label: "Události" },
+  { id: "other", label: "Ostatní" },
+];
+// Paleta pro nové tagy. Všechny kombinace mají kontrast textu ≥ 4.5:1.
+const TAG_COLORS = [
+  { bg: "#6a3eff", name: "Fialová" },
+  { bg: "#1d4ed8", name: "Modrá" },
+  { bg: "#047857", name: "Zelená" },
+  { bg: "#c2410c", name: "Oranžová" },
+  { bg: "#be185d", name: "Růžová" },
+  { bg: "#b91c1c", name: "Červená" },
+  { bg: "#f2ea00", name: "Žlutá" },
+  { bg: "#363642", name: "Šedá" },
+];
+const CATEGORY_DEFAULT_COLOR = { members: "#6a3eff", games: "#1d4ed8", events: "#c2410c", other: "#363642" };
+const TAG_LABEL_MAX = 32;
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+
+function textColorFor(bg) {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(bg.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return lum > 0.4 ? "#101113" : "#ffffff";
+}
+
+// Porovnávání bez ohledu na velikost písmen a diakritiku („pe“ najde „Petík“).
+// Zobrazení tagu: první písmeno velké (uložená hodnota se nemění).
+const cap = (s) => (s ? s.charAt(0).toLocaleUpperCase("cs") + s.slice(1) : "");
+const tl = (t) => cap(t?.label || "");
+const fold = (s) => (s || "").toLocaleLowerCase("cs").normalize("NFD").replace(/[̀-ͯ]/g, "");
+const sameLabel = (a, b) => a.trim().toLocaleLowerCase("cs") === b.trim().toLocaleLowerCase("cs");
+
+function highlightMatch(label, query) {
+  const q = fold(query.trim());
+  if (!q) return [label];
+  const chars = Array.from(label);
+  let norm = "";
+  const map = [];
+  chars.forEach((c, i) => { const f = fold(c); for (let k = 0; k < f.length; k++) map.push(i); norm += f; });
+  const at = norm.indexOf(q);
+  if (at < 0) return [label];
+  const from = map[at];
+  const to = map[at + q.length - 1] + 1;
+  return [chars.slice(0, from).join(""), el("mark", { text: chars.slice(from, to).join("") }), chars.slice(to).join("")];
+}
+
+function sortTags(tags) {
+  const order = Object.fromEntries(TAG_CATEGORIES.map((c, i) => [c.id, i]));
+  return tags.sort((a, b) => (order[a.category] ?? 99) - (order[b.category] ?? 99) || a.label.localeCompare(b.label, "cs"));
+}
+
+function tagChipColors(node, tag) {
+  if (HEX_COLOR.test(tag.background_color || "")) node.style.background = tag.background_color;
+  if (HEX_COLOR.test(tag.text_color || "")) node.style.color = tag.text_color;
+}
+
+const tagStore = { all: null, loading: false, error: null, promise: null, listeners: new Set() };
+
+function notifyTags() { tagStore.listeners.forEach((fn) => fn()); }
+
+function loadTags(force = false) {
+  if (tagStore.loading) return tagStore.promise;
+  if (tagStore.all && !force) return Promise.resolve(tagStore.all);
+  tagStore.loading = true;
+  tagStore.error = null;
+  notifyTags();
+  tagStore.promise = api("/api/tags")
+    .then((data) => { tagStore.all = sortTags(Array.isArray(data) ? data : []); })
+    .catch((err) => { if (err.status !== 401) tagStore.error = err.message; })
+    .finally(() => { tagStore.loading = false; notifyTags(); });
+  return tagStore.promise;
+}
+
+function klipy(n) {
+  if (n === 1) return "1 klip";
+  if (n >= 2 && n <= 4) return `${n} klipy`;
+  return `${n} klipů`;
+}
+
+// Segmentový přepínač kategorií (Vše / Lidé / Hry / …) s počty.
+function renderCategorySeg(box, tags, current, onPick) {
+  const opts = [{ id: "all", label: "Vše", n: tags.length }, ...TAG_CATEGORIES.map((c) => ({ ...c, n: tags.filter((t) => t.category === c.id).length }))];
+  const focused = box.contains(document.activeElement) ? document.activeElement.dataset.cat : null;
+  box.replaceChildren(...opts.map((o) => el("button", {
+    type: "button", "aria-pressed": String(current === o.id), "data-cat": o.id,
+    onclick: () => onPick(o.id),
+  }, [o.label, el("span", { class: "count", text: String(o.n) })])));
+  if (focused) box.querySelector(`[data-cat="${focused}"]`)?.focus();
+}
+
+function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat = false } = {}) {
+  const selected = new Set();
+  const known = new Map();  // tagy předané přes setSelected (než se načte seznam)
+  let query = "";
+  let category = "all";
+  let manage = false;
+
+  const selectedBox = el("div", { class: "tag-selected", "aria-live": "polite" });
+  const search = el("input", {
+    class: "input", type: "search", id: `${idPrefix}-search`,
+    ...(flat ? { role: "combobox", "aria-autocomplete": "list", "aria-expanded": "true" } : {}),
+    placeholder: "Hledat nebo vytvořit tag…", maxlength: String(TAG_LABEL_MAX),
+    autocomplete: "off", spellcheck: "false", "aria-controls": `${idPrefix}-list`,
+    "aria-describedby": `${idPrefix}-hint`,
+  });
+  let activeIdx = -1;   // plochý režim: zvýrazněná položka (↑/↓, Enter)
+  let flatItems = [];
+  const manageBtn = el("button", {
+    class: "btn btn-ghost btn-sm", type: "button", "aria-pressed": "false",
+    onclick: () => { manage = !manage; render(); },
+  });
+  const list = el("div", { class: "tag-list", id: `${idPrefix}-list`, role: "group", "aria-label": "Dostupné tagy" });
+  const hint = el("p", { class: "hint", id: `${idPrefix}-hint` });
+  const panel = el("div", { class: "tag-picker-panel", id: `${idPrefix}-panel` }, [
+    el("div", { class: "tag-picker-bar" }, [el("div", { class: "tag-search" }, [icon("search", "icon-sm"), search]), manageBtn]),
+    list,
+    hint,
+  ]);
+  root.replaceChildren(selectedBox, panel);
+  root.classList.toggle("is-collapsible", collapsible);
+
+  // Skládací varianta: pod názvem jen štítky + „Přidat tagy“, výběr se rozbalí.
+  let expanded = !collapsible;
+  const addBtn = collapsible
+    ? el("button", { type: "button", class: "tag-add-btn", "aria-controls": `${idPrefix}-panel`, onclick: () => setExpanded(!expanded) })
+    : null;
+  function setExpanded(v) {
+    expanded = v;
+    panel.hidden = !expanded;
+    render();
+    if (expanded) search.focus();
+  }
+  panel.hidden = !expanded;
+
+  const byId = (id) => tagStore.all?.find((t) => t.id === id) || known.get(id);
+  const exactMatch = (label) => tagStore.all?.find((t) => sameLabel(t.label, label)) || null;
+  const matches = () => {
+    const q = fold(query.trim());
+    return (tagStore.all || []).filter((t) => !q || fold(t.label).includes(q));
+  };
+  const visible = () => matches();
+  const changed = () => onChange?.();
+
+  function select(tag) {
+    selected.add(tag.id);
+    known.set(tag.id, tag);
+    query = "";
+    search.value = "";
+    render();
+    changed();
+  }
+
+  function toggle(id) {
+    if (selected.has(id)) selected.delete(id); else selected.add(id);
+    render();
+    changed();
+  }
+
+  async function createFromQuery() {
+    const label = query.trim();
+    const tag = await openTagDialog(null, { label, category: "other" });
+    if (tag) {
+      select(tag);
+      toast(`Tag „${tl(tag)}“ vytvořen a přidán`);
+    }
+    search.focus();
+  }
+
+  async function editTag(t) {
+    const saved = await openTagDialog(t);
+    if (saved) toast(`Tag „${tl(saved)}“ upraven`);
+  }
+
+  // ---- vybrané ----
+  function renderSelected() {
+    const tags = sortTags([...selected].map(byId).filter(Boolean));
+    if (addBtn) {
+      addBtn.setAttribute("aria-expanded", String(expanded));
+      addBtn.replaceChildren(icon(expanded ? "tick" : "plus", "icon-xs"), expanded ? "Hotovo" : tags.length ? "Upravit tagy" : "Přidat tagy");
+    }
+    if (!tags.length && addBtn) {
+      selectedBox.replaceChildren(addBtn);
+      return;
+    }
+    if (!tags.length) {
+      selectedBox.replaceChildren(el("span", { class: "hint", text: "Zatím žádné tagy." }));
+      return;
+    }
+    selectedBox.replaceChildren(...tags.map((t) => {
+      const chip = el("span", { class: "tag-chip" }, [
+        el("span", { text: tl(t), title: tl(t) }),
+        el("button", {
+          type: "button", "aria-label": `Odebrat tag ${tl(t)}`, title: "Odebrat",
+          onclick: () => { selected.delete(t.id); render(); changed(); (expanded ? search : addBtn || search).focus(); },
+        }, icon("x", "icon-xs")),
+      ]);
+      tagChipColors(chip, t);
+      return chip;
+    }), ...(addBtn ? [addBtn] : []));
+  }
+
+  // ---- seznam: kategorie vedle sebe ve sloupcích, tagy pod sebou ----
+  async function addInCategory(catId) {
+    const tag = await openTagDialog(null, { label: query.trim(), category: catId });
+    if (tag) {
+      select(tag);
+      toast(`Tag „${tl(tag)}“ vytvořen a přidán`);
+    }
+    search.focus();
+  }
+
+  function tagItem(t, q) {
+    if (manage) {
+      const chip = el("span", { class: "tag", title: tl(t) }, highlightMatch(tl(t), q));
+      tagChipColors(chip, t);
+      return el("span", { class: "tag-manage-row" }, [
+        chip,
+        el("button", {
+          class: "icon-btn", type: "button", "data-focus-key": `edit-${t.id}`,
+          "aria-label": `Upravit tag ${tl(t)}`, title: "Upravit", onclick: () => editTag(t),
+        }, icon("pencil", "icon-xs")),
+        el("button", {
+          class: "icon-btn icon-btn-danger", type: "button", "data-focus-key": `del-${t.id}`,
+          "aria-label": `Smazat tag ${tl(t)}`, title: "Smazat", onclick: () => deleteTagFlow(t),
+        }, icon("trash", "icon-xs")),
+      ]);
+    }
+    const on = selected.has(t.id);
+    const opt = el("button", {
+      type: "button", class: "tag tag-option", "aria-pressed": String(on), "data-focus-key": `opt-${t.id}`,
+      title: on ? `${tl(t)} (vybráno, kliknutím odebereš)` : tl(t),
+      onclick: () => toggle(t.id),
+    }, [on ? icon("tick", "icon-xs") : null, el("span", { class: "lbl" }, highlightMatch(tl(t), q))]);
+    tagChipColors(opt, t);
+    return opt;
+  }
+
+  // ---- plochý režim: všechny tagy, nejlepší shoda je větší, Enter ji přidá ----
+  function rankTags(q) {
+    const fq = fold(q.trim());
+    const pool = (tagStore.all || []).filter((t) => !selected.has(t.id));
+    if (!fq) return sortTags(pool.slice());
+    const scored = [];
+    for (const t of pool) {
+      const fl = fold(t.label);
+      let score = -1;
+      if (fl === fq) score = 0;
+      else if (fl.startsWith(fq)) score = 1;
+      else if (fl.split(/[\s\-_.]+/).some((w) => w.startsWith(fq))) score = 2;
+      else if (fl.includes(fq)) score = 3;
+      if (score >= 0) scored.push([score, t]);
+    }
+    scored.sort((a, b) => a[0] - b[0] || a[1].label.length - b[1].label.length || a[1].label.localeCompare(b[1].label, "cs"));
+    return scored.map((x) => x[1]);
+  }
+
+  function activateFlat(item) {
+    if (!item) return;
+    if (item.create) createFromQuery();
+    else { select(item.tag); activeIdx = -1; renderList(); }
+  }
+
+  function renderFlat() {
+    const q = query.trim();
+    const tags = rankTags(q);
+    const exact = q ? exactMatch(q) : null;
+    flatItems = tags.map((t) => ({ tag: t }));
+    if (q && !exact && tagStore.all) flatItems.push({ create: true });
+    if (q && activeIdx < 0 && flatItems.length) activeIdx = 0;   // nejlepší shoda
+    if (activeIdx >= flatItems.length) activeIdx = flatItems.length - 1;
+
+    const nodes = [];
+    if (!tagStore.all && tagStore.loading) {
+      nodes.push(el("div", { class: "tag-flat", "aria-hidden": "true" }, [70, 96, 58, 84, 64].map((w) => el("span", { class: "sk", style: `width:${w}px;height:28px;border-radius:9999px` }))));
+    } else if (!tagStore.all && tagStore.error) {
+      nodes.push(el("div", { class: "tag-list-empty", role: "alert" }, [
+        `Tagy se nepodařilo načíst. ${tagStore.error} `,
+        el("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: () => loadTags(true) }, [icon("refresh", "icon-sm"), "Zkusit znovu"]),
+      ]));
+    } else {
+      if (exact && selected.has(exact.id)) nodes.push(el("p", { class: "tag-list-empty", text: `Tag „${tl(exact)}“ už u klipu je.` }));
+      else if (!flatItems.length) nodes.push(el("p", { class: "tag-list-empty", text: tagStore.all?.length ? "Všechny tagy už jsou přidané." : "Zatím tu nejsou žádné tagy. Napiš název a Enterem vytvoř první." }));
+      const box = el("div", { class: "tag-flat", role: "listbox", id: `${idPrefix}-list-flat`, "aria-label": "Nalezené tagy" });
+      flatItems.forEach((it, i) => {
+        const id = `${idPrefix}-opt-${i}`;
+        const active = i === activeIdx;
+        let node;
+        if (it.create) {
+          node = el("button", { type: "button", id, role: "option", "aria-selected": String(active), class: `tag-create-chip${active ? " is-active" : ""}`, tabindex: "-1" },
+            [icon("plus", "icon-xs"), "Vytvořit ", el("strong", { text: `„${q}“` })]);
+        } else {
+          node = el("button", { type: "button", id, role: "option", "aria-selected": String(active), class: `tag tag-option tag-flat-opt${active ? " is-active" : ""}`, tabindex: "-1", title: tl(it.tag) },
+            el("span", { class: "lbl" }, highlightMatch(tl(it.tag), q)));
+          tagChipColors(node, it.tag);
+        }
+        node.addEventListener("mousedown", (e) => e.preventDefault()); // fokus zůstane v hledání
+        node.addEventListener("click", () => { activeIdx = i; activateFlat(it); search.focus(); });
+        box.append(node);
+      });
+      nodes.push(box);
+    }
+    list.replaceChildren(...nodes);
+    const activeEl = activeIdx >= 0 ? list.querySelector(`#${CSS.escape(`${idPrefix}-opt-${activeIdx}`)}`) : null;
+    if (activeEl) {
+      search.setAttribute("aria-activedescendant", activeEl.id);
+      activeEl.scrollIntoView?.({ block: "nearest" });
+    } else search.removeAttribute("aria-activedescendant");
+  }
+
+  function handleFlatKey(e) {
+    const atEnd = search.selectionStart === search.value.length && search.selectionEnd === search.value.length;
+    const next = e.key === "ArrowDown" || (e.key === "ArrowRight" && atEnd);
+    const prev = e.key === "ArrowUp" || (e.key === "ArrowLeft" && atEnd && activeIdx > 0);
+    if (next || prev) {
+      if (!flatItems.length) return false;
+      e.preventDefault();
+      activeIdx = next ? (activeIdx + 1) % flatItems.length : (activeIdx - 1 + flatItems.length) % flatItems.length;
+      renderFlat();
+      return true;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const q = query.trim();
+      if (activeIdx >= 0 && flatItems[activeIdx]) activateFlat(flatItems[activeIdx]);
+      else if (q && tagStore.all) createFromQuery();
+      else if (!q && addBtn) { setExpanded(false); addBtn.focus(); }
+      return true;
+    }
+    if (e.key === "Backspace" && !search.value && selected.size) {
+      // Backspace v prázdném hledání odebere poslední přidaný tag
+      const last = [...selected].pop();
+      selected.delete(last);
+      render();
+      changed();
+      e.preventDefault();
+      return true;
+    }
+    return false;
+  }
+
+  function renderList() {
+    if (flat) { renderFlat(); return; }
+    const focusKey = list.contains(document.activeElement) ? document.activeElement.dataset.focusKey : null;
+    const scrolls = [...list.querySelectorAll(".tag-col-body")].map((b) => b.scrollTop);
+    const q = query.trim();
+    const nodes = [];
+
+    if (q && tagStore.all && !exactMatch(q)) {
+      nodes.push(el("button", { class: "tag-create-btn", type: "button", "data-focus-key": "create", onclick: () => createFromQuery() },
+        [icon("plus", "icon-sm"), el("span", { text: "Vytvořit tag" }), el("strong", { text: `„${q}“` })]));
+    }
+
+    if (!tagStore.all && tagStore.loading) {
+      nodes.push(el("div", { class: "tag-columns", "aria-hidden": "true" },
+        TAG_CATEGORIES.map(() => el("div", { class: "sk", style: "height:140px;border-radius:12px" }))));
+      nodes.push(el("span", { class: "sr-only", role: "status", text: "Načítám tagy…" }));
+    } else if (!tagStore.all && tagStore.error) {
+      nodes.push(el("div", { class: "tag-list-empty", role: "alert" }, [
+        `Tagy se nepodařilo načíst. ${tagStore.error} `,
+        el("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: () => loadTags(true) }, [icon("refresh", "icon-sm"), "Zkusit znovu"]),
+      ]));
+    } else {
+      const vis = matches();
+      if (q && !vis.length) nodes.push(el("p", { class: "tag-list-empty", text: `Žádný tag neodpovídá „${q}“.` }));
+      nodes.push(el("div", { class: "tag-columns" }, TAG_CATEGORIES.map((cat) => {
+        const inCat = vis.filter((t) => t.category === cat.id);
+        return el("section", { class: "tag-col", "aria-label": cat.label }, [
+          el("div", { class: "tag-col-head" }, [
+            el("span", { text: cat.label }),
+            el("span", { class: "count", text: String(inCat.length) }),
+            el("button", {
+              class: "icon-btn", type: "button", "data-focus-key": `add-${cat.id}`,
+              "aria-label": `Nový tag v kategorii ${cat.label}`, title: `Nový tag – ${cat.label}`,
+              onclick: () => addInCategory(cat.id),
+            }, icon("plus", "icon-xs")),
+          ]),
+          el("div", { class: "tag-col-body" }, inCat.length
+            ? inCat.map((t) => tagItem(t, q))
+            : el("span", { class: "tag-col-empty", text: q ? "Žádná shoda" : "Zatím prázdné" })),
+        ]);
+      })));
+    }
+    list.replaceChildren(...nodes);
+    list.querySelectorAll(".tag-col-body").forEach((b, i) => { if (scrolls[i]) b.scrollTop = scrolls[i]; });
+    if (focusKey) list.querySelector(`[data-focus-key="${CSS.escape(focusKey)}"]`)?.focus();
+  }
+
+  function render() {
+    renderSelected();
+    manageBtn.hidden = flat;
+    manageBtn.setAttribute("aria-pressed", String(manage));
+    manageBtn.replaceChildren(...(manage ? [icon("tick", "icon-sm"), "Hotovo"] : [icon("pencil", "icon-sm"), "Spravovat tagy"]));
+    list.classList.toggle("is-managing", manage);
+    if (flat) {
+      hint.replaceChildren(kbd("↑"), kbd("↓"), " vybrat · ", kbd("Enter"), " přidat / vytvořit · ", kbd("⌫"), " odebrat poslední · ", kbd("Esc"), " hotovo");
+    } else {
+      hint.textContent = manage
+        ? "Úpravy a mazání tagů platí pro všechny klipy. Pro výběr tagů klikni na „Hotovo“."
+        : "Enter přidá nalezený tag, nebo založí nový. Šipkou dolů se dostaneš do seznamu.";
+    }
+    renderList();
+  }
+
+  // ---- klávesnice ----
+  search.addEventListener("input", () => { query = search.value; activeIdx = -1; render(); });
+  search.addEventListener("keydown", (e) => {
+    if (flat && handleFlatKey(e)) return;
+    if (e.key === "Enter") {
+      e.preventDefault(); // nesmí odeslat formulář
+      const q = query.trim();
+      if (!q || !tagStore.all) return;
+      const exact = exactMatch(q);
+      const vis = visible();
+      if (exact) select(exact);
+      else if (vis.length === 1) select(vis[0]);
+      else createFromQuery();
+    } else if (e.key === "Escape" && search.value) {
+      e.preventDefault();
+      e.stopPropagation();
+      query = "";
+      search.value = "";
+      render();
+    } else if (e.key === "Escape" && addBtn && expanded) {
+      e.preventDefault();
+      e.stopPropagation();
+      setExpanded(false);
+      addBtn.focus();
+    } else if (e.key === "ArrowDown") {
+      const first = list.querySelector("button");
+      if (first) { e.preventDefault(); first.focus(); }
+    }
+  });
+  list.addEventListener("keydown", (e) => {
+    const keys = ["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft", "Home", "End"];
+    if (!keys.includes(e.key)) return;
+    const btns = [...list.querySelectorAll("button")];
+    const i = btns.indexOf(document.activeElement);
+    if (i < 0) return;
+    e.preventDefault();
+    let next = i;
+    if (e.key === "ArrowDown" || e.key === "ArrowRight") next = Math.min(btns.length - 1, i + 1);
+    if (e.key === "ArrowUp" || e.key === "ArrowLeft") next = i - 1;
+    if (e.key === "Home") next = 0;
+    if (e.key === "End") next = btns.length - 1;
+    if (next < 0) search.focus(); else btns[next].focus();
+  });
+
+  tagStore.listeners.add(() => {
+    // Smazané tagy vyřadit z výběru (jen nad kompletním, čerstvým seznamem).
+    if (tagStore.all && !tagStore.loading) {
+      for (const id of [...selected]) if (!tagStore.all.some((t) => t.id === id)) { selected.delete(id); known.delete(id); }
+    }
+    if (root.isConnected) render();
+  });
+  render();
+
+  return {
+    getSelectedIds: () => [...selected].sort((a, b) => a - b),
+    getSelectedTags: () => sortTags([...selected].map(byId).filter(Boolean)),
+    setSelected(tags) {
+      selected.clear();
+      known.clear();
+      for (const t of tags || []) { selected.add(t.id); known.set(t.id, t); }
+      render();
+    },
+    reset() {
+      selected.clear();
+      known.clear();
+      query = "";
+      category = "all";
+      manage = false;
+      activeIdx = -1;
+      search.value = "";
+      expanded = !collapsible;
+      panel.hidden = !expanded;
+      render();
+    },
+  };
+}

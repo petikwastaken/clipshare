@@ -1,0 +1,515 @@
+// Clipshare SPA – clip-player.js
+// Vlastní přehrávač (ořez, celá osa, hlasitost, celá obrazovka) a formát času.
+// Soubory se načítají v pevném pořadí (viz spa.html) a sdílejí jeden globální obor.
+"use strict";
+
+// ========================================================================
+// Ořez – formát času a vlastní přehrávač
+// ========================================================================
+function formatTime(sec, decimals = 1) {
+  if (!isFinite(sec)) return "";
+  const f = 10 ** decimals;
+  const t = Math.max(0, Math.round(sec * f) / f);
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const s = (t % 60).toFixed(decimals).padStart(decimals ? 3 + decimals : 2, "0").replace(".", ",");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+}
+
+// Hodiny přehrávače (celé sekundy, zaokrouhlení dolů).
+function clock(sec) {
+  const t = Math.max(0, Math.floor(isFinite(sec) ? sec : 0));
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const s = String(t % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+}
+
+// Je klip ořezaný? (start > 0 nebo konec před koncem videa)
+function trimInfo(clip) {
+  const d = Number(clip?.duration);
+  const s = Number(clip?.start_time);
+  const e = Number(clip?.end_time);
+  if (!isFinite(s) || !isFinite(e) || e <= s) return null;
+  // duration může být v DB už délka ořezu (konec za ní) – pak celou délku neznáme
+  const full = d > e + 0.05 || (d > 0 && Math.abs(d - e) <= 0.05) ? d : null;
+  if (s < 0.05 && (full == null ? true : e > full - 0.05)) return null;
+  return { start: s, end: e, length: e - s, duration: full };
+}
+
+// ------------------------------------------------------------------------
+// createClipPlayer – vlastní přehrávač
+//  • časová osa ukazuje jen ořezaný úsek (start_time–end_time) a přehrávání
+//    se v něm drží,
+//  • tažení za levý/pravý okraj osy (nebo tlačítko) ukáže celou osu; části
+//    mimo ořez jsou tmavší a přehrávání už omezené není,
+//  • editable: na celé ose jsou táhla začátku a konce (ořez v úpravě klipu).
+// ------------------------------------------------------------------------
+function createClipPlayer(root, { editable = false, onTrimChange = null } = {}) {
+  const VOLUME_KEY = "clipshare.volume";
+  const TRIM_MIN_LEN = 0.5;
+  const video = el("video", { playsinline: true, preload: "metadata" });
+  const status = el("div", { class: "cp-status", role: "status", hidden: true });
+  const spin = el("span", { class: "spinner cp-buffering", "aria-hidden": "true" });
+  const bigPlay = el("button", { class: "cp-big-play", type: "button", "aria-label": "Přehrát" }, icon("play"));
+  const osd = el("div", { class: "cp-osd", "aria-live": "polite" });
+  const stage = el("div", { class: "cp-stage" }, [video, spin, bigPlay, osd, status]);
+
+  const progress = el("span", { class: "cp-progress" });
+  const outL = el("span", { class: "cp-out cp-out-left" });
+  const outR = el("span", { class: "cp-out cp-out-right" });
+  const markS = el("span", { class: "cp-mark" });
+  const markE = el("span", { class: "cp-mark" });
+  const thumb = el("span", { class: "cp-thumb" });
+  const track = el("div", { class: "cp-track" }, [progress, outL, outR, markS, markE, thumb]);
+  const timeline = el("div", {
+    class: "cp-timeline", role: "slider", tabindex: "0", "aria-label": "Časová osa",
+    title: editable ? null : "Tažením za okraj osy zobrazíš celé video",
+  }, track);
+
+  let hS = null;
+  let hE = null;
+  if (editable) {
+    hS = el("span", { class: "cp-handle cp-handle-start", role: "slider", tabindex: "0", "aria-label": "Začátek ořezu" });
+    hE = el("span", { class: "cp-handle cp-handle-end", role: "slider", tabindex: "0", "aria-label": "Konec ořezu" });
+    track.append(hS, hE);
+  }
+
+  const playBtn = el("button", { class: "cp-btn", type: "button" });
+  const timeEl = el("span", { class: "cp-time" });
+  const modeBtn = el("button", { class: "cp-chip", type: "button", hidden: true });
+  const muteBtn = el("button", { class: "cp-btn", type: "button" });
+  const vol = el("input", { class: "cp-volume", type: "range", min: "0", max: "1", step: "0.05", "aria-label": "Hlasitost" });
+  const fsBtn = el("button", { class: "cp-btn", type: "button" });
+  const canFullscreen = !!(document.fullscreenEnabled || video.webkitEnterFullscreen);
+  fsBtn.hidden = !canFullscreen;
+
+  const sLabel = el("span", { class: "mono" });
+  const eLabel = el("span", { class: "mono" });
+  const lenLabel = el("span", { class: "mono" });
+  const resetBtn = el("button", { class: "btn btn-ghost btn-sm", type: "button" }, "Celé video");
+  const trimMeta = editable
+    ? el("div", { class: "cp-trim-meta" }, [
+        el("span", {}, ["Začátek ", sLabel]),
+        el("span", {}, ["Konec ", eLabel]),
+        el("span", {}, ["Výběr ", lenLabel]),
+        el("span", { class: "cp-spacer" }),
+        resetBtn,
+      ])
+    : null;
+
+  const controls = el("div", { class: "cp-controls" }, [
+    timeline,
+    el("div", { class: "cp-row" }, [playBtn, timeEl, el("span", { class: "cp-spacer" }), modeBtn, muteBtn, vol, fsBtn]),
+    trimMeta,
+  ]);
+  const wrap = el("div", { class: `cp${editable ? " cp-editable" : ""}` }, [stage, controls]);
+  root.replaceChildren(wrap);
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(VOLUME_KEY) || "null");
+    if (saved && isFinite(saved.v)) { video.volume = Math.min(1, Math.max(0, saved.v)); video.muted = !!saved.m; }
+  } catch { /* bez uložené hlasitosti */ }
+
+  const s = { start: 0, end: 0, duration: 0, trimmed: false, mode: "trim", ready: false, autoplay: false, previewing: false, initStart: 0, initEnd: 0 };
+  let raf = 0;
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  // Délka celého videa: ze souboru (metadata); duration z API jen dokud se nenačte.
+  const dur = () => (isFinite(video.duration) && video.duration > 0 ? video.duration : s.duration);
+  const limited = () => !editable && s.trimmed && s.mode === "trim";
+  const domain = () => (limited() ? [s.start, s.end] : [0, dur()]);
+
+  function recompute() {
+    const d = dur();
+    if (d && (!s.end || s.end > d)) s.end = d;
+    s.trimmed = !!d && s.end > s.start && (s.start > 0.05 || s.end < d - 0.05);
+  }
+
+  function setStatus(text, isError = false) {
+    status.hidden = !text;
+    status.replaceChildren();
+    if (!text) return;
+    status.append(isError
+      ? el("div", {}, [icon("alert"), el("p", { text, style: "margin-top:8px" })])
+      : el("div", { style: "display:flex;gap:12px;align-items:center" }, [el("span", { class: "spinner", "aria-hidden": "true" }), text]));
+  }
+
+  // Obsah tlačítka se mění jen při změně stavu. Překreslení každý snímek by
+  // vyměnilo ikonu pod kurzorem mezi stiskem a puštěním myši → prohlížeč
+  // zahodí „click“ a tlačítko by šlo zmáčknout jen občas.
+  function setBtn(btn, key, build) {
+    if (btn.dataset.key === key) return;
+    btn.dataset.key = key;
+    btn.replaceChildren(...build());
+  }
+
+  function render() {
+    const d = dur();
+    const [a, b] = domain();
+    const span = b - a;
+    const pct = (x) => (span > 0 ? clamp(((x - a) / span) * 100, 0, 100) : 0);
+    const cur = video.currentTime || 0;
+    const fullView = !limited();
+    const showOut = editable || (fullView && s.trimmed);
+
+    outL.style.width = showOut ? `${pct(s.start)}%` : "0%";
+    outR.style.width = showOut ? `${100 - pct(s.end || d)}%` : "0%";
+    markS.hidden = markE.hidden = !(showOut && s.trimmed && !editable);
+    markS.style.left = `${pct(s.start)}%`;
+    markE.style.left = `${pct(s.end)}%`;
+    progress.style.width = `${pct(cur)}%`;
+    thumb.style.left = `${pct(cur)}%`;
+
+    timeline.setAttribute("aria-valuemin", String(Math.round(a)));
+    timeline.setAttribute("aria-valuemax", String(Math.round(b)));
+    timeline.setAttribute("aria-valuenow", String(Math.round(cur)));
+    const rel = limited() ? cur - s.start : cur;
+    const total = limited() ? s.end - s.start : d;
+    timeline.setAttribute("aria-valuetext", `${clock(rel)} z ${clock(total)}`);
+    timeEl.textContent = d ? `${clock(rel)} / ${clock(total)}` : "0:00 / 0:00";
+
+    const playing = !video.paused && !video.ended;
+    wrap.classList.toggle("is-playing", playing);
+    setBtn(playBtn, playing ? "pause" : "play", () => [icon(playing ? "pause" : "play")]);
+    playBtn.setAttribute("aria-label", playing ? "Pozastavit (K)" : "Přehrát (K)");
+    const silent = video.muted || video.volume === 0;
+    setBtn(muteBtn, silent ? "off" : "on", () => [icon(silent ? "volume-x" : "volume")]);
+    muteBtn.setAttribute("aria-label", video.muted ? "Zapnout zvuk (M)" : "Ztlumit (M)");
+    vol.value = String(video.muted ? 0 : video.volume);
+    const isFs = document.fullscreenElement === wrap;
+    setBtn(fsBtn, isFs ? "min" : "max", () => [icon(isFs ? "minimize" : "maximize")]);
+    fsBtn.setAttribute("aria-label", isFs ? "Ukončit celou obrazovku (F)" : "Celá obrazovka (F)");
+
+    modeBtn.hidden = editable || !s.trimmed;
+    if (!modeBtn.hidden) {
+      modeBtn.setAttribute("aria-pressed", String(fullView));
+      const modeText = fullView ? "Celé video · zpět na ořez" : `Ořez ${clock(s.end - s.start)} · celé video`;
+      setBtn(modeBtn, modeText, () => [icon("scissors", "icon-xs"), modeText]);
+      modeBtn.title = fullView
+        ? `Přehrávat jen ořezaný úsek ${formatTime(s.start)}–${formatTime(s.end)}`
+        : `Ořezáno ${formatTime(s.start)}–${formatTime(s.end)} z ${formatTime(d)}. Kliknutím zobrazíš celé video.`;
+    }
+
+    if (editable) {
+      hS.style.left = `${pct(s.start)}%`;
+      hE.style.left = `${pct(s.end || d)}%`;
+      for (const [h, v, lo, hi] of [[hS, s.start, 0, s.end - TRIM_MIN_LEN], [hE, s.end || d, s.start + TRIM_MIN_LEN, d]]) {
+        h.setAttribute("aria-valuemin", String(Math.max(0, lo).toFixed(1)));
+        h.setAttribute("aria-valuemax", String(Math.max(0, hi).toFixed(1)));
+        h.setAttribute("aria-valuenow", String(v.toFixed(1)));
+        h.setAttribute("aria-valuetext", formatTime(v));
+      }
+      sLabel.textContent = formatTime(s.start);
+      eLabel.textContent = formatTime(s.end || d);
+      lenLabel.textContent = d ? `${formatTime((s.end || d) - s.start)} z ${formatTime(d)}` : "";
+    }
+  }
+
+  // Přepnutí ořez ↔ celá osa (s krátkou animací osy).
+  function setMode(mode) {
+    if (s.mode === mode) return;
+    s.mode = mode;
+    wrap.classList.add("is-switching");
+    setTimeout(() => wrap.classList.remove("is-switching"), 260);
+    if (limited() && (video.currentTime < s.start || video.currentTime > s.end)) video.currentTime = s.start;
+    render();
+  }
+
+  function enforceLimits() {
+    if (limited() && video.currentTime >= s.end) { video.pause(); video.currentTime = s.end; }
+    if (s.previewing && video.currentTime >= (s.end || dur())) { video.pause(); s.previewing = false; }
+  }
+
+  function tick() {
+    enforceLimits();
+    render();
+    raf = !video.paused ? requestAnimationFrame(tick) : 0;
+  }
+
+  function seekTo(t) {
+    const d = dur();
+    let v = clamp(t, 0, d || t);
+    if (limited()) v = clamp(v, s.start, s.end);
+    video.currentTime = v;
+    render();
+  }
+
+  let osdTimer = 0;
+  function showOsd(text) {
+    osd.textContent = text;
+    osd.classList.add("is-visible");
+    clearTimeout(osdTimer);
+    osdTimer = setTimeout(() => osd.classList.remove("is-visible"), 900);
+  }
+
+  function volumeStep(delta) {
+    const v = clamp(Math.round(((video.muted ? 0 : video.volume) + delta) * 100) / 100, 0, 1);
+    video.volume = v;
+    video.muted = v === 0;
+    showOsd(v === 0 ? "Ztlumeno" : `Hlasitost ${Math.round(v * 100)} %`);
+  }
+
+  function toggle() {
+    if (!s.ready) return;
+    if (video.paused || video.ended) video.play().catch(() => {});
+    else video.pause();
+  }
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement === wrap) {
+      screen.orientation?.unlock?.();
+      document.exitFullscreen?.();
+    } else if (wrap.requestFullscreen) {
+      wrap.requestFullscreen().then(() => {
+        // na telefonu otočit na šířku, pokud je video na šířku
+        if (matchMedia?.("(pointer: coarse)").matches && video.videoWidth > video.videoHeight) {
+          screen.orientation?.lock?.("landscape").catch(() => {});
+        }
+      }).catch(() => {});
+    } else {
+      video.webkitEnterFullscreen?.(); // iPhone: celou obrazovku umí jen samotné video
+    }
+  }
+
+  function seekBy(delta) {
+    if (!s.ready) return;
+    seekTo(video.currentTime + delta);
+    showOsd(delta < 0 ? `−${Math.abs(delta)} s` : `+${delta} s`);
+  }
+
+  // ---- video ----
+  video.addEventListener("loadedmetadata", () => {
+    if (isFinite(video.duration) && video.duration > 0) s.duration = video.duration;
+    recompute();
+    if ((limited() || editable) && s.start > 0) video.currentTime = s.start;
+    if (editable && !s.initEnd) s.initEnd = s.end;
+    render();
+    if (s.autoplay) video.play().catch(() => {});
+  });
+  video.addEventListener("play", () => {
+    if (limited() && (video.currentTime >= s.end - 0.05 || video.currentTime < s.start - 0.05)) video.currentTime = s.start;
+    if (!raf) raf = requestAnimationFrame(tick);
+    render();
+  });
+  video.addEventListener("pause", () => { s.previewing = false; render(); });
+  video.addEventListener("ended", render);
+  video.addEventListener("timeupdate", () => { enforceLimits(); if (!raf) render(); });
+  video.addEventListener("seeked", render);
+  video.addEventListener("volumechange", () => {
+    render();
+    try { localStorage.setItem(VOLUME_KEY, JSON.stringify({ v: video.volume, m: video.muted })); } catch { /* nevadí */ }
+  });
+  video.addEventListener("waiting", () => wrap.classList.add("is-buffering"));
+  for (const ev of ["playing", "canplay", "seeked", "pause", "emptied"]) video.addEventListener(ev, () => wrap.classList.remove("is-buffering"));
+  video.addEventListener("error", () => { if (video.getAttribute("src")) setStatus("Video se nepodařilo přehrát. Zkus ho otevřít znovu.", true); });
+  document.addEventListener("fullscreenchange", render);
+
+  // ---- ovládání ----
+  // Myš: klik = play/pauza, dvojklik = celá obrazovka.
+  // Dotyk: klepnutí = play/pauza, dvojité klepnutí vlevo/vpravo = −10 s / +10 s.
+  let pointerType = "mouse";
+  let lastTap = 0;
+  let tapTimer = 0;
+  stage.addEventListener("pointerdown", (e) => { pointerType = e.pointerType || "mouse"; });
+  stage.addEventListener("click", (e) => {
+    if (e.target !== video) return;
+    if (pointerType !== "touch") { toggle(); return; }
+    const now = Date.now();
+    if (now - lastTap < 300) {
+      clearTimeout(tapTimer);
+      lastTap = 0;
+      const r = stage.getBoundingClientRect();
+      seekBy(e.clientX < r.left + r.width / 2 ? -10 : 10);
+      return;
+    }
+    lastTap = now;
+    tapTimer = setTimeout(toggle, 260);
+  });
+  stage.addEventListener("dblclick", (e) => { if (e.target === video && pointerType !== "touch") toggleFullscreen(); });
+  bigPlay.addEventListener("click", (e) => { e.stopPropagation(); toggle(); });
+  playBtn.addEventListener("click", toggle);
+  muteBtn.addEventListener("click", () => {
+    if (video.muted || video.volume === 0) { video.muted = false; if (video.volume === 0) video.volume = 0.6; showOsd(`Hlasitost ${Math.round(video.volume * 100)} %`); }
+    else { video.muted = true; showOsd("Ztlumeno"); }
+  });
+  vol.addEventListener("input", () => { video.volume = Number(vol.value); video.muted = video.volume === 0; });
+  fsBtn.addEventListener("click", toggleFullscreen);
+  modeBtn.addEventListener("click", () => setMode(s.mode === "trim" ? "full" : "trim"));
+
+  // Posun po ose. Tažení za okraj ořezaného úseku → celá osa.
+  timeline.addEventListener("pointerdown", (e) => {
+    if (!s.ready || e.button > 0 || e.target === hS || e.target === hE) return;
+    e.preventDefault();
+    timeline.focus();
+    const wasPlaying = !video.paused;
+    video.pause();
+    wrap.classList.add("is-dragging");
+    timeline.setPointerCapture(e.pointerId);
+    const at = (ev) => {
+      const r = track.getBoundingClientRect();
+      const ratio = (ev.clientX - r.left) / r.width;
+      if (limited() && (ratio < -0.01 || ratio > 1.01)) setMode("full");
+      const [a, b] = domain();
+      seekTo(a + clamp(ratio, 0, 1) * (b - a));
+    };
+    at(e);
+    const stop = () => {
+      timeline.removeEventListener("pointermove", at);
+      timeline.removeEventListener("pointerup", stop);
+      timeline.removeEventListener("pointercancel", stop);
+      wrap.classList.remove("is-dragging");
+      if (wasPlaying) video.play().catch(() => {});
+    };
+    timeline.addEventListener("pointermove", at);
+    timeline.addEventListener("pointerup", stop);
+    timeline.addEventListener("pointercancel", stop);
+  });
+  timeline.addEventListener("keydown", (e) => {
+    if (!s.ready) return;
+    const cur = video.currentTime;
+    const step = e.shiftKey ? 1 : 5;
+    if (e.key === "ArrowLeft") {
+      // Na začátku ořezu další krok doleva odkryje celou osu.
+      if (limited() && cur <= s.start + 0.05) setMode("full");
+      seekTo(cur - step);
+    } else if (e.key === "ArrowRight") {
+      if (limited() && cur >= s.end - 0.05) setMode("full");
+      seekTo(cur + step);
+    } else if (e.key === "Home") seekTo(domain()[0]);
+    else if (e.key === "End") seekTo(domain()[1]);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  wrap.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.target === vol) return;
+    const k = e.key.toLowerCase();
+    const onButton = e.target.closest("button");
+    if (k === "k" || (k === " " && !onButton)) { e.preventDefault(); e.stopPropagation(); toggle(); }
+    else if (k === "arrowup" || k === "arrowdown") { e.preventDefault(); e.stopPropagation(); volumeStep(k === "arrowup" ? 0.05 : -0.05); }
+    else if (k === "m") { e.preventDefault(); muteBtn.click(); }
+    else if (k === "f") { e.preventDefault(); toggleFullscreen(); }
+    else if (k === "j") { e.preventDefault(); seekBy(-10); }
+    else if (k === "l") { e.preventDefault(); seekBy(10); }
+  });
+
+  // ---- táhla ořezu (editable) ----
+  function setTrimValue(which, v, seek) {
+    const d = dur();
+    if (!d) return;
+    v = Math.round(v * 10) / 10;
+    if (which === "start") s.start = clamp(v, 0, Math.max(0, (s.end || d) - TRIM_MIN_LEN));
+    else s.end = clamp(v, s.start + TRIM_MIN_LEN, d);
+    recompute();
+    if (seek) video.currentTime = s[which];
+    render();
+    onTrimChange?.();
+  }
+
+  // Po puštění táhla se výběr sám přehraje: od začátku, u konce poslední 3 s.
+  let previewTimer = 0;
+  function autoPreview(which) {
+    clearTimeout(previewTimer);
+    if (!s.ready) return;
+    const end = s.end || dur();
+    s.previewing = true;
+    video.currentTime = which === "end" ? Math.max(s.start, end - 3) : s.start;
+    video.play().catch(() => { s.previewing = false; });
+  }
+
+  if (editable) {
+    for (const [h, which] of [[hS, "start"], [hE, "end"]]) {
+      h.addEventListener("pointerdown", (e) => {
+        if (!s.ready) return;
+        e.preventDefault();
+        e.stopPropagation();
+        h.focus();
+        video.pause();
+        h.setPointerCapture(e.pointerId);
+        wrap.classList.add("is-dragging");
+        const move = (ev) => {
+          const r = track.getBoundingClientRect();
+          setTrimValue(which, ((ev.clientX - r.left) / r.width) * dur(), true);
+        };
+        const stop = () => {
+          h.removeEventListener("pointermove", move);
+          h.removeEventListener("pointerup", stop);
+          h.removeEventListener("pointercancel", stop);
+          wrap.classList.remove("is-dragging");
+          autoPreview(which);
+        };
+        h.addEventListener("pointermove", move);
+        h.addEventListener("pointerup", stop);
+        h.addEventListener("pointercancel", stop);
+      });
+      h.addEventListener("keydown", (e) => {
+        if (!s.ready) return;
+        const d = dur();
+        const step = e.shiftKey ? 1 : 0.1;
+        let v = which === "start" ? s.start : (s.end || d);
+        if (e.key === "ArrowLeft") v -= step;
+        else if (e.key === "ArrowRight") v += step;
+        else if (e.key === "PageDown") v -= 5;
+        else if (e.key === "PageUp") v += 5;
+        else if (e.key === "Home") v = 0;
+        else if (e.key === "End") v = d;
+        else return;
+        e.preventDefault();
+        e.stopPropagation();
+        video.pause();
+        setTrimValue(which, v, true);
+        clearTimeout(previewTimer);
+        previewTimer = setTimeout(() => autoPreview(which), 600);
+      });
+    }
+    resetBtn.addEventListener("click", () => {
+      if (!s.ready) return;
+      s.start = 0;
+      s.end = dur();
+      recompute();
+      render();
+      onTrimChange?.();
+    });
+  }
+
+  render();
+
+  return {
+    video,
+    load({ src, start = 0, end = 0, duration = 0, autoplay = false, poster = null }) {
+      s.start = Number(start) || 0;
+      s.end = Number(end) > s.start ? Number(end) : 0;
+      s.duration = Math.max(Number(duration) || 0, s.end); // nikdy kratší než konec ořezu
+      s.mode = "trim";
+      s.ready = true;
+      s.autoplay = autoplay;
+      s.previewing = false;
+      recompute();
+      s.initStart = s.start;
+      s.initEnd = s.end;
+      setStatus(null);
+      if (poster) video.poster = poster; else video.removeAttribute("poster");
+      video.src = src;
+      render();
+    },
+    clear() {
+      video.pause();
+      video.removeAttribute("src");
+      video.removeAttribute("poster");
+      video.load();
+      Object.assign(s, { start: 0, end: 0, duration: 0, trimmed: false, mode: "trim", ready: false, autoplay: false, previewing: false, initStart: 0, initEnd: 0 });
+      wrap.classList.remove("is-buffering", "is-playing");
+      setStatus(null);
+      render();
+    },
+    setStatus,
+    toggle,
+    volumeStep,
+    pause: () => video.pause(),
+    isReady: () => s.ready,
+    values: () => ({ start: Math.round(s.start * 1000) / 1000, end: Math.round((s.end || dur()) * 1000) / 1000 }),
+    changed: () => s.ready && (Math.abs(s.start - s.initStart) > 0.05 || Math.abs((s.end || dur()) - (s.initEnd || dur())) > 0.05),
+    commit() { s.initStart = s.start; s.initEnd = s.end; },
+    focus: () => (editable ? hS : timeline).focus(),
+  };
+}

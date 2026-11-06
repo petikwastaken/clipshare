@@ -1,0 +1,207 @@
+import atexit
+import hashlib
+import secrets
+from datetime import datetime, timedelta, timezone
+
+import requests
+from flask import Flask, jsonify, redirect, request
+from flask_cors import CORS
+
+import clips
+import config
+import health
+import shares
+import tags
+import thumbnails
+import uploads
+import users
+from auth_helpers import clear_session_cookie, discord_avatar_url, login_required
+
+atexit.register(config.pool.close)
+
+app = Flask(__name__)
+app.config.update(
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_HTTPONLY=True,
+)
+
+CORS(app, origins=config.ALLOWED_CORS_ORIGINS, supports_credentials=True)
+
+for blueprint in (
+    users.bp,
+    clips.bp,
+    uploads.bp,
+    tags.bp,
+    shares.bp,
+    thumbnails.bp,
+    health.bp,
+):
+    app.register_blueprint(blueprint)
+
+
+@app.route("/logout", methods=["POST"])
+@login_required
+def logout():
+    """Smaže uživatelskou relaci (odhlásí uživatele)."""
+    session = request.cookies.get("relace")
+    with config.pool.connection() as c:
+        session_hash = hashlib.sha256(session.encode("utf-8")).hexdigest()
+        c.execute("DELETE FROM sessions WHERE token_hash = %s", (session_hash,))
+
+    response = jsonify({"success": True})
+    clear_session_cookie(response)
+    return response
+
+
+@app.route("/login", methods=["GET"])
+def login():
+    """
+    KROK 1: Přesměrování na Discord.
+    Uživatel klikne na FE na 'Přihlásit' -> zavolá se tento endpoint
+    -> backend sestaví URL a přesměruje uživatele na přihlašovací stránku Discordu.
+    """
+    params = {
+        "client_id": config.CLIENT_ID,
+        "redirect_uri": config.REDIRECT_URI,
+        "response_type": "code",
+        "scope": "identify",
+    }
+
+    prepared_request = requests.Request(
+        "GET",
+        config.DISCORD_AUTHORIZE_URL,
+        params=params,
+    ).prepare()
+
+    return redirect(prepared_request.url)
+
+
+@app.route("/callback", methods=["GET", "POST"])
+def callback():
+    # GET bere code z query, POST z JSON těla.
+    is_activity = False
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        code = data.get("code")
+        is_activity = True
+    else:
+        code = request.args.get("code")
+
+    # GET při chybě přesměruje na FE, POST vrací JSON chybu.
+    def callback_error(error_code, status_code):
+        if request.method == "POST":
+            return jsonify({"error": error_code}), status_code
+        return redirect(f"{config.SPA_PAGE_URL}?error={error_code}", code=302)
+
+    if not code:
+        return callback_error("missing_code", 400)
+
+    # --- A) Výměna code za access_token ---
+    payload_token = {
+        "client_id": config.CLIENT_ID,
+        "client_secret": config.CLIENT_SECRET,
+        "grant_type": "authorization_code",
+        "code": code,
+    }
+    # Webový OAuth posílá redirect_uri, Activity token exchange ho neposílá.
+    if request.method == "GET":
+        payload_token["redirect_uri"] = config.REDIRECT_URI
+
+    token_response = requests.post(config.DISCORD_TOKEN_URL, data=payload_token)
+    if token_response.status_code != 200:
+        return callback_error("token_exchange", 502)
+
+    access_token = token_response.json().get("access_token")
+
+    # --- B) Získání profilu uživatele z Discord API ---
+    headers = {"Authorization": f"Bearer {access_token}"}
+    user_response = requests.get(config.DISCORD_USER_URL, headers=headers)
+
+    if user_response.status_code != 200:
+        return callback_error("profile", 502)
+
+    discord_user = user_response.json()
+
+    with config.pool.connection() as c:
+        if not c.execute(
+            "SELECT discord_uid FROM users WHERE discord_uid=%s",
+            (discord_user["id"],),
+        ).fetchone():
+            return callback_error("not_allowed", 403)
+
+    avatar_hash = discord_user.get("avatar")
+
+    with config.pool.connection() as c:
+        c.execute(
+            """
+            INSERT INTO users (discord_uid, username, global_name, avatar_hash)
+            VALUES (%s, %s, %s, %s)
+            ON CONFLICT (discord_uid) DO UPDATE SET
+                username = EXCLUDED.username,
+                global_name = EXCLUDED.global_name,
+                avatar_hash = EXCLUDED.avatar_hash
+            """,
+            (
+                discord_user["id"],
+                discord_user.get("username"),
+                discord_user.get("global_name"),
+                avatar_hash,
+            ),
+        )
+
+    # --- C) Vygenerování tokenu a uložení na BE ---
+    new_token = secrets.token_urlsafe(32)
+    new_token_hashed = hashlib.sha256(new_token.encode("utf-8")).hexdigest()
+    vypocitany_exp_cas = datetime.now(timezone.utc) + timedelta(
+        hours=config.SESSION_DELKA_HODIN
+    )
+    with config.pool.connection() as c:
+        c.execute(
+            "INSERT INTO sessions (discord_uid, token_hash, created_at, expires_at, last_used_at, ip_address, user_agent) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            (
+                discord_user["id"],
+                new_token_hashed,
+                datetime.now(timezone.utc),
+                vypocitany_exp_cas,
+                datetime.now(timezone.utc),
+                request.remote_addr,
+                request.headers.get("User-Agent"),
+            ),
+        )
+
+    # --- D) Vytvoření Response objektu a nastavení cookie ---
+    # GET přesměruje na FE, POST vrací JSON s přihlášeným uživatelem.
+    if request.method == "POST":
+        response = jsonify({
+            "authenticated": True,
+            "user": {
+                "id": discord_user["id"],
+                "username": discord_user.get("username"),
+                "global_name": discord_user.get("global_name"),
+                "avatar_url": discord_avatar_url(discord_user["id"], avatar_hash),
+            },
+        })
+    else:
+        response = redirect(config.SPA_PAGE_URL)
+    # Discord Activity (POST /callback) běží v iframe na {client_id}.discordsays.com
+    # uvnitř discord.com → cookie musí být SameSite=None; Secure; Partitioned,
+    # jinak ji prohlížeč neuloží (SameSite=None bez Secure rovnou zahodí).
+    response.set_cookie(
+        key="relace",
+        value=new_token,
+        httponly=True,
+        samesite="None" if is_activity else "Lax",
+        secure=is_activity,
+        partitioned=is_activity,
+        max_age=config.SESSION_DELKA_HODIN * 60 * 60,
+    )
+
+    return response
+
+
+if __name__ == "__main__":
+    print("\n")
+    print("░█▀▀░█░░░▀█▀░█▀█░█▀▀░█░█░█▀█░█▀▄░█▀▀")
+    print("░█░░░█░░░░█░░█▀▀░▀▀█░█▀█░█▀█░█▀▄░█▀▀")
+    print("░▀▀▀░▀▀▀░▀▀▀░▀░░░▀▀▀░▀░▀░▀░▀░▀░▀░▀▀▀")
+    app.run(debug=True, port=5000)
