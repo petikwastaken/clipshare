@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/app.css?v=202611062202">
+  <link rel="stylesheet" href="css/app.css?v=202611072232">
 </head>
 <body>
 
@@ -442,16 +442,6 @@
               </p>
             </div>
 
-            <div class="field">
-              <label for="up-tags-search">Tagy <span class="optional">(nepovinné)</span></label>
-              <div class="tag-picker" id="up-tags"></div>
-            </div>
-
-            <div class="field">
-              <label for="up-desc">Popis <span class="optional">(nepovinné)</span></label>
-              <textarea id="up-desc" class="textarea textarea-sm" rows="2" maxlength="2000"></textarea>
-            </div>
-
             <fieldset class="field vis-field">
               <legend>Viditelnost</legend>
               <div class="pill-radios">
@@ -461,20 +451,53 @@
               <p class="hint" data-vis-hint>Kdo má odkaz, přehraje klip i bez přihlášení.</p>
             </fieldset>
 
-            <div class="field">
-              <span class="label">Náhled <span class="optional">(nepovinné)</span></span>
-              <div class="thumb-row">
-                <span class="hint" id="up-thumb-note"></span>
-                <label class="btn btn-secondary btn-sm btn-file">
-                  <svg class="icon-sm" aria-hidden="true"><use href="#i-image"/></svg>
-                  Vybrat obrázek
-                  <input type="file" id="up-thumb-file" class="sr-only" accept="image/jpeg,image/png,image/webp,image/gif">
-                </label>
-                <button type="button" class="btn btn-ghost btn-sm" id="up-thumb-reset" hidden>Použít snímek z videa</button>
+            <details class="edit-advanced up-more" id="up-trim-box">
+              <summary>
+                <svg class="icon-sm chev" aria-hidden="true"><use href="#i-chevron-right"/></svg>
+                Oříznout klip
+                <span class="hint" id="up-trim-hint">nepovinné</span>
+              </summary>
+              <div class="edit-advanced-body">
+                <div class="trim" id="up-trim"></div>
+                <p class="hint">
+                  Táhni úchyty na časové ose, po puštění se výběr přehraje. Video se nestříhá, ořez se jen uloží a celé jde pořád zobrazit.
+                </p>
               </div>
-              <p class="hint">JPG, PNG, WebP nebo GIF, nejvýš 1 MB.</p>
-              <p class="field-error" id="up-thumb-error" role="alert" hidden></p>
-            </div>
+            </details>
+
+            <details class="edit-advanced up-more" id="up-more">
+              <summary>
+                <svg class="icon-sm chev" aria-hidden="true"><use href="#i-chevron-right"/></svg>
+                Tagy, popis a náhled
+                <span class="hint" id="up-more-hint">nepovinné</span>
+              </summary>
+              <div class="edit-advanced-body">
+                <div class="field">
+                  <label for="up-tags-search">Tagy <span class="optional">(nepovinné)</span></label>
+                  <div class="tag-picker" id="up-tags"></div>
+                </div>
+
+                <div class="field">
+                  <label for="up-desc">Popis <span class="optional">(nepovinné)</span></label>
+                  <textarea id="up-desc" class="textarea textarea-sm" rows="2" maxlength="2000"></textarea>
+                </div>
+
+                <div class="field">
+                  <span class="label">Náhled <span class="optional">(nepovinné)</span></span>
+                  <div class="thumb-row">
+                    <span class="hint" id="up-thumb-note"></span>
+                    <label class="btn btn-secondary btn-sm btn-file">
+                      <svg class="icon-sm" aria-hidden="true"><use href="#i-image"/></svg>
+                      Vybrat obrázek
+                      <input type="file" id="up-thumb-file" class="sr-only" accept="image/jpeg,image/png,image/webp,image/gif">
+                    </label>
+                    <button type="button" class="btn btn-ghost btn-sm" id="up-thumb-reset" hidden>Použít snímek z videa</button>
+                  </div>
+                  <p class="hint">JPG, PNG, WebP nebo GIF, nejvýš 1 MB.</p>
+                  <p class="field-error" id="up-thumb-error" role="alert" hidden></p>
+                </div>
+              </div>
+            </details>
           </div>
         </div>
 
@@ -771,25 +794,25 @@
   <div class="sr-only" id="sr-status" role="status" aria-live="polite"></div>
 
   <!-- Aplikace: pořadí souborů je důležité (sdílený obor, žádný build) -->
-  <script src="js/activity-env.js?v=202611062202"></script>
-  <script src="js/core.js?v=202611062202"></script>
-  <script src="js/gif-thumb.js?v=202611062202"></script>
-  <script src="js/clip-player.js?v=202611062202"></script>
-  <script src="js/views.js?v=202611062202"></script>
-  <script src="js/player.js?v=202611062202"></script>
-  <script src="js/share-page.js?v=202611062202"></script>
-  <script src="js/tags.js?v=202611062202"></script>
-  <script src="js/gif.js?v=202611062202"></script>
-  <script src="js/upload.js?v=202611062202"></script>
-  <script src="js/clip-index.js?v=202611062202"></script>
-  <script src="js/dialogs.js?v=202611062202"></script>
-  <script src="js/tags-page.js?v=202611062202"></script>
-  <script src="js/router.js?v=202611062202"></script>
-  <script src="js/edit-clip.js?v=202611062202"></script>
-  <script src="js/search.js?v=202611062202"></script>
-  <script src="js/people.js?v=202611062202"></script>
-  <script src="js/sidebar.js?v=202611062202"></script>
-  <script src="js/install.js?v=202611062202"></script>
-  <script src="js/app.js?v=202611062202"></script>
+  <script src="js/activity-env.js?v=202611072232"></script>
+  <script src="js/core.js?v=202611072232"></script>
+  <script src="js/gif-thumb.js?v=202611072232"></script>
+  <script src="js/clip-player.js?v=202611072232"></script>
+  <script src="js/views.js?v=202611072232"></script>
+  <script src="js/player.js?v=202611072232"></script>
+  <script src="js/share-page.js?v=202611072232"></script>
+  <script src="js/tags.js?v=202611072232"></script>
+  <script src="js/gif.js?v=202611072232"></script>
+  <script src="js/upload.js?v=202611072232"></script>
+  <script src="js/clip-index.js?v=202611072232"></script>
+  <script src="js/dialogs.js?v=202611072232"></script>
+  <script src="js/tags-page.js?v=202611072232"></script>
+  <script src="js/router.js?v=202611072232"></script>
+  <script src="js/edit-clip.js?v=202611072232"></script>
+  <script src="js/search.js?v=202611072232"></script>
+  <script src="js/people.js?v=202611072232"></script>
+  <script src="js/sidebar.js?v=202611072232"></script>
+  <script src="js/install.js?v=202611072232"></script>
+  <script src="js/app.js?v=202611072232"></script>
 </body>
 </html>

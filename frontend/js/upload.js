@@ -21,7 +21,7 @@ const VIDEO_EXT = /\.(mp4|webm)$/i;
 const THUMB_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 
 const uploadDialog = $("upload");
-const upTags = createTagPicker($("up-tags"), "up-tags", { onChange: () => renderUploadFooter() });
+const upTags = createTagPicker($("up-tags"), "up-tags", { onChange: () => { const i = activeItem(); if (i) { syncFormToItem(i); renderMoreHints(i); } renderUploadFooter(); } });
 const up = { items: [], activeId: null, minimized: false, returnFocus: null };
 let upItemSeq = 0;
 
@@ -197,6 +197,7 @@ function makeItem(file) {
     state: "queued", phase: "Ve frontě", progress: 0, speed: 0, described: false,
     multipart: null, clipId: null, thumbDone: false, savedTags: "", savedSnap: null,
     error: null, warning: null, abort: null, tab: null,
+    trim: null, // { start, end } v sekundách, jakmile uživatel sáhl na ořez
   };
 }
 
@@ -299,7 +300,10 @@ async function saveItem(item) {
   try {
     await api("/api/clip/edit", {
       method: "POST",
-      body: JSON.stringify({ public_id: item.clipId, title: item.title.trim(), description: item.description.trim() || null, can_be_public: item.isPublic }),
+      body: JSON.stringify({
+        public_id: item.clipId, title: item.title.trim(), description: item.description.trim() || null, can_be_public: item.isPublic,
+        ...(item.trim ? { start_time: item.trim.start, end_time: item.trim.end } : {}),
+      }),
     });
     const key = tagKey(item.tags);
     if (key !== item.savedTags) {
@@ -359,7 +363,7 @@ function scheduleClipsChanged() {
 }
 
 function itemSnap(i) {
-  return JSON.stringify([i.title.trim(), i.description.trim(), i.isPublic, tagKey(i.tags), !!i.customThumb && !i.thumbDone]);
+  return JSON.stringify([i.title.trim(), i.description.trim(), i.isPublic, tagKey(i.tags), !!i.customThumb && !i.thumbDone, i.trim && [i.trim.start, i.trim.end]]);
 }
 
 // ---- Části videa --------------------------------------------------------
@@ -605,6 +609,10 @@ function setActive(id, { focusTitle = false } = {}) {
   $("up-title-error").hidden = true;
   $("up-title").removeAttribute("aria-invalid");
   $("up-thumb-error").hidden = true;
+  releaseTrim();
+  $("up-more").open = !!(item.tags.length || item.description || item.customThumb);
+  $("up-trim-box").open = false;
+  renderMoreHints(item);
   renderUploadFile(item);
   renderUploadThumb(item);
   renderPartsList(item);
@@ -615,6 +623,60 @@ function setActive(id, { focusTitle = false } = {}) {
   if (body && prev && prev.id !== id) { body.scrollTop = 0; body.classList.remove("is-swapping"); void body.offsetWidth; body.classList.add("is-swapping"); }
   if (focusTitle) { $("up-title").focus(); $("up-title").select(); }
 }
+
+// ---- Ořez před nahráním ---------------------------------------------------
+// Video se nestříhá, jen se uloží start_time/end_time (stejně jako v úpravě klipu).
+// Přehrávač čte lokální soubor, takže funguje i dřív, než se video nahraje.
+const upTrim = createClipPlayer($("up-trim"), {
+  editable: true,
+  onTrimChange() {
+    const item = activeItem();
+    if (!item) return;
+    item.trim = upTrim.values();
+    renderMoreHints(item);
+    renderUploadFooter();
+  },
+});
+let trimUrl = null;
+
+function releaseTrim() {
+  upTrim.clear();
+  if (trimUrl) { URL.revokeObjectURL(trimUrl); trimUrl = null; }
+}
+
+function trimIsPartial(item) {
+  const t = item.trim;
+  if (!t) return false;
+  return t.start > 0.05 || (item.duration ? t.end < item.duration - 0.05 : false);
+}
+
+function renderMoreHints(item) {
+  const bits = [];
+  if (item.tags.length) bits.push(item.tags.length === 1 ? "1 tag" : `${item.tags.length} tagy`);
+  if (item.description.trim()) bits.push("popis");
+  if (item.customThumb) bits.push("vlastní náhled");
+  $("up-more-hint").textContent = bits.join(", ") || "nepovinné";
+  $("up-trim-hint").textContent = trimIsPartial(item)
+    ? `${formatDuration(item.trim.start)} – ${formatDuration(item.trim.end)} (${formatDuration(item.trim.end - item.trim.start)})`
+    : "nepovinné";
+}
+
+$("up-trim-box").addEventListener("toggle", () => {
+  const item = activeItem();
+  if (!item) return;
+  if (!$("up-trim-box").open) { upTrim.pause(); return; }
+  if (trimUrl) return;
+  trimUrl = URL.createObjectURL(item.file);
+  upTrim.load({
+    src: trimUrl,
+    start: item.trim?.start || 0,
+    end: item.trim?.end || 0,
+    duration: item.duration || 0,
+    poster: item.previewUrl && !isGifUrl(item.previewUrl) ? item.previewUrl : null,
+  });
+  if (!item.trim) upTrim.commit();
+});
+$("up-desc").addEventListener("input", () => { const i = activeItem(); if (i) { syncFormToItem(i); renderMoreHints(i); } });
 
 function renderUploadFile(item) {
   $("up-file-name").textContent = item.name;
@@ -638,6 +700,7 @@ function renderUploadThumb(item) {
     : item.probed ? "Bez náhledu se zobrazí výchozí obrázek." : "Snímek z videa se připravuje…";
   $("up-thumb-reset").hidden = !(item.customThumb && (gif || item.frameBlob));
   $("up-thumb-reset").textContent = gif ? "Použít animovaný náhled" : "Použít snímek z videa";
+  renderMoreHints(item);
 }
 
 function renderUploadStatus(item) {
@@ -780,6 +843,7 @@ $("up-remove").addEventListener("click", async () => {
 
 function removeItem(item) {
   item.abort?.abort();
+  if (item.id === up.activeId) releaseTrim();
   if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
   const idx = up.items.indexOf(item);
   up.items.splice(idx, 1);
@@ -845,6 +909,7 @@ $("up-copy").addEventListener("click", (e) => {
 
 function resetUpload() {
   for (const i of up.items) { i.abort?.abort(); if (i.previewUrl) URL.revokeObjectURL(i.previewUrl); }
+  releaseTrim();
   up.items = [];
   up.minimized = false;
   $("upload-form").reset();
@@ -921,6 +986,7 @@ $("upload-close").addEventListener("click", () => closeUpload());
 uploadDialog.addEventListener("close", () => {
   const back = up.returnFocus;
   up.returnFocus = null;
+  releaseTrim();
   if (!up.minimized) resetUpload();
   if (back && document.contains(back)) back.focus();
 });

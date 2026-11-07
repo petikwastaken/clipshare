@@ -1496,3 +1496,11 @@ a.person-row:hover { border-color: var(--color-border-hover); }
 .person-head h2 { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-h2); font-weight: 700; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .person-head .hint { margin-top: 2px; }
 @media (prefers-reduced-motion: reduce) { .person-row.is-new { animation: none; } }
+
+/* Nahrávání: sbalené nepovinné sekce (ořez, tagy/popis/náhled) */
+.up-more summary { cursor: pointer; }
+.up-more .trim { border: 1px solid var(--color-border); }
+.up-more .cp-stage { aspect-ratio: auto; height: clamp(150px, 26vh, 240px); }
+.up-more .cp-stage video { object-fit: contain; }
+.cp-speed { min-width: 44px; justify-content: center; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.cp-speed.is-changed { border-color: var(--color-primary); background: var(--color-primary-soft); color: var(--color-text); }

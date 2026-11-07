@@ -78,6 +78,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null } = {}) 
   const playBtn = el("button", { class: "cp-btn", type: "button" });
   const timeEl = el("span", { class: "cp-time" });
   const modeBtn = el("button", { class: "cp-chip", type: "button", hidden: true });
+  const speedBtn = el("button", { class: "cp-chip cp-speed", type: "button", title: "Rychlost přehrávání (< a >)" });
   const muteBtn = el("button", { class: "cp-btn", type: "button" });
   const vol = el("input", { class: "cp-volume", type: "range", min: "0", max: "1", step: "0.05", "aria-label": "Hlasitost" });
   const fsBtn = el("button", { class: "cp-btn", type: "button" });
@@ -100,7 +101,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null } = {}) 
 
   const controls = el("div", { class: "cp-controls" }, [
     timeline,
-    el("div", { class: "cp-row" }, [playBtn, timeEl, el("span", { class: "cp-spacer" }), modeBtn, muteBtn, vol, fsBtn]),
+    el("div", { class: "cp-row" }, [playBtn, timeEl, el("span", { class: "cp-spacer" }), modeBtn, speedBtn, muteBtn, vol, fsBtn]),
     trimMeta,
   ]);
   const wrap = el("div", { class: `cp${editable ? " cp-editable" : ""}` }, [stage, controls]);
@@ -195,6 +196,10 @@ function createClipPlayer(root, { editable = false, onTrimChange = null } = {}) 
     setBtn(muteBtn, silent ? "off" : "on", () => [icon(silent ? "volume-x" : "volume")]);
     muteBtn.setAttribute("aria-label", video.muted ? "Zapnout zvuk (M)" : "Ztlumit (M)");
     vol.value = String(video.muted ? 0 : video.volume);
+    const rate = video.playbackRate || 1;
+    setBtn(speedBtn, String(rate), () => [`${rate}×`]);
+    speedBtn.setAttribute("aria-label", `Rychlost přehrávání ${rate}× (změnit: < a >)`);
+    speedBtn.classList.toggle("is-changed", rate !== 1);
     const isFs = document.fullscreenElement === wrap;
     setBtn(fsBtn, isFs ? "min" : "max", () => [icon(isFs ? "minimize" : "maximize")]);
     fsBtn.setAttribute("aria-label", isFs ? "Ukončit celou obrazovku (F)" : "Celá obrazovka (F)");
@@ -291,6 +296,17 @@ function createClipPlayer(root, { editable = false, onTrimChange = null } = {}) 
     }
   }
 
+  const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
+  // dir: +1 / −1 = o stupeň, 0 = zpět na 1× ; bez dir = o stupeň dál dokola
+  function changeSpeed(dir) {
+    const i = SPEEDS.indexOf(video.playbackRate);
+    const cur = i >= 0 ? i : SPEEDS.findIndex((x) => x >= video.playbackRate);
+    const next = dir === undefined ? (cur + 1) % SPEEDS.length : dir === 0 ? SPEEDS.indexOf(1) : clamp(cur + dir, 0, SPEEDS.length - 1);
+    video.playbackRate = video.defaultPlaybackRate = SPEEDS[next];
+    showOsd(`Rychlost ${SPEEDS[next]}×`);
+    render();
+  }
+
   function seekBy(delta) {
     if (!s.ready) return;
     seekTo(video.currentTime + delta);
@@ -354,6 +370,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null } = {}) 
   });
   vol.addEventListener("input", () => { video.volume = Number(vol.value); video.muted = video.volume === 0; });
   fsBtn.addEventListener("click", toggleFullscreen);
+  speedBtn.addEventListener("click", () => changeSpeed());
   modeBtn.addEventListener("click", () => setMode(s.mode === "trim" ? "full" : "trim"));
 
   // Posun po ose. Tažení za okraj ořezaného úseku → celá osa.
@@ -409,6 +426,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null } = {}) 
     else if (k === "arrowup" || k === "arrowdown") { e.preventDefault(); e.stopPropagation(); volumeStep(k === "arrowup" ? 0.05 : -0.05); }
     else if (k === "m") { e.preventDefault(); muteBtn.click(); }
     else if (k === "f") { e.preventDefault(); toggleFullscreen(); }
+    else if (e.key === "<" || e.key === ">") { e.preventDefault(); changeSpeed(e.key === ">" ? 1 : -1); }
     else if (k === "j") { e.preventDefault(); seekBy(-10); }
     else if (k === "l") { e.preventDefault(); seekBy(10); }
   });
@@ -520,12 +538,14 @@ function createClipPlayer(root, { editable = false, onTrimChange = null } = {}) 
       s.initEnd = s.end;
       setStatus(null);
       setPoster(poster);
+      video.defaultPlaybackRate = video.playbackRate = 1;
       video.src = src;
       render();
     },
     clear() {
       video.pause();
       video.removeAttribute("src");
+      video.defaultPlaybackRate = video.playbackRate = 1;
       setPoster(null);
       video.load();
       viewAnim = null;
