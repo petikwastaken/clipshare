@@ -78,7 +78,9 @@ function createClipPlayer(root, { editable = false, onTrimChange = null } = {}) 
   const playBtn = el("button", { class: "cp-btn", type: "button" });
   const timeEl = el("span", { class: "cp-time" });
   const modeBtn = el("button", { class: "cp-chip", type: "button", hidden: true });
-  const speedBtn = el("button", { class: "cp-chip cp-speed", type: "button", title: "Rychlost přehrávání (< a >)" });
+  const speedSlider = el("input", { class: "cp-volume cp-speed-range", type: "range", min: "0.25", max: "2", step: "0.05", "aria-label": "Rychlost přehrávání", title: "Rychlost přehrávání (< a >)" });
+  const speedBtn = el("button", { class: "cp-chip cp-speed", type: "button", title: "Zpět na normální rychlost" });
+  const speedBox = el("span", { class: "cp-speed-box" }, [speedSlider, speedBtn]);
   const muteBtn = el("button", { class: "cp-btn", type: "button" });
   const vol = el("input", { class: "cp-volume", type: "range", min: "0", max: "1", step: "0.05", "aria-label": "Hlasitost" });
   const fsBtn = el("button", { class: "cp-btn", type: "button" });
@@ -101,7 +103,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null } = {}) 
 
   const controls = el("div", { class: "cp-controls" }, [
     timeline,
-    el("div", { class: "cp-row" }, [playBtn, timeEl, el("span", { class: "cp-spacer" }), modeBtn, speedBtn, muteBtn, vol, fsBtn]),
+    el("div", { class: "cp-row" }, [playBtn, timeEl, el("span", { class: "cp-spacer" }), modeBtn, speedBox, muteBtn, vol, fsBtn]),
     trimMeta,
   ]);
   const wrap = el("div", { class: `cp${editable ? " cp-editable" : ""}` }, [stage, controls]);
@@ -198,8 +200,10 @@ function createClipPlayer(root, { editable = false, onTrimChange = null } = {}) 
     vol.value = String(video.muted ? 0 : video.volume);
     const rate = video.playbackRate || 1;
     setBtn(speedBtn, String(rate), () => [`${rate}×`]);
-    speedBtn.setAttribute("aria-label", `Rychlost přehrávání ${rate}× (změnit: < a >)`);
+    speedBtn.setAttribute("aria-label", rate === 1 ? "Normální rychlost" : `Rychlost ${rate}×, zpět na normální`);
     speedBtn.classList.toggle("is-changed", rate !== 1);
+    if (document.activeElement !== speedSlider || Number(speedSlider.value) !== rate) speedSlider.value = String(rate);
+    speedSlider.setAttribute("aria-valuetext", `${rate}×`);
     const isFs = document.fullscreenElement === wrap;
     setBtn(fsBtn, isFs ? "min" : "max", () => [icon(isFs ? "minimize" : "maximize")]);
     fsBtn.setAttribute("aria-label", isFs ? "Ukončit celou obrazovku (F)" : "Celá obrazovka (F)");
@@ -296,16 +300,16 @@ function createClipPlayer(root, { editable = false, onTrimChange = null } = {}) 
     }
   }
 
-  const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
-  // dir: +1 / −1 = o stupeň, 0 = zpět na 1× ; bez dir = o stupeň dál dokola
-  function changeSpeed(dir) {
-    const i = SPEEDS.indexOf(video.playbackRate);
-    const cur = i >= 0 ? i : SPEEDS.findIndex((x) => x >= video.playbackRate);
-    const next = dir === undefined ? (cur + 1) % SPEEDS.length : dir === 0 ? SPEEDS.indexOf(1) : clamp(cur + dir, 0, SPEEDS.length - 1);
-    video.playbackRate = video.defaultPlaybackRate = SPEEDS[next];
-    showOsd(`Rychlost ${SPEEDS[next]}×`);
+  const SPEED_MIN = 0.25;
+  const SPEED_MAX = 2;
+  function setSpeed(v, osd = true) {
+    v = clamp(Math.round(v * 20) / 20, SPEED_MIN, SPEED_MAX);
+    if (Math.abs(v - 1) < 0.04) v = 1; // kolem 1× to „drží“
+    video.playbackRate = video.defaultPlaybackRate = v;
+    if (osd) showOsd(`Rychlost ${v}×`);
     render();
   }
+  const changeSpeed = (dir) => setSpeed(video.playbackRate + dir * 0.25);
 
   function seekBy(delta) {
     if (!s.ready) return;
@@ -370,7 +374,8 @@ function createClipPlayer(root, { editable = false, onTrimChange = null } = {}) 
   });
   vol.addEventListener("input", () => { video.volume = Number(vol.value); video.muted = video.volume === 0; });
   fsBtn.addEventListener("click", toggleFullscreen);
-  speedBtn.addEventListener("click", () => changeSpeed());
+  speedSlider.addEventListener("input", () => setSpeed(Number(speedSlider.value), false));
+  speedBtn.addEventListener("click", () => setSpeed(1));
   modeBtn.addEventListener("click", () => setMode(s.mode === "trim" ? "full" : "trim"));
 
   // Posun po ose. Tažení za okraj ořezaného úseku → celá osa.
@@ -419,7 +424,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null } = {}) 
     e.stopPropagation();
   });
   wrap.addEventListener("keydown", (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || e.target === vol) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.target === vol || e.target === speedSlider) return;
     const k = e.key.toLowerCase();
     const onButton = e.target.closest("button");
     if (k === "k" || (k === " " && !onButton)) { e.preventDefault(); e.stopPropagation(); toggle(); }
