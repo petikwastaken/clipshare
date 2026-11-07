@@ -141,10 +141,11 @@ function renderShareClip(info) {
     onclick: async (e) => {
       const url = info.share_url || location.href;
       const btn = e.currentTarget;
+      flashCopied(btn); // odezva hned, zápis do schránky doběhne
       try {
-        await navigator.clipboard.writeText(url);
-        flashCopied(btn);
+        await writeClipboard(url);
       } catch {
+        unflash(btn, true);
         shareInput.value = url;
         shareField.hidden = false;
         shareInput.focus();

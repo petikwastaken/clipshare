@@ -1,0 +1,15 @@
+# TLS bez portu 80: Caddy použije tvůj Cloudflare Origin Certificate (deploy/certs/cert.pem + key.pem),
+# žádné Let's Encrypt (to by port 80 potřebovalo). Cloudflare SSL/TLS režim: Full (strict).
+{
+	auto_https off
+}
+
+https://api.clipshare.tech {
+	tls /certs/cert.pem /certs/key.pem
+	encode zstd gzip
+	reverse_proxy backend:5000 {
+		# skutečná IP klienta z Cloudflare
+		header_up X-Forwarded-For {header.CF-Connecting-IP}
+		header_up X-Real-IP {header.CF-Connecting-IP}
+	}
+}

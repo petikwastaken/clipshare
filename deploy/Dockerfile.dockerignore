@@ -1,0 +1,15 @@
+# Co se NEMÁ dostat do image (platí pro build z kořene repa)
+.git
+.env
+.env.*
+frontend
+deploy
+ostatni
+build.sh
+*.bak
+**/.venv
+**/__pycache__
+**/*.pyc
+**/*.pem
+backend/router.py
+backend/helloworld.py

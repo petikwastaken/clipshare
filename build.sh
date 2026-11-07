@@ -1,4 +1,5 @@
 #!/bin/bash
+#TOHLE JE PRO CLOUFLARE PAGES PRO BUILD FRONTENDU
 set -e
 
 echo "Stavím produkční frontend pro Cloudflare..."

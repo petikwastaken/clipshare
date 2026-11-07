@@ -1,19 +1,20 @@
 // Clipshare SPA – router.js
-// Router (#latest, #mine, #tags, #tags/<id>, #search).
+// Router (#latest, #mine, #tags, #tags/<id>, #search, #people, #people/<uid>).
 // Soubory se načítají v pevném pořadí (viz spa.html) a sdílejí jeden globální obor.
 "use strict";
 
 // ========================================================================
 // Router (#latest, #tags, #tags/<id>)
 // ========================================================================
-const PAGE_TITLES = { latest: "Nejnovější klipy", mine: "Moje klipy", tags: "Tagy", tag: "Tag", search: "Hledání" };
-const INDEX_PAGES = ["mine", "tags", "tag", "search"];
+const PAGE_TITLES = { latest: "Nejnovější klipy", mine: "Moje klipy", tags: "Tagy", tag: "Tag", search: "Hledání", people: "Lidé", person: "Profil" };
+const INDEX_PAGES = ["mine", "tags", "tag", "search", "people", "person"];
 
 function renderIndexPages() {
   renderTagsPage();
   renderTagDetail();
   renderMine();
   renderSearch();
+  renderPeoplePages();
 }
 
 function currentRoute() {
@@ -21,6 +22,9 @@ function currentRoute() {
   if (h === "tags") return { page: "tags" };
   if (h === "mine") return { page: "mine" };
   if (h === "search") return { page: "search" };
+  if (h === "people") return { page: "people" };
+  const p = h.match(/^people\/(\d+)$/);
+  if (p) return { page: "person", id: p[1] }; // Discord ID jako text (nevejde se do čísla)
   const m = h.match(/^tags\/(\d+)$/);
   if (m) return { page: "tag", id: Number(m[1]) };
   return { page: "latest" };
@@ -40,7 +44,7 @@ function enterRoute() {
     pageEl.classList.add("page-enter");
   }
   if (r.page !== "search") globalSearch.value = "";
-  const navKey = r.page === "tag" ? "tags" : r.page;
+  const navKey = r.page === "tag" ? "tags" : r.page === "person" ? "people" : r.page;
   $$("[data-route]").forEach((a) => {
     if (a.dataset.route === navKey) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   });
@@ -59,6 +63,11 @@ function enterRoute() {
     loadAllClips();
   } else if (r.page === "search") {
     renderSearch();
+    loadAllClips();
+  } else if (r.page === "people" || r.page === "person") {
+    if (r.page === "person" && (prev?.page !== "person" || prev.id !== r.id)) { people.personQuery = ""; $("person-clips-search").value = ""; }
+    renderPeoplePages();
+    loadPeople(r.page === "people");
     loadAllClips();
   } else {
     if (prev?.page !== "tag" || prev.id !== r.id) { tagDetail.query = ""; $("tag-clips-search").value = ""; }

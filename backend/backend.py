@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 import requests
 from flask import Flask, jsonify, redirect, request
 from flask_cors import CORS
+import ssl
 
 import clips
 import config
@@ -204,4 +205,12 @@ if __name__ == "__main__":
     print("░█▀▀░█░░░▀█▀░█▀█░█▀▀░█░█░█▀█░█▀▄░█▀▀")
     print("░█░░░█░░░░█░░█▀▀░▀▀█░█▀█░█▀█░█▀▄░█▀▀")
     print("░▀▀▀░▀▀▀░▀▀▀░▀░░░▀▀▀░▀░▀░▀░▀░▀░▀░▀▀▀")
-    app.run(debug=True, port=5000)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain('cert.pem', 'key.pem')
+    app.run(
+    debug=False,
+    host='127.0.0.1',
+    ssl_context=context,
+    threaded=True,
+    port=8080
+    )

@@ -626,8 +626,11 @@ function renderUploadThumb(item) {
   if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
   const gif = gifThumbsRejected ? null : item.gifBlob;
   const blob = item.customThumb || gif || item.frameBlob;
-  item.previewUrl = blob ? URL.createObjectURL(blob) : null;
-  $("up-preview").replaceChildren(item.previewUrl ? el("img", { src: item.previewUrl, alt: "" }) : icon("video"));
+  item.previewUrl = blob ? blobUrl(blob) : null;
+  const isGif = isGifUrl(item.previewUrl);
+  const img = item.previewUrl ? el("img", isGif ? { alt: "" } : { src: item.previewUrl, alt: "" }) : null;
+  $("up-preview").replaceChildren(img || icon("video"));
+  if (isGif) setupGifThumb(img, item.previewUrl, $("up-preview")); // animace jen při najetí myší
   $("up-thumb-note").textContent = item.customThumb ? `Vlastní obrázek: ${item.customThumb.name}`
     : gif ? `Animovaný náhled z videa (GIF ${gif.gifInfo ? `${gif.gifInfo.width}×${gif.gifInfo.height}, ` : ""}${formatBytes(gif.size)}).`
     : item.gifBusy && item.frameBlob ? "Snímek z videa. Připravuji animovaný náhled…"

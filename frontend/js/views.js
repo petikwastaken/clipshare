@@ -40,24 +40,50 @@ function renderUser() {
 }
 
 async function logout(btn) {
-  btn.disabled = true;
+  if (btn) setBusy(btn, true);
   try {
     await api("/logout", { method: "POST" });
   } catch (err) {
     if (err.status !== 401) {
       toast("Odhlášení se nepovedlo. Zkus to znovu.", "error");
-      btn.disabled = false;
+      if (btn) setBusy(btn, false);
       return;
     }
   }
-  btn.disabled = false;
+  if (btn) setBusy(btn, false);
+  endSession();
+}
+
+// Po odhlášení: zahodit data přihlášeného uživatele a ukázat login.
+function endSession() {
+  closeMenu();
   state.user = null;
   state.clips = [];
   state.clipsLoaded = false;
   tagStore.all = null;
   clipIndex.clips = null;
+  people.all = null;
   $("login-error").hidden = true;
   showView("login");
+}
+
+// Tlačítko „pracuje“: obsah nahradí spinner (u ikonových jen spinner, jinak
+// spinner + text), tlačítko je neaktivní. setBusy(btn, false) vrátí původní obsah.
+function setBusy(btn, busy, text = null) {
+  if (busy) {
+    if (btn._busyNodes) return;
+    btn._busyNodes = [...btn.childNodes];
+    const spin = el("span", { class: "spinner", "aria-hidden": "true" });
+    btn.replaceChildren(spin, ...(text ? [text] : []));
+    btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
+  } else {
+    if (!btn._busyNodes) return;
+    btn.replaceChildren(...btn._busyNodes);
+    btn._busyNodes = null;
+    btn.disabled = false;
+    btn.removeAttribute("aria-busy");
+  }
 }
 
 // ---- Klipy --------------------------------------------------------------
@@ -231,13 +257,14 @@ async function getShareUrl(clip) {
   return clip._shareUrl;
 }
 
-// Potvrzení „Zkopírováno“ přímo na tlačítku (místo toastu).
 function announce(text) {
   const live = $("sr-status");
   live.textContent = "";
   requestAnimationFrame(() => { live.textContent = text; });
 }
 
+// Potvrzení „Zkopírováno“ přímo na tlačítku (místo toastu). Přehraje se hned
+// po kliknutí; kdyby kopírování selhalo, unflash() tlačítko vrátí a zatřese jím.
 function flashCopied(btn) {
   announce("Odkaz zkopírován");
   if (!btn || !btn.isConnected) { toast("Odkaz zkopírován"); return; }
@@ -252,15 +279,26 @@ function flashCopied(btn) {
   void btn.offsetWidth; // restart animace při opakovaném kliknutí
   btn.classList.add("is-copied");
   celebrate(btn);
-  btn._flashT = setTimeout(() => {
-    const o = btn._orig;
-    btn._orig = null;
-    btn.classList.remove("is-copied");
-    if (!o) return;
+  btn._flashT = setTimeout(() => unflash(btn), 1800);
+}
+
+function unflash(btn, failed = false) {
+  if (!btn) return;
+  clearTimeout(btn._flashT);
+  const o = btn._orig;
+  btn._orig = null;
+  btn.classList.remove("is-copied");
+  if (o) {
     btn.replaceChildren(...o.nodes);
     if (o.label != null) btn.setAttribute("aria-label", o.label); else btn.removeAttribute("aria-label");
     btn.title = o.title;
-  }, 1800);
+  }
+  if (failed) {
+    btn.classList.remove("is-failed");
+    void btn.offsetWidth;
+    btn.classList.add("is-failed");
+    btn.addEventListener("animationend", () => btn.classList.remove("is-failed"), { once: true });
+  }
 }
 
 // Malá „oslava“: z tlačítka vyletí tečky v barvách značky.
@@ -288,30 +326,52 @@ function celebrate(btn) {
   setTimeout(() => burst.remove(), 1000);
 }
 
+// Zápis do schránky; text může ještě čekat na server. ClipboardItem s Promise
+// zápis „zamluví“ hned při kliknutí – Safari by jinak po čekání na síť
+// kopírování odmítl. Kde to nejde, zapíše se text až po jeho získání.
+async function writeClipboard(textOrPromise) {
+  const textP = Promise.resolve(textOrPromise);
+  if (window.ClipboardItem && navigator.clipboard?.write) {
+    try {
+      const blob = textP.then((t) => new Blob([t], { type: "text/plain" }));
+      blob.catch(() => {});
+      await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
+      return;
+    } catch { /* zkusíme obyčejný zápis textu */ }
+  }
+  await navigator.clipboard.writeText(await textP);
+}
+
+// Kopírování odkazu: odezva na tlačítku hned, odkaz se dotáhne na pozadí.
 async function copyShareLink(clip, btn, fallbackField) {
-  btn.disabled = true;
+  if (btn._copying) return;
+  btn._copying = true;
+  const urlP = getShareUrl(clip);
+  urlP.catch(() => {});
+  flashCopied(btn);
+  try {
+    await writeClipboard(urlP);
+    return;
+  } catch { /* níže rozlišíme, co selhalo */ } finally {
+    btn._copying = false;
+  }
   let url;
   try {
-    url = await getShareUrl(clip);
+    url = await urlP;
   } catch (err) {
+    unflash(btn, true);
     if (err.status !== 401) toast(err.status === 404 ? "Klip neexistuje nebo byl smazán." : `Odkaz se nepodařilo vytvořit. ${err.message}`, "error");
-    btn.disabled = false;
     return;
   }
-  try {
-    await navigator.clipboard.writeText(url);
-    flashCopied(btn);
-  } catch {
-    // Clipboard API selhalo → nabídneme ruční zkopírování.
-    if (fallbackField) {
-      fallbackField.input.value = url;
-      fallbackField.wrap.hidden = false;
-      fallbackField.input.focus();
-      fallbackField.input.select();
-      toast("Odkaz se nepodařilo zkopírovat automaticky. Označili jsme ho, zkopíruj ho ručně.", "error");
-    } else {
-      openPlayer(clip, { showShare: url });
-    }
+  unflash(btn, true);
+  // Clipboard API selhalo → nabídneme ruční zkopírování.
+  if (fallbackField) {
+    fallbackField.input.value = url;
+    fallbackField.wrap.hidden = false;
+    fallbackField.input.focus();
+    fallbackField.input.select();
+    toast("Odkaz se nepodařilo zkopírovat automaticky. Označili jsme ho, zkopíruj ho ručně.", "error");
+  } else {
+    openPlayer(clip, { showShare: url });
   }
-  btn.disabled = false;
 }

@@ -205,6 +205,7 @@ h1, h2, h3, p { margin: 0; }
   min-height: 100%;
   display: grid;
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  transition: grid-template-columns 220ms var(--ease-out);
 }
 
 .sidebar {
@@ -217,6 +218,55 @@ h1, h2, h3, p { margin: 0; }
 }
 .sidebar-brand { display: block; padding: 0 var(--space-2); }
 .sidebar-brand img { width: 136px; height: auto; }
+.sidebar-brand .brand-mark { display: none; width: 28px; }
+.sidebar { overflow: hidden; z-index: 20; }
+.nav-item { white-space: nowrap; }
+
+/* ---- Postranní panel: změna šířky, jen ikony, skrytý (sidebar.js) ---- */
+.sidebar-resizer {
+  position: absolute; top: 0; right: 0; bottom: 0; z-index: 2; width: 8px;
+  cursor: col-resize; touch-action: none;
+}
+.sidebar-resizer::after {
+  content: ""; position: absolute; top: 0; bottom: 0; right: -1px; width: 2px;
+  background: var(--color-primary-tint); opacity: 0;
+  transition: opacity var(--motion-fast) var(--ease-standard);
+}
+.sidebar-resizer:hover::after { opacity: .6; transition-delay: 150ms; }
+.app.is-sidebar-dragging .sidebar-resizer::after, .sidebar-resizer:focus-visible::after { opacity: 1; transition-delay: 0s; }
+.sidebar-resizer:focus-visible { outline: none; }
+.app.is-sidebar-dragging, .app.is-sidebar-dragging * { cursor: col-resize !important; user-select: none; }
+.app.is-sidebar-resizing { transition: none; }
+
+/* Jen ikony */
+.app[data-sidebar="icons"] .sidebar { padding-left: var(--space-3); padding-right: var(--space-3); }
+.app[data-sidebar="icons"] .sidebar-brand { padding: 0 6px; }
+.app[data-sidebar="icons"] .brand-full { display: none; }
+.app[data-sidebar="icons"] .brand-mark { display: block; }
+.app[data-sidebar="icons"] .nav-label { display: none; }
+.app[data-sidebar="icons"] .nav-item { justify-content: center; padding: 0; }
+.app[data-sidebar="icons"] .nav-text {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+.app[data-sidebar="icons"] .sidebar-user { flex-direction: column; gap: var(--space-1); padding: var(--space-1); background: transparent; }
+.app[data-sidebar="icons"] .user-btn { flex: none; margin: 0; padding: 2px; border-radius: var(--radius-full); }
+.app[data-sidebar="icons"] .user-meta { display: none; }
+
+/* Skrytý: panel leží mimo obrazovku, u levého okraje je úzká zóna pro vysunutí */
+.sidebar-edge { display: none; }
+.app[data-sidebar="hidden"] .main { grid-column: 2; } /* panel je mimo grid → obsah musí zůstat ve 2. sloupci */
+.app[data-sidebar="hidden"] .sidebar-edge { display: block; position: fixed; left: 0; top: 0; bottom: 0; width: 8px; z-index: 19; }
+.app[data-sidebar="hidden"] .sidebar {
+  position: fixed; left: 0; top: 0; width: var(--sidebar-full, 240px); z-index: 30;
+  transform: translateX(-100%);
+  transition: transform 220ms var(--ease-out), box-shadow 220ms var(--ease-out);
+}
+.app[data-sidebar="hidden"].is-sidebar-peek .sidebar {
+  transform: none; box-shadow: 8px 0 32px rgba(0, 0, 0, .45);
+}
+@media (prefers-reduced-motion: reduce) {
+  .app, .app[data-sidebar="hidden"] .sidebar, .app[data-sidebar="hidden"].is-sidebar-peek .sidebar { transition: none; }
+}
 
 .nav { display: flex; flex-direction: column; gap: var(--space-1); }
 .nav-label {
@@ -243,6 +293,14 @@ h1, h2, h3, p { margin: 0; }
   background: var(--color-surface);
 }
 .user-meta { min-width: 0; flex: 1; line-height: 1.3; }
+.user-meta > span { display: block; }
+.user-btn {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-3);
+  margin: calc(-1 * var(--space-1)); padding: var(--space-1); border: 0; border-radius: var(--radius-md);
+  background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.user-btn:hover, .user-btn[aria-expanded="true"] { background: var(--color-elevated); }
+.user-btn-compact { flex: none; margin: 0; padding: 2px; border-radius: var(--radius-full); }
 .user-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .user-handle { color: var(--color-text-muted); font-size: var(--text-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -671,7 +729,7 @@ dialog.modal.modal-sm { width: min(480px, calc(100% - 32px)); }
 .thumb-edit-actions { display: flex; flex-direction: column; gap: var(--space-2); align-items: flex-start; min-width: 0; }
 
 /* ---- Hledání v horní liště ---- */
-.topbar-search { flex: 1 1 auto; max-width: 380px; margin-left: var(--space-4); }
+.topbar-search { flex: 1 1 auto; max-width: 380px; }
 .topbar-search .input { min-height: 38px; height: 38px; padding-top: 0; padding-bottom: 0; padding-right: 34px; }
 .topbar-search kbd {
   position: absolute; right: 10px; top: 50%; transform: translateY(-50%); pointer-events: none;
@@ -731,9 +789,6 @@ dialog.modal.modal-sm { width: min(480px, calc(100% - 32px)); }
   transform: scale(0); transition: transform var(--motion-fast) var(--ease-standard); pointer-events: none;
 }
 .cp-timeline:hover .cp-thumb, .cp-timeline:focus-visible .cp-thumb, .cp.is-dragging .cp-thumb { transform: scale(1); }
-.cp.is-switching .cp-out, .cp.is-switching .cp-progress, .cp.is-switching .cp-thumb, .cp.is-switching .cp-mark, .cp.is-switching .cp-handle {
-  transition: width 220ms var(--ease-standard), left 220ms var(--ease-standard);
-}
 .cp-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .cp-btn {
   flex: none; width: 36px; height: 36px; padding: 0; border: 0; border-radius: var(--radius-md);
@@ -932,7 +987,23 @@ dialog.clip-dialog[open] { display: block; }
   70% { opacity: 1; }
   100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(.3); }
 }
-.btn, .icon-btn { transition: background-color 200ms var(--ease-out), color 200ms var(--ease-out), border-color 200ms var(--ease-out); }
+.btn, .icon-btn { transition: background-color 200ms var(--ease-out), color 200ms var(--ease-out), border-color 200ms var(--ease-out), transform 140ms var(--ease-out); }
+
+/* ---- Odezva na stisk: tlačítko se nepatrně zmáčkne (bez barev navíc) ---- */
+.cp-btn, .cp-chip, .seg button, .user-btn { transition: background-color 200ms var(--ease-out), color 200ms var(--ease-out), border-color 200ms var(--ease-out), transform 140ms var(--ease-out); }
+.btn:active:not(:disabled), .icon-btn:active:not(:disabled), .cp-btn:active, .cp-chip:active,
+.seg button:active, .user-btn:active, .menu button:active { transform: scale(.96); transition-duration: 60ms; }
+.btn-lg:active:not(:disabled) { transform: scale(.98); }
+/* Akce selhala (např. kopírování): krátké zatřesení */
+.is-failed { animation: nope 320ms var(--ease-out); }
+@keyframes nope { 20% { transform: translateX(-3px); } 45% { transform: translateX(3px); } 70% { transform: translateX(-2px); } 100% { transform: none; } }
+/* Obnovit: točící se ikona, dokud se načítá */
+.icon-btn.is-spinning svg { animation: spin 800ms linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .btn:active:not(:disabled), .icon-btn:active:not(:disabled), .cp-btn:active, .cp-chip:active,
+  .seg button:active, .user-btn:active, .menu button:active { transform: none; }
+  .is-failed, .icon-btn.is-spinning svg { animation: none; }
+}
 
 /* ---- Tag picker: plochý seznam (úprava klipu) ---- */
 .tag-flat { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); max-height: 196px; overflow-y: auto; padding: 4px; }
@@ -977,8 +1048,13 @@ dialog.clip-dialog[open] { display: block; }
 }
 .frame-status.is-error .icon-sm { color: var(--color-error); flex: none; }
 .frame-range { width: 100%; accent-color: var(--color-primary); }
-.frame-row { display: flex; align-items: center; gap: var(--space-2); }
+.frame-scrub { display: flex; align-items: center; gap: var(--space-3); }
+.frame-scrub .frame-range { flex: 1; min-width: 0; width: auto; }
+.frame-time { flex: none; min-width: 7ch; text-align: right; font-size: var(--text-small); color: var(--color-text-secondary); }
+/* Tlačítka se v úzkém panelu zalomí místo přetečení; hlavní akce zůstávají vpravo */
+.frame-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
 .frame-row .spacer { flex: 1; }
+.frame-row .btn { flex: none; }
 
 /* ---- HUD se zkratkami (mimo panel přehrávače, dole na obrazovce) ---- */
 /* vycentrovat, dole nechat místo pro HUD se zkratkami */
@@ -1320,7 +1396,8 @@ dialog:not(.is-multi) .up-tabs { border-right-width: 0; }
 }
 @media (max-width: 900px) {
   .app { grid-template-columns: minmax(0, 1fr); }
-  .sidebar { display: none; }
+  .sidebar, .app[data-sidebar] .sidebar-edge { display: none; }
+  .app[data-sidebar] .main { grid-column: auto; }
   .topbar-logo { display: block; }
   .topbar-user { display: flex; align-items: center; gap: var(--space-2); }
   .mobile-nav {
@@ -1377,3 +1454,45 @@ body.has-upload-pill .install-banner { bottom: calc(96px + env(safe-area-inset-b
 @keyframes install-in { from { opacity: 0; transform: translateY(16px); } }
 @media (prefers-reduced-motion: reduce) { .install-banner { animation: none; } }
 @media (max-width: 380px) { .install-icon { display: none; } }
+
+/* ==========================================================================
+   Lidé (#people) a profil člena
+   ========================================================================== */
+.people-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-2); }
+.person-row {
+  display: flex; align-items: center; gap: var(--space-3); min-width: 0; min-height: 60px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border); border-radius: var(--radius-lg);
+  background: var(--color-surface); color: inherit; text-decoration: none;
+  transition: border-color var(--motion-fast) var(--ease-standard), background-color 1200ms var(--ease-out);
+}
+a.person-row:hover { border-color: var(--color-border-hover); }
+.person-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.person-name { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-weight: 600; }
+.person-name-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person-handle { color: var(--color-text-muted); font-size: var(--text-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person-count { flex: none; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--text-small); color: var(--color-text-secondary); }
+.person-row.is-pending { border-style: dashed; background: transparent; }
+.person-row.is-pending .person-name { font-weight: 500; color: var(--color-text-secondary); }
+.person-row.is-pending .avatar { opacity: .6; }
+/* Právě přidaný člen: krátce zvýrazněný, pak pozvolna splyne */
+.person-row.is-new { animation: person-new 1600ms var(--ease-out); }
+@keyframes person-new { from { border-color: var(--color-primary); background: var(--color-primary-soft); } }
+.person-row.skeleton { border-color: transparent; }
+.sk-avatar { width: 36px; height: 36px; border-radius: var(--radius-full); flex: none; }
+.person-row .sk-line { flex: 1; }
+.pill {
+  flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 8px;
+  border-radius: var(--radius-full); background: var(--color-primary-soft); color: var(--color-primary-tint);
+  font-size: var(--text-caption); font-weight: 600; letter-spacing: 0;
+}
+.people-pending { margin-top: var(--space-8); }
+.people-pending h3 { display: flex; align-items: baseline; gap: var(--space-2); font-size: var(--text-h4); font-weight: 600; }
+.people-pending h3 .count { font-family: var(--font-mono); font-size: var(--text-small); font-weight: 400; color: var(--color-text-muted); }
+.people-pending .hint { margin: var(--space-1) 0 var(--space-3); }
+.avatar-lg { width: 64px; height: 64px; font-size: var(--text-h3); }
+.person-head { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-6); min-width: 0; }
+.person-head-text { min-width: 0; }
+.person-head h2 { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-h2); font-weight: 700; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.person-head .hint { margin-top: 2px; }
+@media (prefers-reduced-motion: reduce) { .person-row.is-new { animation: none; } }

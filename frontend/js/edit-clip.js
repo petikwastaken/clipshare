@@ -35,7 +35,7 @@ function renderEditThumb() {
   let src = null;
   let note;
   if (ed.thumb?.type === "replace") {
-    ed.previewUrl = URL.createObjectURL(ed.thumb.file);
+    ed.previewUrl = blobUrl(ed.thumb.file);
     src = ed.previewUrl;
     note = `Nový obrázek: ${ed.thumb.file.name}`;
   } else if (ed.thumb?.type === "remove") {
@@ -46,9 +46,11 @@ function renderEditThumb() {
   }
   const box = $("edit-thumb-preview");
   if (src) {
-    const img = el("img", { src, alt: "" });
+    const gif = isGifUrl(src);
+    const img = el("img", gif ? { alt: "" } : { src, alt: "" });
     img.addEventListener("error", () => img.replaceWith(icon("video")), { once: true });
     box.replaceChildren(img);
+    if (gif) setupGifThumb(img, src, box); // animace jen při najetí myší
   } else {
     box.replaceChildren(icon("video"));
   }
@@ -362,7 +364,7 @@ $("edit-form").addEventListener("submit", async (e) => {
         if (f.type === "image/gif" && isGifRejected(err)) throw new ApiError("Server zatím nepřijímá animované náhledy (GIF). Použij statický snímek.", 400);
         throw err;
       }
-      patch.thumbnail_url = URL.createObjectURL(f); // presigned URL neznáme, ukážeme lokální kopii
+      patch.thumbnail_url = blobUrl(f); // presigned URL neznáme, ukážeme lokální kopii
       ed.thumb = null;
     } else if (ed.thumb?.type === "remove") {
       await api(`/api/clip/thumbnail?c=${encodeURIComponent(id)}`, { method: "DELETE" });

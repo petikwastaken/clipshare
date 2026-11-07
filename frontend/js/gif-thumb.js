@@ -10,8 +10,19 @@
 
 const gifFirstFrames = new Map(); // cesta URL → Promise<objectURL | null> (presigned URL se mění, cesta ne)
 const gifHoverOk = () => !matchMedia("(prefers-reduced-motion: reduce)").matches;
+// Lokální GIFy (blob: URL z nahrávání / úprav) koncovku nemají → evidujeme je zvlášť.
+const gifBlobUrls = new Set();
+
+// Vytvoří objectURL a u GIFu si ho zapamatuje (aby se i lokální náhled animoval jen při najetí).
+function blobUrl(blob) {
+  const u = URL.createObjectURL(blob);
+  if (blob?.type === "image/gif") gifBlobUrls.add(u);
+  return u;
+}
 
 function isGifUrl(u) {
+  if (!u) return false;
+  if (gifBlobUrls.has(u)) return true;
   try { return /\.gif$/i.test(new URL(u, location.href).pathname); } catch { return false; }
 }
 
@@ -85,7 +96,7 @@ async function fetchGifFirstFrame(url) {
 }
 
 function gifFirstFrame(url) {
-  const key = new URL(url, location.href).pathname;
+  const key = url.startsWith("blob:") ? url : new URL(url, location.href).pathname;
   let p = gifFirstFrames.get(key);
   if (!p) {
     p = fetchGifFirstFrame(url);
@@ -119,7 +130,8 @@ function setupGifThumb(img, url, hoverEl) {
   };
   const stop = () => { hovering = false; showStill(); };
 
-  img._gifStart = async () => {
+  // Sleduje se obal (hoverEl): <img> bez src má nulovou velikost a observer by ho nezachytil.
+  hoverEl._gifStart = async () => {
     still = await gifFirstFrame(url);
     if (!img.isConnected) return;
     if (still) showStill();
@@ -132,6 +144,6 @@ function setupGifThumb(img, url, hoverEl) {
   hoverEl.addEventListener("focus", () => { if (hoverEl.matches(":focus-visible")) play(); }); // ne po kliknutí myší
   hoverEl.addEventListener("blur", stop);
 
-  if (gifVisible) gifVisible.observe(img);
-  else img._gifStart();
+  if (gifVisible) { gifVisible.unobserve(hoverEl); gifVisible.observe(hoverEl); }
+  else hoverEl._gifStart();
 }

@@ -85,9 +85,22 @@ function takePendingClip() {
 $$("[data-open-upload]").forEach((b) => b.addEventListener("click", (e) => openUpload(e.currentTarget)));
 $$("[data-logout]").forEach((b) => b.addEventListener("click", (e) => logout(e.currentTarget)));
 $("load-more-btn").addEventListener("click", () => { state.autoLoadPaused = false; loadClips(false); });
-$("refresh-btn").addEventListener("click", () => {
-  if (state.route?.page === "latest") loadClips(true);
-  else { loadTags(true); loadAllClips(true); }
+// Obnovit: ikona se točí, dokud se data nenačtou (a dotočí otáčku do konce).
+$("refresh-btn").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  if (btn.classList.contains("is-spinning")) return;
+  btn.classList.add("is-spinning");
+  btn.setAttribute("aria-busy", "true");
+  const page = state.route?.page;
+  const jobs = page === "latest"
+    ? [loadClips(true)]
+    : [loadTags(true), loadAllClips(true), ...(page === "people" || page === "person" ? [loadPeople(true)] : [])];
+  await Promise.allSettled(jobs);
+  btn.removeAttribute("aria-busy");
+  const svg = btn.querySelector("svg");
+  const stop = () => btn.classList.remove("is-spinning");
+  if (!svg || matchMedia("(prefers-reduced-motion: reduce)").matches) stop();
+  else { svg.addEventListener("animationiteration", stop, { once: true }); setTimeout(stop, 1000); }
 });
 $("player-edit").addEventListener("click", () => {
   const clip = playerClip;

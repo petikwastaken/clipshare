@@ -137,6 +137,11 @@ ALLOWED_CORS_ORIGINS = [
 CLIENT_ID = os.environ["DISCORD_CLIENT_ID"]
 CLIENT_SECRET = os.environ["DISCORD_CLIENT_SECRET"]
 
+# ADMIN_UID: Discord UID uživatele, který smí volat admin endpointy.
+# Používá se např. v `POST /api/user` (`users.py`) pro přidání do whitelistu.
+# Musí být v .env; bez něj admin endpointy spadnou při přístupu k config.ADMIN_UID.
+ADMIN_UID = os.environ["ADMIN_UID"]
+
 # Discord API endpointy. Tyhle se mění jen výjimečně.
 DISCORD_AUTHORIZE_URL = "https://discord.com/oauth2/authorize"
 DISCORD_TOKEN_URL = "https://discord.com/api/oauth2/token"

@@ -2,7 +2,7 @@
 
 > Tento dokument je zdroj pravdy pro frontend. Popisuje všechny existující endpointy, auth, cookies, datové typy, chybové stavy a doporučené flow.
 >
-> Backend je Flask aplikace v `backend.py`. Konfigurace (env proměnné, DB pool, R2 klient) je v `config.py`. Frontend je statická SPA v `frontend/spa.html`.
+> Backend je Flask aplikace rozdělená do blueprintů (`backend.py`, `users.py`, `clips.py`, `uploads.py`, `tags.py`, `shares.py`, `thumbnails.py`, `health.py`). Konfigurace (env proměnné, DB pool, R2 klient) je v `config.py`. Frontend je statická SPA v `frontend/spa.html`.
 > API nemá verzování (`/v1`), cesty jsou přímo v rootu.
 
 ---
@@ -41,8 +41,8 @@
 4. Všechna API volání posílat s `credentials: "include"`.
 5. Neposílat žádný `Authorization` header. Autentizace je pouze cookie `relace`.
 6. Login řešit navigací na `GET /login`, ne přes `fetch`.
-7. Po úspěšném loginu backend přesměruje na `FRONTEND_URL`; FE si znovu zavolá `/api/me`.
-8. Chyby z `GET /callback` přijdou jako query param `?error=...` na `FRONTEND_URL`; `POST /callback` vrací JSON chybu.
+7. Po úspěšném loginu backend přesměruje na `SPA_PAGE_URL` (`{SPA_REDIRECT_URL}/spa.html`); FE si znovu zavolá `/api/me`.
+8. Chyby z `GET /callback` přijdou jako query param `?error=...` na `SPA_PAGE_URL`; `POST /callback` vrací JSON chybu.
 9. `POST /callback` je určený pro Discord Activity a bere `{ "code": "..." }`.
 
 ### 1.2 Minimální auth kontrola
@@ -114,22 +114,22 @@ async function api(path, options = {}) {
 | `API_BASE_URL` | Origin backendu, kam FE posílá API volání | `https://api.clipshare.tech` |
 | `SPA_BASE_URL` | Origin frontendu/SPA | `https://clipshare.tech` |
 | `PUBLIC_BASE_URL` | Veřejný origin backendu, používá se pro share odkazy a média | `https://api.clipshare.tech` |
-| `FRONTEND_URL` | Kam backend přesměruje po loginu nebo s chybou | `https://clipshare.tech` |
-| `SPA_REDIRECT_URL` | Kam backend přesměruje share stránku a odkud bere placeholder obrázky | `https://clipshare.tech` |
+| `FRONTEND_URL` | Origin frontendu pro CORS | `https://clipshare.tech` |
+| `SPA_REDIRECT_URL` | Základ pro `SPA_PAGE_URL`, 404 stránku a placeholder obrázky | `https://clipshare.tech` |
 | `REDIRECT_URI` | URL, kterou Discord volá po schválení loginu | `https://api.clipshare.tech/callback` |
 
-### 2.2 Lokální vývoj
+### 2.2 Prostředí a `.env`
 
-Aktuální `.env` v repozitáři používá:
+Příklad produkčního `.env`:
 
 ```env
-PUBLIC_BASE_URL=https://127.0.0.1:5000
-SPA_REDIRECT_URL=https://127.0.0.1:8080
-FRONTEND_URL=https://127.0.0.1:8080
-REDIRECT_URI=https://127.0.0.1:8080
+PUBLIC_BASE_URL=https://api.clipshare.tech
+SPA_REDIRECT_URL=https://clipshare.tech
+FRONTEND_URL=https://clipshare.tech
+REDIRECT_URI=https://api.clipshare.tech/callback
 ```
 
-> Pozor: `REDIRECT_URI` v aktuálním `.env` míří na frontend (`:8080`), ale OAuth callback route je na backendu (`/callback`). Discord musí volat backendový callback. Pro produkci nastav `REDIRECT_URI=https://api.clipshare.tech/callback`. Lokálně musí mířit na backend, např. `https://127.0.0.1:5000/callback`, nebo na proxy, která `/callback` přeposílá na backend.
+> `REDIRECT_URI` musí vždy mířit na backendový `/callback`, ne na frontend. Lokálně použij např. `https://127.0.0.1:5000/callback`, nebo proxy, která `/callback` přeposílá na backend.
 
 ### 2.3 CORS
 
@@ -137,13 +137,15 @@ Backend povoluje credentials pouze z těchto originů:
 
 ```text
 FRONTEND_URL
-http://127.0.0.1:8000
-http://localhost:8000
+https://clipshare.tech
+https://www.clipshare.tech
+https://127.0.0.1:8080
+https://localhost:8080
 http://127.0.0.1:8080
 http://localhost:8080
 ```
 
-`FRONTEND_URL` je v aktuálním `.env` nastaven na `https://127.0.0.1:8080`.
+`FRONTEND_URL` je v produkčním `.env` nastaven na `https://clipshare.tech`.
 
 Pokud FE poběží na jiném originu, musí se přidat do `ALLOWED_CORS_ORIGINS` v `config.py`. CORS s credentials nejde kombinovat s `*`.
 
@@ -170,7 +172,7 @@ V Discord API je to přesně takto:
 | Pole | Význam | Příklad |
 |---|---|---|
 | `username` | Unikátní Discord handle. Používá se pro `@mention`, nemá mezery. | `petik` |
-| `global_name` | Zobrazované jméno (display name). Může obsahovat mezery, diakritiku a emoji. Může být `null`. | `Petík 🎮` |
+| `global_name` | Zobrazované jméno (display name). Může obsahovat mezery, diakritiku a emoji. V Discord API může být `null`, v DB je ale `NOT NULL`. | `Petík 🎮` |
 
 Pro FE platí:
 
@@ -247,10 +249,11 @@ a zároveň smaže cookie `relace`.
 - Klasický web používá `GET /callback` s query parametrem `code`.
 - Discord Activity používá `POST /callback` s JSON tělem `{ "code": "..." }`.
 - Backend po úspěšném loginu vytvoří náhodný token, uloží jeho SHA-256 hash do tabulky `sessions` a pošle klientovi cookie `relace`.
-- Cookie je `HttpOnly`, `SameSite=Lax`, aktuálně `Secure=False`, `Path=/`, `Max-Age=86400` (24 hodin).
+- Webový login (`GET /callback`) nastaví cookie `HttpOnly`, `SameSite=Lax`, `Secure=False`, `Path=/`, `Max-Age=86400` (24 hodin).
+- Activity login (`POST /callback`) nastaví cookie `HttpOnly`, `SameSite=None`, `Secure=True`, `Partitioned=True`, `Path=/`, `Max-Age=86400`.
 - Session v DB má klouzavé prodloužení na 24 hodin při každém authenticated requestu.
 - FE nemůže cookie číst z JS. Stav přihlášení zjišťuje přes `GET /api/me`.
-- `POST /callback` je připravený pro Activity, ale cookie `SameSite=Lax` zatím není plná Activity podpora v iframe. Pro plné Activity bude potřeba `SameSite=None; Secure; Partitioned`, nebo bearer token.
+- Při `401` backend maže cookie v obou variantách (`Lax` i `None/Partitioned`).
 
 ### 4.2 Povinné chování FE
 
@@ -270,7 +273,10 @@ Bez `credentials: "include"` backend nebude mít cookie a vrátí `401`.
 Chráněné (`@login_required`) jsou tyto endpointy:
 
 - `/api/me`
+- `/api/users`
 - `/api/user/<discord_uid>`
+- `POST /api/user` (jen admin)
+- `POST /api/user/logouteverywhere`
 - `/api/clips/latest`
 - `/api/upload/*`
 - `/api/clip/*`
@@ -305,7 +311,7 @@ GET {API_BASE_URL}/login
 4. Backend vymění `code` za Discord access token. U GET posílá i `redirect_uri`.
 5. Backend ověří, že `discord_uid` uživatele existuje v tabulce `users`.
 6. Pokud existuje, uloží/aktualizuje `username`, `global_name`, `avatar_hash`, vytvoří session a nastaví cookie `relace`.
-7. Backend přesměruje na `FRONTEND_URL`.
+7. Backend přesměruje na `SPA_PAGE_URL` (`{SPA_REDIRECT_URL}/spa.html`).
 8. FE znovu zavolá `GET /api/me`.
 
 ### 4.5 Discord Activity login flow (POST)
@@ -371,16 +377,18 @@ Poznámky:
 
 - `POST /callback` nevrací redirect. Vrací JSON.
 - `POST /callback` nepoužívá `redirect_uri`. To odpovídá oficiálnímu Activity token exchange vzoru.
-- Cookie `relace` se nastaví i u POST, ale aktuálně s `SameSite=Lax`. Pro plné fungování v Activity iframe to později nebude stačit.
-- Pro plné Activity bude potřeba vyřešit `SameSite=None; Secure; Partitioned` cookie na `{clientId}.discordsays.com`, nebo použít bearer token.
+- Cookie `relace` se u POST nastavuje jako `SameSite=None; Secure; Partitioned`, aby fungovala v Activity iframe.
+- Pokud Activity cookie v některém prostředí nefunguje, je alternativou vracet token v JSON a používat `Authorization: Bearer <token>`; backend tuto variantu zatím neimplementuje.
 
 ### 4.6 Callback chyby
 
 U `GET /callback` backend při chybě přesměruje na:
 
 ```text
-{FRONTEND_URL}?error=<kód>
+{SPA_PAGE_URL}?error=<kód>
 ```
+
+např. `https://clipshare.tech/spa.html?error=not_allowed`.
 
 U `POST /callback` backend vrátí JSON:
 
@@ -416,7 +424,34 @@ Cookie: relace=...
 }
 ```
 
-Backend smaže session z DB a smaže cookie. Pokud už session neexistuje, vrátí `401` s `{"authenticated": false}`.
+Backend smaže aktuální session z DB a smaže cookie. Pokud už session neexistuje, vrátí `401` s `{"authenticated": false}`.
+
+### 4.8 Logout ze všech zařízení
+
+```http
+POST /api/user/logouteverywhere
+Cookie: relace=...
+```
+
+Endpoint nemá tělo ani UID v URL. UID vezme z aktuální session, smaže všechny sessions tohoto uživatele a v tomto prohlížeči smaže cookie přes `clear_session_cookie()`.
+
+**Úspěch `200`:**
+
+```json
+{
+  "message": "Byli jste odhlášeni ze všech zařízení.",
+  "discord_uid": "123456789012345678",
+  "revoked_sessions": 2
+}
+```
+
+**Chyby:**
+
+| Status | Význam |
+|---|---|
+| `401` | Nepřihlášený nebo session neexistuje. |
+
+Ostatní zařízení dostanou při dalším requestu `401` a cookie si smažou samy. Pro odhlášení jen aktuálního prohlížeče použij `POST /logout`.
 
 ---
 
@@ -431,7 +466,10 @@ Backend smaže session z DB a smaže cookie. Pokud už session neexistuje, vrát
 | `POST` | `/callback` | ne | Activity Discord OAuth callback, nastaví cookie a vrátí JSON. |
 | `POST` | `/logout` | ano | Odhlášení. |
 | `GET` | `/api/me` | ano | Info o přihlášeném uživateli. |
+| `GET` | `/api/users` | ano | Seznam všech uživatelů. |
 | `GET` | `/api/user/<discord_uid>` | ano | Profil uživatele podle Discord UID. |
+| `POST` | `/api/user` | ano + admin | Přidání uživatele do whitelistu podle Discord UID. |
+| `POST` | `/api/user/logouteverywhere` | ano | Odhlášení přihlášeného uživatele ze všech zařízení. |
 | `GET` | `/api/clips/latest` | ano | Seznam nejnovějších klipů s ownerem a tagy. |
 | `POST` | `/api/upload/start` | ano | Start multipart uploadu. |
 | `POST` | `/api/upload/part-url` | ano | Presigned URL pro jednu část uploadu. |
@@ -503,7 +541,8 @@ Ověří přihlášení a vrátí profil.
 Poznámky:
 
 - `id` je Discord UID jako string.
-- `global_name` může být `null`, pokud ho Discord nevrátí.
+- U uživatele přidaného přes `POST /api/user` mají `username` i `global_name` do prvního přihlášení hodnotu `"Uživatel se ještě nepřihlásil"`.
+- `global_name` je v DB `NOT NULL`, takže API vrací vždy string (ne `null`).
 - `avatar_url` je vždy sestavená URL, i pro default Discord avatar.
 - Při `401` backend maže cookie `relace`.
 
@@ -543,6 +582,95 @@ Použití ve FE:
 - `/api/clip/info` vrací `owner_discord_uid`, ale ne owner profil.
 - Pokud chceš u detailu klipu avatar majitele, zavolej `/api/user/<owner_discord_uid>`.
 - `/api/clips/latest` už owner profil obsahuje, tam není potřeba dalšího volání.
+
+### 6.3 `GET /api/users`
+
+Vrátí seznam všech uživatelů ve whitelistu.
+
+**Auth:** ano, stačí být přihlášený
+
+**Request:** žádné parametry.
+
+**Úspěch `200`:**
+
+```json
+[
+  {
+    "id": "123456789012345678",
+    "username": "petik",
+    "global_name": "Petík",
+    "avatar_url": "https://cdn.discordapp.com/avatars/123456789012345678/abc123.png?size=256"
+  },
+  {
+    "id": "987654321098765432",
+    "username": "Uživatel se ještě nepřihlásil",
+    "global_name": "Uživatel se ještě nepřihlásil",
+    "avatar_url": "https://cdn.discordapp.com/embed/avatars/0.png"
+  }
+]
+```
+
+**Chyby:**
+
+| Status | Význam |
+|---|---|
+| `401` | Nepřihlášený. |
+
+Poznámky:
+
+- Vrací pole, ne objekt s klíčem `users`.
+- Řazení je podle `username`, při shodě podle `discord_uid`.
+- Bez paginace; načte všechny uživatele.
+- Každý objekt má stejný tvar jako `GET /api/user/<discord_uid>`.
+- Placeholder uživatelé přidaní přes `POST /api/user` jsou ve výpisu také.
+
+### 6.4 `POST /api/user`
+
+Přidá uživatele do whitelistu podle Discord UID. Tím se danému účtu povolí login, i když se ještě nikdy nepřihlásil.
+
+**Auth:** ano + admin
+
+Admin je Discord UID z env proměnné `ADMIN_UID` (v backendu `config.ADMIN_UID`).
+
+**Body:**
+
+```json
+{
+  "discord_uid": "123456789012345678"
+}
+```
+
+`discord_uid` posílej jako **string** – Discord snowflake přesahuje bezpečnou přesnost JS čísel. Backend toleruje i číslo, ale string je správně.
+
+**Úspěch `201`:**
+
+```json
+{
+  "message": "Uživatel byl přidán.",
+  "user": {
+    "id": "123456789012345678",
+    "username": "Uživatel se ještě nepřihlásil",
+    "global_name": "Uživatel se ještě nepřihlásil",
+    "avatar_url": "https://cdn.discordapp.com/embed/avatars/0.png"
+  }
+}
+```
+
+**Chyby:**
+
+| Status | Význam |
+|---|---|
+| `400` | Chybí `discord_uid`, není číselné nebo je příliš dlouhé. |
+| `401` | Nepřihlášený. |
+| `403` | Přihlášený uživatel není admin (`ADMIN_UID`). |
+| `409` | Uživatel s tímto Discord UID už existuje. |
+| `500` | Uživatele se nepodařilo přidat. |
+
+Poznámky:
+
+- `username` i `global_name` jsou v DB `NOT NULL`; do prvního loginu drží placeholder `"Uživatel se ještě nepřihlásil"`.
+- Při prvním přihlášení `/callback` hodnoty přepíše skutečnými údaji z Discordu.
+- Endpoint je určený pro admin UI; UID admina se neposílá v requestu, backend ho bere z env.
 
 ---
 
@@ -620,8 +748,9 @@ Poznámky:
 - Vrací i soukromé klipy. Neexistuje filtr `can_be_public`.
 - Nevrací `storage_key` ani interní `id`.
 - `thumbnail_url` je buď presigned S3 URL s platností 1 hodina, nebo fallback:
-  - veřejný klip bez thumbnailu → `DEFAULT_THUMBNAIL_URL`
-  - soukromý klip bez thumbnailu → `PRIVATE_PLACEHOLDER_URL`
+  - klip bez `thumbnail_key` → `DEFAULT_THUMBNAIL_URL` (i soukromý),
+  - chyba presignu u veřejného klipu → `DEFAULT_THUMBNAIL_URL`,
+  - chyba presignu u soukromého klipu → `PRIVATE_PLACEHOLDER_URL`.
 - `owner` je vždy objekt. Jeho pole mohou být `null`, pokud v DB chybí uživatel.
 - Pro další stránku použij `uploaded_at` posledního klipu jako `created_before`.
 - Prázdný výsledek je `[]`, ne `404`.
@@ -1259,7 +1388,7 @@ Poznámky:
 - Jeden klip má ideálně jeden aktivní share link. `POST /api/clip/share` vrací existující nejnovější token, nebo vytvoří nový.
 - `DELETE /api/clip/share?c={public_id}` zruší všechny share odkazy klipu. Může ho volat jen vlastník klipu.
 - Share URL má tvar `{PUBLIC_BASE_URL}/s/{token}`.
-- `GET /s/{token}` je SSR HTML pro Discord embed. Prohlížeč se z něj přesměruje do SPA na `{SPA_REDIRECT_URL}/?s={token}`.
+- `GET /s/{token}` je SSR HTML pro Discord embed. Prohlížeč se z něj přesměruje do SPA na `{SPA_PAGE_URL}?s={token}` (tedy `{SPA_REDIRECT_URL}/spa.html?s={token}`).
 - SPA si na share stránce zavolá `GET /s/{token}/info`.
 - Veřejný klip může streamovat kdokoliv přes `/s/{token}/stream`.
 - Soukromý klip vyžaduje login. Share info vrátí `public_id`, FE se přihlásí a přehraje přes `/api/clip/stream?c={public_id}`.
@@ -1427,7 +1556,7 @@ Chování:
 
 - Neplatný token → `302` na `{SPA_REDIRECT_URL}/404.html`.
 - Platný token → HTML s OG meta a Discord component embed.
-- Prohlížeč se z HTML okamžitě přesměruje na `{SPA_REDIRECT_URL}/?s={token}`.
+- Prohlížeč se z HTML okamžitě přesměruje na `{SPA_PAGE_URL}?s={token}`.
 - `Cache-Control: no-store, max-age=0`.
 - `X-Robots-Tag: noindex`.
 - Veřejný klip: embed obsahuje stream URL a thumbnail.
@@ -1491,7 +1620,7 @@ Thumbnail se nahrává přes backend. Frontend pošle soubor jako `multipart/for
 }
 ```
 
-`ext` je volitelný, default `jpg`. Povolené: `jpg`, `jpeg`, `png`, `webp`.
+`ext` je volitelný, default `jpg`. Povolené: `jpg`, `jpeg`, `png`, `webp`, `gif`.
 
 **Úspěch `200`:**
 
@@ -1525,7 +1654,7 @@ Přijme thumbnail jako `multipart/form-data`, nahraje ho do R2 a uloží `thumbn
 |---|---|
 | `public_id` | UUID klipu. |
 | `key` | Klíč z `POST /api/clip/thumbnail/url`, např. `thumbnails/uuid.jpg`. |
-| `file` | Obrázek (jpg/png/webp). |
+| `file` | Obrázek (jpg/jpeg/png/webp/gif). |
 
 **Úspěch `200`:**
 
@@ -1646,7 +1775,7 @@ async function deleteThumbnail(publicId) {
 
 **Auth:** ne
 
-Zkusí `SELECT 1` do DB.
+Zkusí `SELECT 1` do DB a `head_bucket` na R2.
 
 **Úspěch `200`:**
 
@@ -1678,13 +1807,13 @@ Poznámky:
 | Status | Význam | Doporučené chování FE |
 |---|---|---|
 | `200` | OK | Zpracovat data. |
-| `201` | Created | Tag vytvořen. |
+| `201` | Created | Tag nebo uživatel vytvořen. |
 | `302` | Redirect | U `/s/*`, `/login`, `GET /callback`, thumbnail redirectů nechat prohlížeč sledovat. |
 | `400` | Bad Request | Zobrazit chybu validace, neopakovat stejný request bez opravy. U `POST /callback` chybí `code`. |
 | `401` | Unauthorized | Uživatel není přihlášený. Zobrazit login, vyčistit stav. |
-| `403` | Forbidden | Uživatel nemá oprávnění (delete cizího klipu, zrušení share cizího klipu, `POST /callback` uživatel není v `users`). |
+| `403` | Forbidden | Uživatel nemá oprávnění (delete cizího klipu, zrušení share cizího klipu, `POST /api/user` bez admina, `POST /callback` uživatel není v `users`). |
 | `404` | Not Found | Klip/tag/share neexistuje. Zobrazit 404 stav. |
-| `409` | Conflict | Duplicitní tag nebo race při delete. Obnovit data. |
+| `409` | Conflict | Duplicitní tag, duplicitní uživatel (`POST /api/user`) nebo race při delete. Obnovit data. |
 | `500` | Server Error | Zobrazit obecnou chybu, případně retry. |
 | `502` | Bad Gateway | R2/S3 chyba nebo selhání Discord token exchange/profilu. Zobrazit chybu úložiště nebo loginu. |
 | `503` | Service Unavailable | Health/DB nedostupné. |
@@ -1729,8 +1858,10 @@ try {
 | `profile` | „Nepodařilo se načíst tvůj Discord profil.“ |
 | `401` | „Nejsi přihlášený.“ |
 | `403` delete | „Tento klip může smazat jen jeho majitel.“ |
+| `403` admin | „Tuto akci může provést jen admin.“ |
 | `404` klip | „Klip neexistuje nebo byl smazán.“ |
 | `409` tag | „Tag s tímto názvem už existuje.“ |
+| `409` user | „Uživatel už existuje.“ |
 
 ---
 
@@ -1815,6 +1946,14 @@ try {
 | Soukromý klip – login CTA | žádný endpoint, jen UI |
 | Soukromý klip po loginu | `GET /api/clip/stream?c=<public_id>` |
 | Soukromý klip – metadata po loginu | `GET /api/clip/info?c=<public_id>` |
+
+### 15.8 Uživatelé
+
+| Akce | Endpoint |
+|---|---|
+| Seznam všech uživatelů | `GET /api/users` |
+| Přidat uživatele podle Discord UID (admin) | `POST /api/user` |
+| Odhlásit se ze všech zařízení | `POST /api/user/logouteverywhere` |
 
 ---
 
@@ -1973,6 +2112,34 @@ if (!res.ok) {
 }
 ```
 
+### 16.14 Přidání uživatele (admin)
+
+```bash
+curl -sS \
+  -X POST \
+  -H "Cookie: $COOKIE" \
+  -H "Content-Type: application/json" \
+  -d '{"discord_uid":"123456789012345678"}' \
+  "https://api.clipshare.tech/api/user"
+```
+
+### 16.15 Logout ze všech zařízení
+
+```bash
+curl -sS \
+  -X POST \
+  -H "Cookie: $COOKIE" \
+  "https://api.clipshare.tech/api/user/logouteverywhere"
+```
+
+### 16.16 Seznam uživatelů
+
+```bash
+curl -sS \
+  -H "Cookie: $COOKIE" \
+  "https://api.clipshare.tech/api/users"
+```
+
 ---
 
 ## 17. Databázové předpoklady a env proměnné
@@ -1981,8 +2148,8 @@ if (!res.ok) {
 
 | Tabulka | Význam |
 |---|---|
-| `users` | Discord uživatelé. `discord_uid` primary key, `username`, `global_name`, `avatar_hash`. |
-| `sessions` | Aktivní session. `discord_uid`, `token_hash`, `expires_at`, `last_used_at`, `ip_address`, `user_agent`. |
+| `users` | Discord uživatelé. `discord_uid` primary key, `username`, `global_name`, `avatar_hash`, `created_at`, `updated_at`, `avatar_url`. |
+| `sessions` | Aktivní session. `id`, `discord_uid`, `token_hash`, `created_at`, `expires_at`, `last_used_at`, `ip_address`, `user_agent`. |
 | `clips` | Klipy. `id`, `public_id`, `owner_discord_uid`, `title`, `description`, `storage_key`, `thumbnail_key`, `duration`, `can_be_public`, `clipped_at`, `uploaded_at`, `uploaded_via`, `start_time`, `end_time`, `filename`, `status`. |
 | `tags` | Tagy. `id`, `label`, `category`, `text_color`, `background_color`. |
 | `clips_tags` | Vazba klip–tag. `clip_id`, `tag_id`. |
@@ -1993,8 +2160,9 @@ if (!res.ok) {
 - `users.discord_uid` je primární klíč (tedy unikátní).
 - `users.username` je unikátní Discord handle z API, ne display name.
 - `users.global_name` je Discord display name. Může obsahovat mezery, diakritiku a emoji.
+- `users.username` i `users.global_name` jsou `NOT NULL`. Při přidání přes `POST /api/user` se do nich uloží placeholder `"Uživatel se ještě nepřihlásil"`; `/callback` je při prvním loginu přepíše.
 - `users` obsahuje `avatar_hash`, ne `avatar_url`. URL se počítá v backendu.
-- `global_name` může být v Discord API `null`. Pokud je v DB `NOT NULL`, je potřeba fallback `global_name or username` nebo nullable sloupec.
+- Discord může vrátit `global_name=null`; s aktuálním `NOT NULL` schématem by zápis v `/callback` selhal. FE by měl proto počítat s placeholderem, ne s `null`.
 - `clips.public_id` je UUID a je unikátní.
 - `clips.storage_key` je NOT NULL.
 - `share_links.token` je unikátní.
@@ -2003,7 +2171,7 @@ if (!res.ok) {
 
 ### 17.3 Env proměnné
 
-Proměnné se načítají v `config.py` pomocí `load_dotenv(".env", override=True)`. Pro změny CORS uprav `ALLOWED_CORS_ORIGINS` v `config.py`.
+Proměnné se načítají v `config.py` z kořenového `.env` pomocí `load_dotenv(SCRIPT_DIR.parent / ".env", override=True)`. Pro změny CORS uprav `ALLOWED_CORS_ORIGINS` v `config.py`.
 
 | Proměnná | Povinná | Význam |
 |---|---|---|
@@ -2014,10 +2182,11 @@ Proměnné se načítají v `config.py` pomocí `load_dotenv(".env", override=Tr
 | `R2_BUCKET` | ano | R2 bucket name. |
 | `DISCORD_CLIENT_ID` | ano | Discord OAuth client ID. |
 | `DISCORD_CLIENT_SECRET` | ano | Discord OAuth client secret. |
-| `FRONTEND_URL` | doporučeno | Kam redirectovat po loginu/chybě. |
+| `ADMIN_UID` | ano pro správu uživatelů | Discord UID admina, který smí volat `POST /api/user`. |
+| `FRONTEND_URL` | doporučeno | Origin frontendu pro CORS. |
 | `REDIRECT_URI` | ano | Discord OAuth callback, musí mířit na backend `/callback`. |
 | `PUBLIC_BASE_URL` | doporučeno | Základ pro share URL a média. |
-| `SPA_REDIRECT_URL` | doporučeno | Základ pro redirect share stránky a placeholderů. |
+| `SPA_REDIRECT_URL` | doporučeno | Základ pro `SPA_PAGE_URL`, 404 stránku a placeholder obrázky. |
 | `EMBED_PRESIGN_TTL` | ne | Platnost share stream/thumbnail URL, default `604800`. |
 | `EMBED_ACCENT_COLOR_PUBLIC` | ne | Barva embedu pro veřejný klip. |
 | `EMBED_ACCENT_COLOR_PRIVATE` | ne | Barva embedu pro soukromý klip. |
@@ -2055,15 +2224,15 @@ To znamená, že jakýkoliv přihlášený uživatel může číst a upravovat c
 
 ### 18.2 Žádná registrace
 
-`GET /callback` i `POST /callback` povolí jen Discord UID, který už existuje v tabulce `users`. Není zde žádný endpoint pro registraci ani správu uživatelů. Uživatele je potřeba přidat do DB ručně.
+`GET /callback` i `POST /callback` povolí jen Discord UID, který už existuje v tabulce `users`. Samoregistrace neexistuje. Uživatele přidává admin přes `POST /api/user` (nebo ručně do DB). Seznam uživatelů vrací `GET /api/users` všem přihlášeným uživatelům.
 
 ### 18.3 Žádné CSRF tokeny
 
-Backend nemá CSRF tokeny. Spoléhá na `SameSite=Lax` cookie a CORS s credentials. FE by neměl vytvářet cross-site formuláře na API.
+Backend nemá CSRF tokeny. Spoléhá na cookie (web `SameSite=Lax`, Activity `SameSite=None; Secure; Partitioned`) a CORS s credentials. FE by neměl vytvářet cross-site formuláře na API.
 
-### 18.4 Cookie `Secure=False`
+### 18.4 Cookie podle login flow
 
-Aktuálně je cookie nastavená s `secure=False`, aby fungovala na lokálním HTTP/HTTPS routeru bez certifikátů. V produkci na HTTPS by měla být `secure=True`.
+Webový `GET /callback` nastavuje `SameSite=Lax; Secure=False` (funguje i na lokálním HTTP/HTTPS routeru). Activity `POST /callback` nastavuje `SameSite=None; Secure=True; Partitioned=True`, jak vyžaduje iframe Discord Activity.
 
 ### 18.5 Rate limiting
 
@@ -2079,7 +2248,7 @@ Cesty neobsahují `/v1`. Při breaking change je potřeba upravit FE i dokumenta
 - `parts` max. 10000.
 - Backend nekontroluje velikost částí ani celkového videa.
 - R2 musí mít správně nastavené CORS pro `PUT` a expose `ETag`.
-- Thumbnail max. 1 MiB, pouze `jpg/jpeg/png/webp`, `Content-Type` musí být `image/*`.
+- Thumbnail max. 1 MiB, pouze `jpg/jpeg/png/webp/gif`; `Content-Type` se odvozuje z přípony klíče.
 
 ### 18.8 Neplatné UUID
 
@@ -2099,14 +2268,9 @@ Některé endpointy validují UUID (`/api/clip/info`, `/api/clip/delete`, `/api/
 
 ### 18.12 Discord Activity a cookies
 
-`POST /callback` je připravený pro Activity token exchange, ale aktuální cookie `relace` má `SameSite=Lax` a `Secure=False`. To stačí pro klasický webový redirect login, ale ne pro plné přihlášení v Discord Activity iframe.
+`POST /callback` používá Activity token exchange a nastavuje cookie `relace` jako `SameSite=None; Secure; Partitioned`, aby fungovala v Discord Activity iframe. Webový `GET /callback` používá `SameSite=Lax; Secure=False`.
 
-Pro plné Activity bude potřeba jedna z těchto cest:
-
-- nastavit cookie `SameSite=None; Secure; Partitioned` s doménou `{clientId}.discordsays.com`,
-- nebo vracet token v JSON a používat `Authorization: Bearer <token>` pro API requesty.
-
-Dokud to není vyřešené, ber `POST /callback` jako připravený backend krok, ne jako kompletní Activity přihlášení.
+Pokud v konkrétním Activity prostředí cookie nefunguje, je alternativou vracet token v JSON a používat `Authorization: Bearer <token>`; backend tuto variantu zatím neimplementuje.
 
 ---
 
@@ -2119,7 +2283,10 @@ Dokud to není vyřešené, ber `POST /callback` jako připravený backend krok,
 - [ ] Callback chyby u `POST /callback` se čtou z JSON pole `error`.
 - [ ] Activity login volá `POST /callback` s `{ code }` a `credentials: "include"`.
 - [ ] Jméno se zobrazuje jako `global_name || username`; handle jako `@username`.
-- [ ] Logout je `POST /logout`, potom reset stavu a login UI.
+- [ ] Logout aktuálního prohlížeče je `POST /logout`, potom reset stavu a login UI.
+- [ ] Logout ze všech zařízení je `POST /api/user/logouteverywhere`.
+- [ ] Seznam uživatelů se načítá přes `GET /api/users` (stačí přihlášení).
+- [ ] Admin UI pro přidání uživatele používá `POST /api/user` a počítá s `403`/`409`.
 - [ ] Seznam klipů používá `GET /api/clips/latest` a umí stránkovat přes `created_before`.
 - [ ] Thumbnail v seznamu bere z `clip.thumbnail_url`.
 - [ ] Owner v seznamu bere z `clip.owner`.

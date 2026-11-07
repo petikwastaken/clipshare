@@ -119,6 +119,23 @@ function createClipPlayer(root, { editable = false, onTrimChange = null } = {}) 
   const limited = () => !editable && s.trimmed && s.mode === "trim";
   const domain = () => (limited() ? [s.start, s.end] : [0, dur()]);
 
+  // Přepnutí ořez ↔ celá osa se animuje plynule: vykreslený rozsah osy se
+  // v JS posouvá k cílovému (všechny prvky osy v jednom snímku spolu, bez CSS
+  // přechodů, které by se při přehrávání restartovaly každý snímek).
+  // Logika (posun, klávesy) používá vždy cílový rozsah domain().
+  const VIEW_MS = 300;
+  const reduceMotion = matchMedia?.("(prefers-reduced-motion: reduce)");
+  let viewAnim = null; // { from: [a, b], t0 }
+  function viewDomain() {
+    const to = domain();
+    if (!viewAnim) return to;
+    const t = (performance.now() - viewAnim.t0) / VIEW_MS;
+    if (t >= 1) { viewAnim = null; return to; }
+    const k = 1 - Math.pow(1 - t, 3); // ease-out
+    const [fa, fb] = viewAnim.from;
+    return [fa + (to[0] - fa) * k, fb + (to[1] - fb) * k];
+  }
+
   function recompute() {
     const d = dur();
     if (d && (!s.end || s.end > d)) s.end = d;
@@ -145,16 +162,18 @@ function createClipPlayer(root, { editable = false, onTrimChange = null } = {}) 
 
   function render() {
     const d = dur();
+    const [va, vb] = viewDomain();
     const [a, b] = domain();
-    const span = b - a;
-    const pct = (x) => (span > 0 ? clamp(((x - a) / span) * 100, 0, 100) : 0);
+    const span = vb - va;
+    const pct = (x) => (span > 0 ? clamp(((x - va) / span) * 100, 0, 100) : 0);
     const cur = video.currentTime || 0;
     const fullView = !limited();
-    const showOut = editable || (fullView && s.trimmed);
+    // V režimu ořezu leží tmavé části mimo rozsah osy (šířka 0), při animaci vyjedou.
+    const showOut = editable || s.trimmed;
 
     outL.style.width = showOut ? `${pct(s.start)}%` : "0%";
     outR.style.width = showOut ? `${100 - pct(s.end || d)}%` : "0%";
-    markS.hidden = markE.hidden = !(showOut && s.trimmed && !editable);
+    markS.hidden = markE.hidden = !(s.trimmed && !editable && (fullView || viewAnim));
     markS.style.left = `${pct(s.start)}%`;
     markE.style.left = `${pct(s.end)}%`;
     progress.style.width = `${pct(cur)}%`;
@@ -205,14 +224,15 @@ function createClipPlayer(root, { editable = false, onTrimChange = null } = {}) 
     }
   }
 
-  // Přepnutí ořez ↔ celá osa (s krátkou animací osy).
+  // Přepnutí ořez ↔ celá osa (s plynulou animací osy).
   function setMode(mode) {
     if (s.mode === mode) return;
+    const from = viewDomain();
     s.mode = mode;
-    wrap.classList.add("is-switching");
-    setTimeout(() => wrap.classList.remove("is-switching"), 260);
+    viewAnim = reduceMotion?.matches ? null : { from, t0: performance.now() };
     if (limited() && (video.currentTime < s.start || video.currentTime > s.end)) video.currentTime = s.start;
     render();
+    if (viewAnim && !raf) raf = requestAnimationFrame(tick);
   }
 
   function enforceLimits() {
@@ -223,7 +243,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null } = {}) 
   function tick() {
     enforceLimits();
     render();
-    raf = !video.paused ? requestAnimationFrame(tick) : 0;
+    raf = !video.paused || viewAnim ? requestAnimationFrame(tick) : 0;
   }
 
   function seekTo(t) {
@@ -472,6 +492,16 @@ function createClipPlayer(root, { editable = false, onTrimChange = null } = {}) 
     });
   }
 
+  // GIF jako plakát by se přehrával pořád → použije se jen jeho první snímek.
+  let posterSeq = 0;
+  function setPoster(url) {
+    const seq = ++posterSeq;
+    video.removeAttribute("poster");
+    if (!url) return;
+    if (!isGifUrl(url)) { video.poster = url; return; }
+    gifFirstFrame(url).then((still) => { if (still && seq === posterSeq) video.poster = still; });
+  }
+
   render();
 
   return {
@@ -481,6 +511,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null } = {}) 
       s.end = Number(end) > s.start ? Number(end) : 0;
       s.duration = Math.max(Number(duration) || 0, s.end); // nikdy kratší než konec ořezu
       s.mode = "trim";
+      viewAnim = null;
       s.ready = true;
       s.autoplay = autoplay;
       s.previewing = false;
@@ -488,15 +519,16 @@ function createClipPlayer(root, { editable = false, onTrimChange = null } = {}) 
       s.initStart = s.start;
       s.initEnd = s.end;
       setStatus(null);
-      if (poster) video.poster = poster; else video.removeAttribute("poster");
+      setPoster(poster);
       video.src = src;
       render();
     },
     clear() {
       video.pause();
       video.removeAttribute("src");
-      video.removeAttribute("poster");
+      setPoster(null);
       video.load();
+      viewAnim = null;
       Object.assign(s, { start: 0, end: 0, duration: 0, trimmed: false, mode: "trim", ready: false, autoplay: false, previewing: false, initStart: 0, initEnd: 0 });
       wrap.classList.remove("is-buffering", "is-playing");
       setStatus(null);

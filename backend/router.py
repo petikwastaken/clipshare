@@ -1,3 +1,6 @@
+"""
+SKRIPT PRO HOSTOVANI API I FE NA JEDNOM PORTU S TLS
+"""
 import ssl
 import requests
 from flask import Flask, request, send_from_directory

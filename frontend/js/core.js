@@ -119,6 +119,7 @@ function handleUnauthorized() {
   state.clips = [];
   tagStore.all = null;
   clipIndex.clips = null;
+  people.all = null;
   state.clipsLoaded = false;
   closeMenu();
   for (const d of document.querySelectorAll("dialog[open]")) if (d.id !== "player" && d.id !== "upload") d.close();
