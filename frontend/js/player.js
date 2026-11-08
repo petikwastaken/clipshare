@@ -46,8 +46,9 @@ function refreshDurationBadges(clip) {
 
 // Tag jako odkaz na stránku tagu.
 function tagLink(tag, { inPlayer = false } = {}) {
-  const a = el("a", { class: "tag tag-link", href: `#tags/${tag.id}`, text: tl(tag), title: `Klipy s tagem ${tl(tag)}` });
+  const a = el("a", { class: "tag tag-link", href: `#tags/${tag.id}`, text: tl(tag), title: tagTip(tag, "Klipy s tagem ") });
   tagChipColors(a, tag);
+  tagHoverTip(a, tag, "Klipy s tagem ");
   if (inPlayer) {
     a.addEventListener("click", (e) => {
       e.preventDefault();
@@ -60,7 +61,7 @@ function tagLink(tag, { inPlayer = false } = {}) {
 
 // Autor · datum · soukromý (délku v detailu klipu záměrně neukazujeme).
 function renderPlayerMeta(clip, box = $("player-meta")) {
-  const when = clip.uploaded_at || clip.clipped_at;
+  const when = clip.clipped_at || clip.uploaded_at;
   const whenDate = when ? new Date(when) : null;
   const isPrivate = clip.can_be_public === false;
   const sep = () => el("span", { class: "dot-sep", "aria-hidden": "true", text: "·" });

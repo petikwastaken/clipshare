@@ -279,7 +279,7 @@ function openTagDialog(tag = null, defaults = {}) {
     };
     labelInput.addEventListener("input", () => { st.serverError = false; update(); });
 
-    const catGroup = el("div", { class: "pill-radios", role: "radiogroup", "aria-label": "Kategorie" }, TAG_CATEGORIES.map((c) => {
+    const catGroup = el("div", { class: "cat-cards", role: "radiogroup", "aria-label": "Kategorie" }, TAG_CATEGORIES.map((c) => {
       const input = el("input", { type: "radio", class: "sr-only", name: "tag-dlg-cat", value: c.id, checked: st.category === c.id });
       input.addEventListener("change", () => {
         // Barva jde s kategorií, dokud ji uživatel sám nezměnil.
@@ -291,7 +291,7 @@ function openTagDialog(tag = null, defaults = {}) {
         st.category = c.id;
         update();
       });
-      return el("label", {}, [input, c.label]);
+      return el("label", { class: "cat-card" }, [input, el("strong", { text: c.label }), el("span", { text: c.hint })]);
     }));
 
     const colors = TAG_COLORS.slice();
@@ -309,7 +309,7 @@ function openTagDialog(tag = null, defaults = {}) {
         error,
       ]),
       el("div", { class: "field" }, [el("span", { class: "label", text: "Kategorie" }), catGroup]),
-      el("div", { class: "field" }, [el("span", { class: "label", text: "Barva" }), swatches]),
+      el("div", { class: "field tag-color-field" }, [el("span", { class: "label", text: "Barva (jen vzhled)" }), swatches]),
       el("div", { class: "tag-create-preview" }, ["Náhled:", preview]),
       ...(tag ? [el("p", { class: "hint", text: "Změna se projeví u všech klipů s tímto tagem." })] : []),
     );

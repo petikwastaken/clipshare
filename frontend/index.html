@@ -4,10 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Clipshare — Nahraj klip, pošli odkaz</title>
-  <meta name="description" content="Clipshare — nahraj klip, získej odkaz a sdílej. Open-source platforma pro video klipy.">
+  <meta name="description" content="Clipshare — nahraj video klip, získej odkaz a pošli ho kamkoli. Přehraje se hned v prohlížeči a na Discordu se rozbalí s náhledem. Open source.">
   <meta name="theme-color" content="#101113">
   <meta property="og:title" content="Clipshare — Nahraj klip, pošli odkaz">
-  <meta property="og:description" content="Nejrychlejší cesta od videa ke sdílenému odkazu.">
+  <meta property="og:description" content="Nejrychlejší cesta od videa ke sdílenému odkazu. Klipy bez limitů Discordu, s náhledem v chatu.">
+  <meta property="og:locale" content="cs_CZ">
+  <meta property="og:url" content="https://clipshare.tech/">
+  <meta name="twitter:card" content="summary">
   <meta property="og:type" content="website">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <!-- Discord Activity: při spuštění z Discordu přesměruje na activity.html -->
@@ -1117,6 +1120,53 @@
       padding: 80px 0 96px;
     }
 
+    /* Ukázka Discord zprávy – jen ilustrace */
+    .chat-mock {
+      padding: var(--space-6);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-lg);
+      background: var(--color-surface);
+    }
+
+    .chat-msg { display: flex; gap: var(--space-3); }
+
+    .chat-avatar {
+      display: grid; place-items: center; flex: none;
+      width: 40px; height: 40px; border-radius: 50%;
+      background: var(--color-primary-soft); color: var(--color-primary-tint);
+      font-weight: 700;
+    }
+
+    .chat-body { min-width: 0; flex: 1; }
+
+    .chat-meta { display: flex; gap: var(--space-2); align-items: baseline; margin: 0 0 2px; font-size: var(--text-body); }
+    .chat-meta span { color: var(--color-text-muted); font-size: var(--text-caption); }
+
+    .chat-link { margin: 0 0 var(--space-2); color: var(--color-primary-tint); font-size: var(--text-body); }
+
+    .chat-embed {
+      max-width: 360px;
+      padding: var(--space-3) var(--space-4) var(--space-4);
+      border-left: 4px solid var(--color-accent);
+      border-radius: var(--radius-sm);
+      background: var(--color-bg);
+    }
+
+    .chat-embed p { margin: 0; }
+    .chat-site { color: var(--color-text-muted); font-size: var(--text-caption); }
+    .chat-title { margin-top: 4px !important; color: var(--color-primary-tint); font-weight: 600; }
+    .chat-desc { margin: 2px 0 var(--space-3) !important; color: var(--color-text-secondary); font-size: var(--text-small); }
+    .chat-desc .mono { font-family: var(--font-mono); }
+
+    .chat-thumb { position: relative; overflow: hidden; border-radius: var(--radius-sm); aspect-ratio: 16 / 9; background: #000; }
+    .chat-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .chat-play {
+      position: absolute; inset: 0; margin: auto; display: grid; place-items: center;
+      width: 52px; height: 52px; border-radius: 50%;
+      background: rgb(16 17 19 / 0.7); color: var(--color-text);
+    }
+    .chat-play svg { width: 22px; height: 22px; margin-left: 2px; }
+
     .cta-panel {
       overflow: hidden;
       padding: 56px var(--space-10);
@@ -1565,6 +1615,7 @@
 
       <nav class="site-nav" id="site-nav" aria-label="Hlavní navigace">
         <a href="#funkce">Funkce</a>
+        <a href="#discord">Discord</a>
         <a href="#jak-to-funguje">Jak to funguje</a>
         <a href="#open-source">Open source</a>
         <a class="nav-cta" href="spa.html">Otevřít Clipshare</a>
@@ -1596,8 +1647,8 @@
       <div class="container hero-grid">
         <div class="hero-copy">
           <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Open source sdílení klipů</p>
-          <h1>Klipuj, sdílej<br>bez limitů<span class="title-dot">.</span></h1>
-          <p class="hero-lead">Bez chaosu, bez omezení, jedna platforma.</p>
+          <h1>Nahraj klip.<br>Pošli odkaz<span class="title-dot">.</span></h1>
+          <p class="hero-lead">Videa, která se nevejdou na Discord, nahraj celá. Dostaneš odkaz, který se přehraje hned, bez stahování.</p>
           <div class="hero-actions">
             <a class="btn btn-primary btn-lg" href="spa.html">
               Otevřít Clipshare
@@ -1609,7 +1660,7 @@
           </div>
           <ul class="hero-meta" aria-label="Vlastnosti Clipshare">
             <li>Bez instalace</li>
-            <li>Přímé odkazy</li>
+            <li>Přihlášení přes Discord</li>
             <li>Bez upload limitu</li>
           </ul>
         </div>
@@ -1769,21 +1820,38 @@
               </svg>
             </span>
             <h3>Přímý odkaz</h3>
-            <p>Jeden odkaz. Klip se otevře okamžitě.</p>
+            <p>Jeden odkaz a klip se otevře v prohlížeči. Kdo ho dostane, nemusí nic instalovat.</p>
           </article>
 
           <article class="feature-card reveal">
             <span class="feature-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect width="7" height="7" x="3" y="3" rx="1"/>
-                <rect width="7" height="7" x="14" y="3" rx="1"/>
-                <rect width="7" height="7" x="14" y="14" rx="1"/>
-                <rect width="7" height="7" x="3" y="14" rx="1"/>
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
               </svg>
             </span>
-            <h3>Knihovna</h3>
-            <p>Všechny klipy přehledně na jednom místě.</p>
-            <p>Rychlé vyhledávání a detailní filtrování.</p>
+            <h3>Náhled v chatu</h3>
+            <p>Na Discordu se odkaz rozbalí s názvem a náhledem klipu.</p>
+          </article>
+
+          <article class="feature-card reveal">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/>
+                <path d="M20 4 8.12 15.88"/><path d="M14.47 14.48 20 20"/><path d="M8.12 8.12 12 12"/>
+              </svg>
+            </span>
+            <h3>Ořez při nahrávání</h3>
+            <p>Vyber jen tu správnou část. Video se nestříhá, celé jde pořád zobrazit.</p>
+          </article>
+
+          <article class="feature-card reveal">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+              </svg>
+            </span>
+            <h3>Veřejné i soukromé</h3>
+            <p>Veřejný klip přehraje každý s odkazem. Soukromý jen po přihlášení.</p>
           </article>
 
           <article class="feature-card reveal">
@@ -1793,8 +1861,8 @@
                 <circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/>
               </svg>
             </span>
-            <h3>Kolekce a tagy</h3>
-            <p>Pořádek, který vydrží.</p>
+            <h3>Knihovna a tagy</h3>
+            <p>Všechny klipy na jednom místě. Najdeš je podle názvu, tagu nebo autora.</p>
           </article>
 
           <article class="feature-card reveal">
@@ -1806,9 +1874,39 @@
               </svg>
             </span>
             <h3>Upload bez limitů</h3>
-            <p>Rychlost i velikost bez omezení</p>
-            <p>Paraelní upload a možnost importu/exportu.</p>
+            <p>Velká videa se nahrávají po částech a souběžně. Selhání jedné části nic nezahodí.</p>
           </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="discord">
+      <div class="container open-grid">
+        <div class="open-copy reveal">
+          <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Discord</p>
+          <h2>Odkaz se v chatu rozbalí sám.</h2>
+          <p>Vložíš odkaz a ostatní hned vidí, o jaký klip jde. Klip jde pustit i přímo v Discordu přes Clipshare Activity.</p>
+        </div>
+
+        <div class="chat-mock reveal" aria-hidden="true">
+          <div class="chat-msg">
+            <span class="chat-avatar">K</span>
+            <div class="chat-body">
+              <p class="chat-meta"><strong>Karel</strong><span>dnes 21:14</span></p>
+              <p class="chat-link">clipshare.tech/…</p>
+              <div class="chat-embed">
+                <p class="chat-site">Clipshare</p>
+                <p class="chat-title">Clutch na posledním kole</p>
+                <p class="chat-desc">Nahrál Karel · <span class="mono">0:24</span></p>
+                <div class="chat-thumb">
+                  <img src="default-thumbnail.jpg" alt="" width="320" height="180" loading="lazy" decoding="async">
+                  <span class="chat-play">
+                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l11-6.5a1 1 0 0 0 0-1.72l-11-6.5A1 1 0 0 0 8 5.5z"/></svg>
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -1825,17 +1923,17 @@
           <article class="step reveal">
             <span class="step-num" aria-hidden="true">01</span>
             <h3>Nahraj</h3>
-            <p>Přetáhni video do okna.</p>
+            <p>Přetáhni video do okna nebo ho vyber. Můžeš jich naráz vybrat víc.</p>
           </article>
           <article class="step reveal">
             <span class="step-num" aria-hidden="true">02</span>
-            <h3>Otaguj</h3>
-            <p>Název, tagy...</p>
+            <h3>Pojmenuj</h3>
+            <p>Stačí název. Tagy, popis a ořez jsou nepovinné.</p>
           </article>
           <article class="step reveal">
             <span class="step-num" aria-hidden="true">03</span>
             <h3>Sdílej</h3>
-            <p>Pošli ho dál.</p>
+            <p>Zkopíruj odkaz a pošli ho kamkoli.</p>
           </article>
         </div>
       </div>
@@ -1846,7 +1944,7 @@
         <div class="open-copy reveal">
           <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Open source</p>
           <h2>Otevřený kód.</h2>
-          <p>Clipshare je open source, s čitelným kódem a modulární.</p>
+          <p>Kód je čitelný a rozdělený na malé části, takže si ho můžeš přečíst, upravit nebo provozovat u sebe.</p>
         </div>
 
         <div class="tech-card reveal">
@@ -1855,8 +1953,8 @@
             <li>Python</li>
             <li>PostgreSQL</li>
             <li>Discord OAuth2</li>
-            <li>Objektové úložiště</li>
-            <li>Statický frontend</li>
+            <li>Cloudflare R2</li>
+            <li>Frontend bez buildu</li>
           </ul>
         </div>
       </div>
@@ -1869,7 +1967,7 @@
             <img src="SVG/Kreslicí plátno 3.svg" alt="" width="44" height="44">
           </div>
           <h2>Jdeme na to.</h2>
-          <p>Otevři Clipshare a nahraj první klip.</p>
+          <p>Přihlas se přes Discord a nahraj první klip.</p>
           <div class="cta-actions">
             <a class="btn btn-primary btn-lg" href="spa.html">
               Otevřít Clipshare
@@ -1894,6 +1992,7 @@
 
       <nav class="footer-nav" aria-label="Navigace v patičce">
         <a href="#funkce">Funkce</a>
+        <a href="#discord">Discord</a>
         <a href="#jak-to-funguje">Jak to funguje</a>
         <a href="#open-source">Open source</a>
         <a href="spa.html">Otevřít Clipshare</a>

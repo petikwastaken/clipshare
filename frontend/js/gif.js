@@ -43,11 +43,16 @@ function gifSegment(duration) {
 
 // Předání řízení prohlížeči (UI nezamrzne). MessageChannel není škrcený jako setTimeout.
 const gifChannel = typeof MessageChannel === "function" ? new MessageChannel() : null;
-const gifYield = () => new Promise((resolve) => {
+const gifTick = () => new Promise((resolve) => {
   if (!gifChannel) { setTimeout(resolve, 0); return; }
   gifChannel.port1.onmessage = () => resolve();
   gifChannel.port2.postMessage(0);
 });
+// Dokud uživatel přehrává video, GIF se nepočítá (jinak by přehrávání sekalo). gifShouldPause() dodává upload.js.
+async function gifYield() {
+  while (typeof gifShouldPause === "function" && gifShouldPause()) await new Promise((r) => setTimeout(r, 250));
+  await gifTick();
+}
 const gifAbort = () => new DOMException("Aborted", "AbortError");
 
 // ---- Zachycení snímků ----------------------------------------------------

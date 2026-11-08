@@ -37,7 +37,7 @@ def clips_get():
     query = """
         SELECT
             c.id, c.public_id, c.owner_discord_uid, c.title, c.description,
-            c.duration, c.clipped_at, c.uploaded_at, c.filename, c.status, c.can_be_public, c.thumbnail_key,
+            c.duration, c.start_time, c.end_time, c.clipped_at, c.uploaded_at, c.filename, c.status, c.can_be_public, c.thumbnail_key,
             u.username AS owner_username, u.global_name AS owner_global_name, u.avatar_hash AS owner_avatar_hash
         FROM clips c
         LEFT JOIN users u ON u.discord_uid = c.owner_discord_uid
@@ -243,7 +243,11 @@ def clip_info():
 
     # 5. Interní ID klipu do odpovědi neposíláme
     clip.pop("id", None)
-
+    # Prevod datumu na iso format 
+    for field in ("uploaded_at", "clipped_at"):
+        if clip.get(field):
+            clip[field] = clip[field].isoformat()
+        
     return jsonify(clip), 200
 
 

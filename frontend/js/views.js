@@ -90,7 +90,7 @@ function setBusy(btn, busy, text = null) {
 function clipCard(clip) {
   const title = clip.title?.trim() || clip.filename || "Bez názvu";
   const duration = formatDuration(clip.duration);
-  const when = clip.uploaded_at || clip.clipped_at;
+  const when = clip.clipped_at || clip.uploaded_at;
   const rel = when ? formatRelative(when) : null;
   const open = (e) => openPlayer(clip, { list: siblingClips(e?.currentTarget) });
 

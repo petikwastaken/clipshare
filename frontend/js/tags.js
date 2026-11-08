@@ -7,10 +7,10 @@
 // Tagy – sdílené úložiště + výběr (tag picker)
 // ========================================================================
 const TAG_CATEGORIES = [
-  { id: "members", label: "Lidé" },
-  { id: "games", label: "Hry" },
-  { id: "events", label: "Události" },
-  { id: "other", label: "Ostatní" },
+  { id: "members", label: "Lidé", hint: "Kdo je v klipu" },
+  { id: "games", label: "Hry", hint: "Ve které hře se to stalo" },
+  { id: "events", label: "Události", hint: "Turnaj, akce, sezóna" },
+  { id: "other", label: "Ostatní", hint: "Cokoliv dalšího" },
 ];
 // Paleta pro nové tagy. Všechny kombinace mají kontrast textu ≥ 4.5:1.
 const TAG_COLORS = [
@@ -22,6 +22,14 @@ const TAG_COLORS = [
   { bg: "#b91c1c", name: "Červená" },
   { bg: "#f2ea00", name: "Žlutá" },
   { bg: "#363642", name: "Šedá" },
+  { bg: "#0f766e", name: "Tyrkysová" },
+  { bg: "#0369a1", name: "Nebeská" },
+  { bg: "#7e22ce", name: "Purpurová" },
+  { bg: "#4d7c0f", name: "Olivová" },
+  { bg: "#a16207", name: "Hořčicová" },
+  { bg: "#9f1239", name: "Karmínová" },
+  { bg: "#c026d3", name: "Magenta" },
+  { bg: "#475569", name: "Břidlicová" },
 ];
 const CATEGORY_DEFAULT_COLOR = { members: "#6a3eff", games: "#1d4ed8", events: "#c2410c", other: "#363642" };
 const TAG_LABEL_MAX = 32;
@@ -55,6 +63,41 @@ function highlightMatch(label, query) {
   const from = map[at];
   const to = map[at + q.length - 1] + 1;
   return [chars.slice(0, from).join(""), el("mark", { text: chars.slice(from, to).join("") }), chars.slice(to).join("")];
+}
+
+// Jak přesně tag odpovídá hledání: 0 = shoda, 1 = začíná, 2 = začíná slovo, 3 = obsahuje, null = nic.
+function tagRel(label, query) {
+  const fq = fold((query || "").trim());
+  if (!fq) return null;
+  const fl = fold(label);
+  if (fl === fq) return 0;
+  if (fl.startsWith(fq)) return 1;
+  if (fl.split(/[\s\-_.]+/).some((w) => w.startsWith(fq))) return 2;
+  if (fl.includes(fq)) return 3;
+  return null;
+}
+// Čím přesnější shoda, tím větší štítek (viz [data-rel] v CSS).
+function markRel(node, tag, query) {
+  const r = tagRel(tag.label, query);
+  if (r !== null) node.dataset.rel = String(r);
+  return node;
+}
+
+// Text bubliny při najetí na tag: název + kategorie.
+function tagTip(tag, prefix = "") {
+  // Kategorii nemusí mít tag u klipu v odpovědi API → doplnit z načtených tagů.
+  const category = tag?.category || tagStore.all?.find((t) => t.id === tag?.id)?.category;
+  const cat = TAG_CATEGORIES.find((c) => c.id === category)?.label;
+  return `${prefix}${tl(tag)}${cat ? ` · kategorie ${cat}` : ""}`;
+}
+
+// Tag u klipu a v seznamech: bublina se kategorií se dopočítá při najetí (tagy se načtou na pozadí).
+function tagHoverTip(node, tag, prefix = "") {
+  node.addEventListener("mouseenter", () => {
+    if (!tagStore.all && !tagStore.loading) loadTags().then(() => { node.title = tagTip(tag, prefix); });
+    else node.title = tagTip(tag, prefix);
+  });
+  return node;
 }
 
 function sortTags(tags) {
@@ -201,7 +244,7 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
     }
     selectedBox.replaceChildren(...tags.map((t) => {
       const chip = el("span", { class: "tag-chip" }, [
-        el("span", { text: tl(t), title: tl(t) }),
+        el("span", { text: tl(t), title: tagTip(t) }),
         el("button", {
           type: "button", "aria-label": `Odebrat tag ${tl(t)}`, title: "Odebrat",
           onclick: () => { selected.delete(t.id); render(); changed(); (expanded ? search : addBtn || search).focus(); },
@@ -224,8 +267,9 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
 
   function tagItem(t, q) {
     if (manage) {
-      const chip = el("span", { class: "tag", title: tl(t) }, highlightMatch(tl(t), q));
+      const chip = el("span", { class: "tag", title: tagTip(t) }, highlightMatch(tl(t), q));
       tagChipColors(chip, t);
+      markRel(chip, t, q);
       return el("span", { class: "tag-manage-row" }, [
         chip,
         el("button", {
@@ -241,10 +285,11 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
     const on = selected.has(t.id);
     const opt = el("button", {
       type: "button", class: "tag tag-option", "aria-pressed": String(on), "data-focus-key": `opt-${t.id}`,
-      title: on ? `${tl(t)} (vybráno, kliknutím odebereš)` : tl(t),
+      title: on ? `${tagTip(t)} (vybráno, kliknutím odebereš)` : tagTip(t),
       onclick: () => toggle(t.id),
     }, [on ? icon("tick", "icon-xs") : null, el("span", { class: "lbl" }, highlightMatch(tl(t), q))]);
     tagChipColors(opt, t);
+    markRel(opt, t, q);
     return opt;
   }
 
@@ -255,13 +300,8 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
     if (!fq) return sortTags(pool.slice());
     const scored = [];
     for (const t of pool) {
-      const fl = fold(t.label);
-      let score = -1;
-      if (fl === fq) score = 0;
-      else if (fl.startsWith(fq)) score = 1;
-      else if (fl.split(/[\s\-_.]+/).some((w) => w.startsWith(fq))) score = 2;
-      else if (fl.includes(fq)) score = 3;
-      if (score >= 0) scored.push([score, t]);
+      const score = tagRel(t.label, q);
+      if (score !== null) scored.push([score, t]);
     }
     scored.sort((a, b) => a[0] - b[0] || a[1].label.length - b[1].label.length || a[1].label.localeCompare(b[1].label, "cs"));
     return scored.map((x) => x[1]);
@@ -302,9 +342,10 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
           node = el("button", { type: "button", id, role: "option", "aria-selected": String(active), class: `tag-create-chip${active ? " is-active" : ""}`, tabindex: "-1" },
             [icon("plus", "icon-xs"), "Vytvořit ", el("strong", { text: `„${q}“` })]);
         } else {
-          node = el("button", { type: "button", id, role: "option", "aria-selected": String(active), class: `tag tag-option tag-flat-opt${active ? " is-active" : ""}`, tabindex: "-1", title: tl(it.tag) },
+          node = el("button", { type: "button", id, role: "option", "aria-selected": String(active), class: `tag tag-option tag-flat-opt${active ? " is-active" : ""}`, tabindex: "-1", title: tagTip(it.tag) },
             el("span", { class: "lbl" }, highlightMatch(tl(it.tag), q)));
           tagChipColors(node, it.tag);
+          markRel(node, it.tag, q);
         }
         node.addEventListener("mousedown", (e) => e.preventDefault()); // fokus zůstane v hledání
         node.addEventListener("click", () => { activeIdx = i; activateFlat(it); search.focus(); });

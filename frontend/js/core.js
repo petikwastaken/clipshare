@@ -211,7 +211,8 @@ function avatarNode(user, cls = "avatar") {
 }
 
 function tagNode(tag) {
-  const t = el("span", { class: "tag", text: tl(tag), title: tl(tag) });
+  const t = el("span", { class: "tag", text: tl(tag), title: tagTip(tag) });
+  tagHoverTip(t, tag);
   // Barvy tagů jsou data z DB – použijeme je jen pokud jsou validní hex.
   const hex = /^#[0-9a-f]{3,8}$/i;
   if (hex.test(tag.background_color || "")) t.style.background = tag.background_color;

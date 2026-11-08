@@ -32,8 +32,9 @@ async function newTagWithToast(defaults = {}) {
 }
 
 function tagRow(t, counts, q) {
-  const chip = el("span", { class: "tag" }, highlightMatch(tl(t), q));
+  const chip = el("span", { class: "tag", title: tagTip(t) }, highlightMatch(tl(t), q));
   tagChipColors(chip, t);
+  markRel(chip, t, q);
   const n = counts?.get(t.id) || 0;
   return el("div", {
     class: `tag-row${tagDrag.id === t.id ? " is-dragging" : ""}`, draggable: "true", "data-tag-id": String(t.id),

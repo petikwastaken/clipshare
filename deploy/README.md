@@ -6,7 +6,7 @@ kdekoli s Dockerem a odchozím internetem – bez veřejné IP, otevřených por
 
 ## Jednorázově v Cloudflare
 1. Zero Trust → Networks → Tunnels → Create tunnel (Cloudflared) → zkopíruj **token**.
-2. Public hostname: `api.clipshare.tech` → Service **HTTP** `backend:5000`.
+2. Public hostname: `api.clipshare.tech` → Service **HTTP** `backend:8080`.
    (Starý A záznam na domácí IP smaž, tunnel si vytvoří vlastní CNAME.)
 3. Do kořenového `.env` přidej `TUNNEL_TOKEN=…` a produkční URL (FRONTEND_URL, SPA_REDIRECT_URL, PUBLIC_BASE_URL, REDIRECT_URI).
 
