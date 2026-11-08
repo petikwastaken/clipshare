@@ -125,7 +125,6 @@ function createClipPlayer(root, { editable = false, onTrimChange = null } = {}) 
   // přechodů, které by se při přehrávání restartovaly každý snímek).
   // Logika (posun, klávesy) používá vždy cílový rozsah domain().
   const VIEW_MS = 300;
-  const reduceMotion = matchMedia?.("(prefers-reduced-motion: reduce)");
   let viewAnim = null; // { from: [a, b], t0 }
   function viewDomain() {
     const to = domain();
@@ -266,7 +265,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null } = {}) 
     if (s.mode === mode) return;
     const from = viewDomain();
     s.mode = mode;
-    viewAnim = reduceMotion?.matches ? null : { from, t0: performance.now() };
+    viewAnim = { from, t0: performance.now() }; // krátký vodorovný přesun osy, nechává se i při „omezit pohyb“
     if (limited() && (video.currentTime < s.start || video.currentTime > s.end)) video.currentTime = s.start;
     render();
     if (viewAnim && !raf) raf = requestAnimationFrame(tick);

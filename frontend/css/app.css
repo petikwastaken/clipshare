@@ -1413,6 +1413,9 @@ dialog:not(.is-multi) .up-tabs { border-right-width: 0; }
     transition-duration: 1ms !important;
   }
   .clip-thumb:hover img { transform: none; }
+  /* Drobná zpětná vazba zůstává i při „omezit pohyb“: malé tlačítko a fajfka, žádné velké pohyby. */
+  .btn.is-copied, .icon-btn.is-copied { animation-duration: 460ms !important; }
+  .draw-check { animation-duration: 380ms !important; }
 }
 
 /* ---- Nabídka „Přidat na plochu“ (telefon) ---- */

@@ -71,7 +71,6 @@ function openClipMenu(clip, anchor) {
     { label: "Přehrát", icon: "play", onSelect: () => openPlayer(clip, { list: siblingClips(anchor) }) },
     { label: "Zkopírovat odkaz", icon: "link", onSelect: () => copyShareLink(clip, anchor.closest(".clip-card")?.querySelector("[data-share-btn]") || anchor) },
   ];
-  if (navigator.share) items.push({ label: "Sdílet…", icon: "share", onSelect: () => nativeShare(clip, null) });
   items.push(
     { label: "Upravit a oříznout", icon: "pencil", onSelect: () => openEditClip(clip) },
   );

@@ -124,7 +124,6 @@ async function openPlayer(clip, opts = {}) {
   $("player-desc").hidden = !desc;
   $("player-tags").replaceChildren(...(clip.tags || []).map((t) => tagLink(t, { inPlayer: true })));
   $("player-tags").hidden = !(clip.tags || []).length;
-  $("player-native-share").hidden = !navigator.share;
 
   $("share-field").hidden = !opts.showShare;
   $("share-input").value = opts.showShare || "";
@@ -227,16 +226,3 @@ $("player-next").addEventListener("click", () => stepPlayer(1));
 $("player-share").addEventListener("click", (e) => {
   if (playerClip) copyShareLink(playerClip, e.currentTarget, { wrap: $("share-field"), input: $("share-input") });
 });
-$("player-native-share").addEventListener("click", (e) => { if (playerClip) nativeShare(playerClip, e.currentTarget); });
-
-async function nativeShare(clip, btn) {
-  if (btn) btn.disabled = true;
-  try {
-    const url = await getShareUrl(clip);
-    await navigator.share({ title: clip.title?.trim() || "Klip na Clipshare", url });
-  } catch (err) {
-    if (err?.name !== "AbortError" && err?.status !== 401) toast(`Sdílení se nepovedlo. ${err?.message || ""}`.trim(), "error");
-  } finally {
-    if (btn) btn.disabled = false;
-  }
-}
