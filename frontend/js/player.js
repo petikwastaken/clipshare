@@ -145,7 +145,7 @@ async function openPlayer(clip, opts = {}) {
   renderPlayerNav();
 
   try {
-    const data = await api(`/api/clip/stream?c=${encodeURIComponent(clip.public_id)}`);
+    const data = await api(`/api/clip/stream?c=${encodeURIComponent(clip.public_id)}&play=1`);
     if (token !== playerToken || !player.open) return;
     rememberTrim(clip, data);
     mainPlayer.load({

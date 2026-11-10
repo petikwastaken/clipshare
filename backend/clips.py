@@ -127,12 +127,12 @@ def stream_clip():
 
     with config.pool.connection() as c:
         clip = c.execute(
-            "SELECT storage_key, start_time, end_time, duration FROM clips WHERE public_id = %s",
+            "SELECT id,storage_key, start_time, end_time, duration FROM clips WHERE public_id = %s",
             [public_clip_id],
         ).fetchone()
-
-    if not clip:
-        return jsonify({"error": "Klip s timto public_id neexistuje"}), 404
+        
+        if not clip:
+            return jsonify({"error": "Klip s timto public_id neexistuje"}), 404
 
     try:
         url = config.s3_client.generate_presigned_url(
@@ -143,7 +143,40 @@ def stream_clip():
     except (BotoCoreError, ClientError):
         current_app.logger.exception("Nepodařilo se vygenerovat stream URL.")
         return jsonify({"error": "Stream není dostupný."}), 500
+    
+    if request.args.get("play") == "1":
+        try:
+            with config.pool.connection() as c2:
+                session_hash = hashlib.sha256(
+                    request.cookies.get("relace").encode("utf-8")
+                ).hexdigest()
+                session_row = c2.execute(
+                    "SELECT discord_uid FROM sessions WHERE token_hash = %s",
+                    (session_hash,),
+                ).fetchone()
 
+                if session_row is not None:
+                    c2.execute(
+                        """
+                        INSERT INTO clip_views (clip_id, discord_uid)
+                        SELECT %s, %s
+                        WHERE NOT EXISTS (
+                            SELECT 1 FROM clip_views
+                            WHERE clip_id = %s
+                              AND discord_uid = %s
+                              AND viewed_at > now() - interval '30 minutes'
+                        )
+                        """,
+                        (
+                            clip["id"],
+                            session_row["discord_uid"],
+                            clip["id"],
+                            session_row["discord_uid"],
+                        ),
+                    )
+        except Exception:
+            current_app.logger.exception("Nepodařilo se zapsat zhlédnutí.")
+            
     return jsonify({
         "stream_url": url,
         "start_time": clip["start_time"],
