@@ -66,15 +66,16 @@ function renderMine() {
 
   if (!mine.length) {
     box.replaceChildren(el("div", { class: "state" }, [
-      icon("film"), el("h3", { text: "Zatím tu nemáš žádné klipy." }),
-      el("p", { text: "Nahraj první klip a pošli odkaz ostatním." }),
+      icon("film"), el("h3", { text: "Tady bude tvoje síň slávy." }),
+      el("p", { text: "Zatím je to jen prázdná stěna." }),
       el("button", { class: "btn btn-primary", type: "button", onclick: (e) => openUpload(e.currentTarget) }, [icon("upload", "icon-sm"), "Nahrát klip"]),
     ]));
   } else if (!list.length) {
     const q = minePage.query.trim();
     box.replaceChildren(el("div", { class: "state" }, [
       icon("search"),
-      el("h3", { text: q ? `Žádný z tvých klipů neodpovídá „${q}“.` : "V tomhle filtru nic není." }),
+      el("h3", { text: q ? `Žádný z tvých klipů neodpovídá „${q}“.` : "Tohle kombo zatím nikdo nezahrál." }),
+      q ? null : el("p", { text: "Zkus jiný filtr." }),
       el("button", { class: "btn btn-secondary", type: "button", onclick: () => {
         minePage.query = ""; minePage.vis = "all"; $("mine-search").value = ""; renderMine();
       } }, "Zrušit filtry"),

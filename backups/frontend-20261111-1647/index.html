@@ -1,0 +1,2104 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Clipshare — Nahraj klip, pošli odkaz</title>
+  <meta name="description" content="Clipshare — nahraj video klip, získej odkaz a pošli ho kamkoli. Přehraje se hned v prohlížeči a na Discordu se rozbalí s náhledem. Open source.">
+  <meta name="theme-color" content="#101113">
+  <meta property="og:title" content="Clipshare — Nahraj klip, pošli odkaz">
+  <meta property="og:description" content="Nejrychlejší cesta od videa ke sdílenému odkazu. Klipy bez limitů Discordu, s náhledem v chatu.">
+  <meta property="og:locale" content="cs_CZ">
+  <meta property="og:url" content="https://clipshare.tech/">
+  <meta name="twitter:card" content="summary">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <!-- Discord Activity: při spuštění z Discordu přesměruje na activity.html -->
+  <script src="js/activity-redirect.js?v=2"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>document.documentElement.classList.add("js");</script>
+  <style>
+    :root {
+      color-scheme: dark;
+
+      --color-primary: #6A3EFF;
+      --color-primary-hover: #7A55FF;
+      --color-primary-pressed: #552DD6;
+      --color-primary-soft: #251B43;
+      --color-primary-tint: #C2B2FF;
+      --color-focus: #B7A4FF;
+      --color-accent: #F2EA00;
+      --color-on-accent: #101113;
+
+      --color-bg: #101113;
+      --color-sidebar: #15151C;
+      --color-surface: #1B1B24;
+      --color-elevated: #24242F;
+      --color-border: #363642;
+      --color-border-hover: #4A4659;
+
+      --color-text: #F5F4F8;
+      --color-text-secondary: #B7B5C5;
+      --color-text-muted: #9694A5;
+
+      --color-success: #42D9A0;
+      --color-success-bg: #15352C;
+
+      --font-sans: "Onest", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+
+      --text-display: 2.5rem;
+      --text-h1: 1.75rem;
+      --text-h2: 1.375rem;
+      --text-h3: 1.125rem;
+      --text-body-lg: 1rem;
+      --text-body: 0.875rem;
+      --text-label: 0.875rem;
+      --text-small: 0.8125rem;
+      --text-caption: 0.75rem;
+
+      --radius-sm: 6px;
+      --radius-md: 8px;
+      --radius-lg: 12px;
+      --radius-xl: 16px;
+      --radius-full: 9999px;
+
+      --space-1: 4px;
+      --space-2: 8px;
+      --space-3: 12px;
+      --space-4: 16px;
+      --space-5: 20px;
+      --space-6: 24px;
+      --space-8: 32px;
+      --space-10: 40px;
+      --space-12: 48px;
+      --space-16: 64px;
+
+      --motion-fast: 120ms;
+      --motion-normal: 160ms;
+      --motion-slow: 220ms;
+      --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+      --page-max: 1180px;
+      --topbar-height: 68px;
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      scroll-padding-top: calc(var(--topbar-height) + 24px);
+    }
+
+    body {
+      margin: 0;
+      background: var(--color-bg);
+      color: var(--color-text);
+      font-family: var(--font-sans);
+      font-size: var(--text-body);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    img {
+      display: block;
+      max-width: 100%;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    button {
+      font: inherit;
+    }
+
+    h1,
+    h2,
+    h3,
+    p {
+      margin-top: 0;
+    }
+
+    ::selection {
+      background: var(--color-primary);
+      color: #fff;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--color-focus);
+      outline-offset: 3px;
+      border-radius: var(--radius-sm);
+    }
+
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    .skip-link {
+      position: fixed;
+      top: 8px;
+      left: 8px;
+      z-index: 100;
+      padding: 10px 14px;
+      border-radius: var(--radius-md);
+      background: var(--color-accent);
+      color: var(--color-on-accent);
+      font-weight: 600;
+      transform: translateY(-160%);
+      transition: transform var(--motion-fast) var(--ease-standard);
+    }
+
+    .skip-link:focus {
+      transform: translateY(0);
+    }
+
+    .page-bg {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      overflow: hidden;
+      pointer-events: none;
+    }
+
+    main,
+    .site-footer {
+      position: relative;
+      z-index: 1;
+    }
+
+    .page-bg .glow {
+      position: absolute;
+      border-radius: var(--radius-full);
+      will-change: transform;
+    }
+
+    .glow-violet {
+      top: -340px;
+      left: -220px;
+      width: 760px;
+      height: 760px;
+      background: radial-gradient(circle, rgba(106, 62, 255, 0.3) 0%, rgba(106, 62, 255, 0) 68%);
+      animation: glow-drift-a 18s ease-in-out infinite alternate;
+    }
+
+    .glow-yellow {
+      top: 40px;
+      right: -260px;
+      width: 560px;
+      height: 560px;
+      background: radial-gradient(circle, rgba(242, 234, 0, 0.08) 0%, rgba(242, 234, 0, 0) 68%);
+      animation: glow-drift-b 22s ease-in-out infinite alternate;
+    }
+
+    .bg-grid {
+      position: absolute;
+      inset: 0;
+      background-image: radial-gradient(rgba(245, 244, 248, 0.18) 1px, transparent 1px);
+      background-size: 28px 28px;
+      opacity: 0.28;
+      -webkit-mask-image: radial-gradient(ellipse at 50% 18%, #000 0%, transparent 72%);
+      mask-image: radial-gradient(ellipse at 50% 18%, #000 0%, transparent 72%);
+      animation: grid-pan 32s linear infinite;
+    }
+
+    .container {
+      width: min(calc(100% - 48px), var(--page-max));
+      margin-inline: auto;
+    }
+
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: var(--color-bg);
+      border-bottom: 1px solid transparent;
+      transition: border-color var(--motion-normal) var(--ease-standard);
+    }
+
+    .site-header.is-scrolled {
+      border-bottom-color: var(--color-border);
+    }
+
+    .header-inner {
+      display: flex;
+      align-items: center;
+      gap: var(--space-8);
+      height: var(--topbar-height);
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      flex: 0 0 auto;
+    }
+
+    .brand-logo {
+      display: block;
+      width: auto;
+      height: 30px;
+      transition: transform var(--motion-normal) var(--ease-standard);
+    }
+
+    .brand:hover .brand-logo {
+      transform: scale(1.03);
+    }
+
+    .site-nav {
+      display: flex;
+      align-items: center;
+      gap: var(--space-6);
+      margin-left: var(--space-2);
+    }
+
+    .site-nav a {
+      position: relative;
+      padding: 8px 0;
+      color: var(--color-text-secondary);
+      font-size: var(--text-body);
+      font-weight: 500;
+      transition: color var(--motion-fast) var(--ease-standard);
+    }
+
+    .site-nav a::after {
+      content: "";
+      position: absolute;
+      right: 0;
+      bottom: 3px;
+      left: 0;
+      height: 1px;
+      background: var(--color-primary-tint);
+      transform: scaleX(0);
+      transform-origin: left;
+      transition: transform var(--motion-normal) var(--ease-standard);
+    }
+
+    .site-nav a:hover {
+      color: var(--color-text);
+    }
+
+    .site-nav a:hover::after {
+      transform: scaleX(1);
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      margin-left: auto;
+    }
+
+    .nav-cta {
+      display: none;
+    }
+
+    .nav-toggle {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      width: 40px;
+      height: 40px;
+      padding: 0;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-md);
+      background: var(--color-surface);
+      color: var(--color-text);
+      cursor: pointer;
+      transition: background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard);
+    }
+
+    .nav-toggle:hover {
+      background: var(--color-elevated);
+      border-color: var(--color-border-hover);
+    }
+
+    .nav-toggle svg {
+      width: 20px;
+      height: 20px;
+    }
+
+    .nav-toggle .icon-close,
+    .site-header.nav-open .nav-toggle .icon-menu {
+      display: none;
+    }
+
+    .site-header.nav-open .nav-toggle .icon-close {
+      display: block;
+    }
+
+    .scroll-progress {
+      position: absolute;
+      right: 0;
+      bottom: -1px;
+      left: 0;
+      height: 2px;
+      background: var(--color-primary);
+      transform: scaleX(var(--scroll-progress, 0));
+      transform-origin: left;
+      will-change: transform;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--space-2);
+      min-height: 40px;
+      padding: 0 var(--space-4);
+      border: 1px solid transparent;
+      border-radius: var(--radius-md);
+      font-size: var(--text-label);
+      font-weight: 600;
+      line-height: 1;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard);
+    }
+
+    .btn svg {
+      flex: 0 0 auto;
+      width: 18px;
+      height: 18px;
+      transition: transform var(--motion-fast) var(--ease-standard);
+    }
+
+    .btn:active {
+      transform: translateY(1px);
+    }
+
+    .btn-sm {
+      min-height: 36px;
+      padding: 0 14px;
+    }
+
+    .btn-lg {
+      min-height: 46px;
+      padding: 0 var(--space-5);
+    }
+
+    .btn-primary {
+      background: var(--color-primary);
+      color: #fff;
+    }
+
+    .btn-primary:hover {
+      background: var(--color-primary-hover);
+    }
+
+    .btn-primary:hover svg {
+      transform: translateX(3px);
+    }
+
+    .btn-secondary {
+      border-color: var(--color-border);
+      background: var(--color-surface);
+      color: var(--color-text);
+    }
+
+    .btn-secondary:hover {
+      border-color: var(--color-border-hover);
+      background: var(--color-elevated);
+    }
+
+    .hero {
+      position: relative;
+      padding: 92px 0 84px;
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr);
+      gap: var(--space-16);
+      align-items: center;
+    }
+
+    .hero-copy {
+      max-width: 560px;
+    }
+
+    .eyebrow {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      margin-bottom: var(--space-5);
+      color: var(--color-text-muted);
+      font-family: var(--font-mono);
+      font-size: var(--text-caption);
+      font-weight: 500;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .eyebrow-dot {
+      flex: 0 0 auto;
+      width: 7px;
+      height: 7px;
+      border-radius: var(--radius-full);
+      background: var(--color-accent);
+    }
+
+    h1 {
+      margin-bottom: var(--space-5);
+      font-size: clamp(2.25rem, 3.6vw, var(--text-display));
+      font-weight: 800;
+      line-height: 1.08;
+      letter-spacing: -0.035em;
+    }
+
+    .title-dot {
+      color: var(--color-accent);
+    }
+
+    .hero-lead {
+      max-width: 44ch;
+      margin-bottom: var(--space-8);
+      color: var(--color-text-secondary);
+      font-size: var(--text-body-lg);
+      line-height: 1.6;
+    }
+
+    .hero-actions,
+    .cta-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-3);
+    }
+
+    .hero-actions {
+      margin-bottom: var(--space-8);
+    }
+
+    .hero-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-2) var(--space-5);
+      padding: 0;
+      margin: 0;
+      list-style: none;
+      color: var(--color-text-muted);
+      font-size: var(--text-small);
+    }
+
+    .hero-meta li {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+    }
+
+    .hero-meta li::before {
+      content: "";
+      width: 5px;
+      height: 5px;
+      border-radius: var(--radius-full);
+      background: var(--color-primary-tint);
+    }
+
+    .hero-figure {
+      position: relative;
+      min-width: 0;
+      margin: 0;
+    }
+
+    .app-preview {
+      overflow: hidden;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-xl);
+      background: var(--color-sidebar);
+      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.42);
+      transform: perspective(1100px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) translateY(var(--lift, 0px));
+      transition: transform var(--motion-slow) var(--ease-standard), border-color var(--motion-slow) var(--ease-standard);
+      will-change: transform;
+    }
+
+    .app-preview:hover {
+      --lift: -4px;
+      border-color: var(--color-border-hover);
+    }
+
+    .app-window {
+      display: grid;
+      grid-template-columns: 132px minmax(0, 1fr);
+      min-height: 420px;
+    }
+
+    .app-sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-4);
+      padding: 14px 10px;
+      border-right: 1px solid var(--color-border);
+      background: var(--color-sidebar);
+    }
+
+    .app-brand {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 0 4px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    .app-brand img {
+      width: 20px;
+      height: 20px;
+    }
+
+    .app-nav {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .app-nav-item {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      padding: 7px 8px;
+      border-radius: var(--radius-sm);
+      color: var(--color-text-muted);
+      font-size: 11px;
+      font-weight: 500;
+    }
+
+    .app-nav-item.active {
+      background: var(--color-primary-soft);
+      color: var(--color-text);
+    }
+
+    .app-nav-item svg {
+      flex: 0 0 auto;
+      width: 14px;
+      height: 14px;
+    }
+
+    .app-user-row {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      margin-top: auto;
+      padding: 10px 6px 0;
+      border-top: 1px solid var(--color-border);
+    }
+
+    .app-avatar {
+      display: grid;
+      place-items: center;
+      width: 22px;
+      height: 22px;
+      border-radius: var(--radius-full);
+      background: var(--color-primary);
+      font-size: 10px;
+      font-weight: 600;
+    }
+
+    .app-user-name {
+      color: var(--color-text-secondary);
+      font-size: 10px;
+    }
+
+    .app-main {
+      min-width: 0;
+      padding: var(--space-4);
+      background: var(--color-bg);
+    }
+
+    .app-topbar {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: var(--space-3);
+      margin-bottom: 14px;
+    }
+
+    .app-kicker {
+      margin-bottom: 2px;
+      color: var(--color-text-muted);
+      font-family: var(--font-mono);
+      font-size: 9px;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+    }
+
+    .app-title {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .app-upload {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 7px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--color-primary);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .app-upload svg {
+      width: 12px;
+      height: 12px;
+    }
+
+    .app-toolbar {
+      display: flex;
+      gap: var(--space-2);
+      margin-bottom: var(--space-3);
+    }
+
+    .app-search {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 1;
+      min-width: 0;
+      padding: 7px 9px;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-sm);
+      background: var(--color-surface);
+      color: var(--color-text-muted);
+      font-size: 10px;
+    }
+
+    .app-search svg {
+      flex: 0 0 auto;
+      width: 12px;
+      height: 12px;
+    }
+
+    .app-filter {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 7px 9px;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-sm);
+      background: var(--color-surface);
+      color: var(--color-text-secondary);
+      font-size: 10px;
+    }
+
+    .app-upload-row {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      margin-bottom: 10px;
+      padding: 8px 10px;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-md);
+      background: var(--color-surface);
+    }
+
+    .app-upload-row svg {
+      flex: 0 0 auto;
+      width: 13px;
+      height: 13px;
+      color: var(--color-primary-tint);
+    }
+
+    .app-upload-file {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      color: var(--color-text-secondary);
+      font-size: 9px;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .app-progress {
+      flex: 0 0 auto;
+      width: 60px;
+      height: 4px;
+      overflow: hidden;
+      border-radius: var(--radius-full);
+      background: var(--color-border);
+    }
+
+    .app-progress span {
+      display: block;
+      width: 100%;
+      height: 100%;
+      background: var(--color-primary);
+      transform-origin: left;
+      animation: upload-fill 5s ease-in-out infinite;
+    }
+
+    .app-progress-value {
+      flex: 0 0 auto;
+      color: var(--color-text-muted);
+      font-family: var(--font-mono);
+      font-size: 8px;
+    }
+
+    .app-feature {
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 10px;
+      margin-bottom: 10px;
+      padding: var(--space-2);
+      border: 1px solid var(--color-border);
+      border-radius: 10px;
+      background: var(--color-surface);
+    }
+
+    .app-thumb {
+      position: relative;
+      overflow: hidden;
+      aspect-ratio: 16 / 9;
+      border-radius: var(--radius-sm);
+      background: var(--color-elevated);
+    }
+
+    .app-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transition: transform 600ms var(--ease-standard);
+    }
+
+    .app-clip:hover .app-thumb img,
+    .app-feature:hover .app-thumb img {
+      transform: scale(1.04);
+    }
+
+    .duration {
+      position: absolute;
+      right: 5px;
+      bottom: 5px;
+      padding: 1px 4px;
+      border-radius: 3px;
+      background: rgba(16, 17, 19, 0.85);
+      color: var(--color-text);
+      font-family: var(--font-mono);
+      font-size: 8px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .app-feature-info {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      min-width: 0;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      align-self: flex-start;
+      margin-bottom: 5px;
+      padding: 2px 5px;
+      border-radius: 4px;
+      background: var(--color-success-bg);
+      color: var(--color-success);
+      font-size: 8px;
+      font-weight: 600;
+    }
+
+    .status-pill::before {
+      content: "";
+      width: 4px;
+      height: 4px;
+      border-radius: var(--radius-full);
+      background: currentColor;
+    }
+
+    .app-feature-info h3 {
+      overflow: hidden;
+      margin-bottom: 3px;
+      font-size: 12px;
+      font-weight: 600;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .app-feature-info p {
+      overflow: hidden;
+      margin: 0;
+      color: var(--color-text-muted);
+      font-family: var(--font-mono);
+      font-size: 8px;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .app-clip-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: var(--space-2);
+    }
+
+    .app-clip {
+      min-width: 0;
+      padding: 6px;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-md);
+      background: var(--color-surface);
+    }
+
+    .app-clip-title {
+      display: block;
+      overflow: hidden;
+      margin: 5px 1px 1px;
+      font-size: 10px;
+      font-weight: 500;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .app-clip-meta {
+      display: block;
+      margin: 0 1px;
+      color: var(--color-text-muted);
+      font-family: var(--font-mono);
+      font-size: 8px;
+    }
+
+    .share-pop {
+      position: absolute;
+      right: -16px;
+      bottom: 42px;
+      width: 224px;
+      padding: var(--space-3);
+      border: 1px solid var(--color-border-hover);
+      border-radius: 10px;
+      background: var(--color-elevated);
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.4);
+    }
+
+    .share-pop-label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 7px;
+      color: var(--color-text-secondary);
+      font-family: var(--font-mono);
+      font-size: 9px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    .share-pop-label svg {
+      width: 12px;
+      height: 12px;
+      color: var(--color-primary-tint);
+    }
+
+    .share-pop-url {
+      overflow: hidden;
+      margin-bottom: var(--space-2);
+      padding: 6px 7px;
+      border: 1px solid var(--color-border);
+      border-radius: 5px;
+      background: var(--color-bg);
+      color: var(--color-text-secondary);
+      font-family: var(--font-mono);
+      font-size: 9px;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .share-pop-status {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--color-success);
+      font-size: 9px;
+      font-weight: 600;
+    }
+
+    .share-pop-status svg {
+      width: 12px;
+      height: 12px;
+    }
+
+    .preview-caption {
+      margin-top: var(--space-4);
+      color: var(--color-text-muted);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      text-align: right;
+    }
+
+    .section {
+      padding: 88px 0;
+      border-top: 1px solid var(--color-border);
+    }
+
+    .section-heading {
+      max-width: 640px;
+      margin-bottom: var(--space-10);
+    }
+
+    .section-heading .eyebrow {
+      margin-bottom: var(--space-4);
+    }
+
+    h2 {
+      margin-bottom: 14px;
+      font-size: clamp(1.5rem, 2.4vw, var(--text-h1));
+      font-weight: 700;
+      line-height: 1.2;
+      letter-spacing: -0.025em;
+    }
+
+    .section-heading p:last-child {
+      margin: 0;
+      color: var(--color-text-secondary);
+      font-size: var(--text-body-lg);
+      line-height: 1.6;
+    }
+
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-4);
+    }
+
+    .feature-card {
+      display: flex;
+      flex-direction: column;
+      min-height: 190px;
+      padding: var(--space-6);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-lg);
+      background: var(--color-surface);
+      transition: transform var(--motion-normal) var(--ease-standard), border-color var(--motion-normal) var(--ease-standard), background-color var(--motion-normal) var(--ease-standard);
+    }
+
+    .feature-card:hover {
+      transform: translateY(-3px);
+      border-color: var(--color-border-hover);
+      background: var(--color-elevated);
+    }
+
+    .js .feature-card.reveal.is-visible:hover {
+      transform: translateY(-3px);
+    }
+
+    .feature-icon {
+      display: grid;
+      place-items: center;
+      width: 40px;
+      height: 40px;
+      margin-bottom: var(--space-5);
+      border-radius: var(--radius-md);
+      background: var(--color-primary-soft);
+      color: var(--color-primary-tint);
+    }
+
+    .feature-icon svg {
+      width: 20px;
+      height: 20px;
+    }
+
+    .feature-card h3 {
+      margin-bottom: var(--space-1);
+      font-size: var(--text-h3);
+      font-weight: 600;
+      line-height: 1.3;
+    }
+
+    .feature-card p {
+      margin: 0;
+      color: var(--color-text-secondary);
+      font-size: var(--text-body);
+      line-height: 1.6;
+    }
+
+    .how-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      border-top: 1px solid var(--color-border);
+    }
+
+    .step {
+      padding: var(--space-8) var(--space-8) 0 0;
+    }
+
+    .step + .step {
+      padding-left: var(--space-8);
+      border-left: 1px solid var(--color-border);
+    }
+
+    .step-num {
+      display: block;
+      margin-bottom: var(--space-4);
+      color: var(--color-accent);
+      font-family: var(--font-mono);
+      font-size: var(--text-caption);
+      letter-spacing: 0.08em;
+    }
+
+    .step h3 {
+      margin-bottom: var(--space-1);
+      font-size: var(--text-h3);
+      font-weight: 600;
+      line-height: 1.3;
+    }
+
+    .step p {
+      margin: 0;
+      color: var(--color-text-secondary);
+      font-size: var(--text-body);
+      line-height: 1.6;
+    }
+
+    .open-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
+      gap: var(--space-16);
+      align-items: center;
+    }
+
+    .open-copy p {
+      max-width: 44ch;
+      margin-bottom: var(--space-6);
+      color: var(--color-text-secondary);
+      font-size: var(--text-body-lg);
+      line-height: 1.6;
+    }
+
+    .tech-card {
+      padding: var(--space-6);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-lg);
+      background: var(--color-surface);
+    }
+
+    .tech-label {
+      margin-bottom: var(--space-4);
+      color: var(--color-text-muted);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+    }
+
+    .tech-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-2);
+      padding: 0;
+      margin: 0;
+      list-style: none;
+    }
+
+    .tech-chips li {
+      padding: 6px 10px;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-sm);
+      background: var(--color-bg);
+      color: var(--color-text-secondary);
+      font-family: var(--font-mono);
+      font-size: var(--text-caption);
+    }
+
+    .cta-section {
+      padding: 80px 0 96px;
+    }
+
+    /* Ukázka Discord zprávy – jen ilustrace */
+    .chat-mock {
+      padding: var(--space-6);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-lg);
+      background: var(--color-surface);
+    }
+
+    .chat-msg { display: flex; gap: var(--space-3); }
+
+    .chat-avatar {
+      display: grid; place-items: center; flex: none;
+      width: 40px; height: 40px; border-radius: 50%;
+      background: var(--color-primary-soft); color: var(--color-primary-tint);
+      font-weight: 700;
+    }
+
+    .chat-body { min-width: 0; flex: 1; }
+
+    .chat-meta { display: flex; gap: var(--space-2); align-items: baseline; margin: 0 0 2px; font-size: var(--text-body); }
+    .chat-meta span { color: var(--color-text-muted); font-size: var(--text-caption); }
+
+    .chat-link { margin: 0 0 var(--space-2); color: var(--color-primary-tint); font-size: var(--text-body); }
+
+    .chat-embed {
+      max-width: 360px;
+      padding: var(--space-3) var(--space-4) var(--space-4);
+      border-left: 4px solid var(--color-accent);
+      border-radius: var(--radius-sm);
+      background: var(--color-bg);
+    }
+
+    .chat-embed p { margin: 0; }
+    .chat-site { color: var(--color-text-muted); font-size: var(--text-caption); }
+    .chat-title { margin-top: 4px !important; color: var(--color-primary-tint); font-weight: 600; }
+    .chat-desc { margin: 2px 0 var(--space-3) !important; color: var(--color-text-secondary); font-size: var(--text-small); }
+    .chat-desc .mono { font-family: var(--font-mono); }
+
+    .chat-thumb { position: relative; overflow: hidden; border-radius: var(--radius-sm); aspect-ratio: 16 / 9; background: #000; }
+    .chat-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .chat-play {
+      position: absolute; inset: 0; margin: auto; display: grid; place-items: center;
+      width: 52px; height: 52px; border-radius: 50%;
+      background: rgb(16 17 19 / 0.7); color: var(--color-text);
+    }
+    .chat-play svg { width: 22px; height: 22px; margin-left: 2px; }
+
+    .cta-panel {
+      overflow: hidden;
+      padding: 56px var(--space-10);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-xl);
+      background: var(--color-primary-soft);
+      text-align: center;
+    }
+
+    .cta-mark {
+      width: 44px;
+      height: 44px;
+      margin: 0 auto var(--space-5);
+      animation: mark-float 4.5s ease-in-out infinite alternate;
+    }
+
+    .cta-mark img {
+      width: 100%;
+      height: 100%;
+    }
+
+    .cta-panel h2 {
+      max-width: 620px;
+      margin-right: auto;
+      margin-left: auto;
+    }
+
+    .cta-panel p {
+      max-width: 560px;
+      margin: 0 auto var(--space-6);
+      color: var(--color-text-secondary);
+      font-size: var(--text-body-lg);
+      line-height: 1.6;
+    }
+
+    .cta-actions {
+      justify-content: center;
+    }
+
+    .site-footer {
+      padding: var(--space-10) 0;
+      border-top: 1px solid var(--color-border);
+    }
+
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: var(--space-8);
+    }
+
+    .footer-brand {
+      max-width: 320px;
+    }
+
+    .footer-brand .brand {
+      margin-bottom: var(--space-3);
+    }
+
+    .footer-brand p {
+      margin: 0;
+      color: var(--color-text-muted);
+      font-size: var(--text-small);
+      line-height: 1.6;
+    }
+
+    .footer-nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-2) var(--space-6);
+      font-size: var(--text-small);
+    }
+
+    .footer-nav a {
+      color: var(--color-text-secondary);
+      transition: color var(--motion-fast) var(--ease-standard);
+    }
+
+    .footer-nav a:hover {
+      color: var(--color-text);
+    }
+
+    .footer-note {
+      flex-basis: 100%;
+      margin: var(--space-2) 0 0;
+      padding-top: var(--space-6);
+      border-top: 1px solid var(--color-border);
+      color: var(--color-text-muted);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 1.5;
+    }
+
+    @keyframes glow-drift-a {
+      from { transform: translate3d(0, 0, 0) scale(1); }
+      to { transform: translate3d(40px, 30px, 0) scale(1.08); }
+    }
+
+    @keyframes glow-drift-b {
+      from { transform: translate3d(0, 0, 0) scale(1); }
+      to { transform: translate3d(-30px, 40px, 0) scale(1.06); }
+    }
+
+    @keyframes grid-pan {
+      from { background-position: 0 0; }
+      to { background-position: 28px 28px; }
+    }
+
+    @keyframes upload-fill {
+      0%, 100% { transform: scaleX(0.18); }
+      50% { transform: scaleX(0.72); }
+    }
+
+    @keyframes mark-float {
+      from { transform: translateY(0); }
+      to { transform: translateY(-6px); }
+    }
+
+    @keyframes rise-in {
+      from {
+        opacity: 0;
+        transform: translateY(18px);
+      }
+      to {
+        opacity: 1;
+        transform: none;
+      }
+    }
+
+    @keyframes pop-in {
+      from {
+        opacity: 0;
+        transform: translateY(10px) scale(0.96);
+      }
+      to {
+        opacity: 1;
+        transform: none;
+      }
+    }
+
+    @keyframes float-soft {
+      from { transform: translateY(0); }
+      to { transform: translateY(-6px); }
+    }
+
+    @keyframes pulse-dot {
+      0%,
+      100% { box-shadow: 0 0 0 0 rgba(242, 234, 0, 0.35); }
+      50% { box-shadow: 0 0 0 6px rgba(242, 234, 0, 0); }
+    }
+
+    @keyframes draw-check {
+      to { stroke-dashoffset: 0; }
+    }
+
+    .js .eyebrow-dot {
+      animation: pulse-dot 3.2s ease-in-out infinite;
+    }
+
+    .js .hero-copy > * {
+      animation: rise-in 600ms var(--ease-standard) both;
+    }
+
+    .js .hero-copy > *:nth-child(1) { animation-delay: 60ms; }
+    .js .hero-copy > *:nth-child(2) { animation-delay: 120ms; }
+    .js .hero-copy > *:nth-child(3) { animation-delay: 180ms; }
+    .js .hero-copy > *:nth-child(4) { animation-delay: 240ms; }
+    .js .hero-copy > *:nth-child(5) { animation-delay: 300ms; }
+
+    .js .hero-figure {
+      animation: rise-in 700ms 220ms var(--ease-standard) both;
+    }
+
+    .js .share-pop {
+      animation: pop-in 550ms 900ms var(--ease-standard) both, float-soft 5s 1.5s ease-in-out infinite alternate;
+    }
+
+    .js .share-pop-status svg path {
+      stroke-dasharray: 24;
+      stroke-dashoffset: 24;
+      animation: draw-check 420ms 1.25s var(--ease-standard) forwards;
+    }
+
+    .js .reveal {
+      opacity: 0;
+      transform: translateY(18px);
+      transition: opacity 600ms var(--ease-standard), transform 600ms var(--ease-standard);
+      transition-delay: var(--reveal-delay, 0ms);
+    }
+
+    .js .reveal.is-visible {
+      opacity: 1;
+      transform: none;
+    }
+
+    .js .feature-grid > .reveal:nth-child(2),
+    .js .how-grid > .reveal:nth-child(2) {
+      --reveal-delay: 70ms;
+    }
+
+    .js .feature-grid > .reveal:nth-child(3),
+    .js .how-grid > .reveal:nth-child(3) {
+      --reveal-delay: 140ms;
+    }
+
+    .js .feature-grid > .reveal:nth-child(4) {
+      --reveal-delay: 210ms;
+    }
+
+    @media (max-width: 980px) {
+      .hero {
+        padding: 64px 0 72px;
+      }
+
+      .hero-grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--space-12);
+      }
+
+      .hero-copy {
+        max-width: 640px;
+      }
+
+      .hero-figure {
+        width: min(100%, 640px);
+      }
+
+      .preview-caption {
+        text-align: left;
+      }
+
+      .open-grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--space-8);
+      }
+    }
+
+    @media (max-width: 820px) {
+      .header-inner {
+        gap: var(--space-4);
+      }
+
+      .brand {
+        margin-right: auto;
+      }
+
+      .nav-toggle {
+        display: inline-flex;
+      }
+
+      .site-nav {
+        position: absolute;
+        top: var(--topbar-height);
+        right: 0;
+        left: 0;
+        display: none;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0;
+        margin: 0;
+        padding: var(--space-3) var(--space-6) var(--space-4);
+        border-bottom: 1px solid var(--color-border);
+        background: var(--color-sidebar);
+      }
+
+      .site-header.nav-open .site-nav {
+        display: flex;
+      }
+
+      .site-nav a {
+        padding: 11px 0;
+        font-size: var(--text-body-lg);
+      }
+
+      .site-nav a::after {
+        display: none;
+      }
+
+      .site-nav .nav-cta {
+        display: block;
+        margin-top: var(--space-2);
+        padding-top: var(--space-4);
+        border-top: 1px solid var(--color-border);
+        color: var(--color-primary-tint);
+        font-weight: 600;
+      }
+
+      .feature-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .how-grid {
+        grid-template-columns: minmax(0, 1fr);
+        border-top: 0;
+      }
+
+      .step,
+      .step + .step {
+        padding: var(--space-6) 0;
+        border-top: 1px solid var(--color-border);
+        border-left: 0;
+      }
+
+      .step:first-child {
+        padding-top: 0;
+        border-top: 0;
+      }
+
+      .step-num {
+        margin-bottom: var(--space-2);
+      }
+    }
+
+    @media (max-width: 640px) {
+      .container {
+        width: min(calc(100% - 32px), var(--page-max));
+      }
+
+      .hero {
+        padding: 48px 0 56px;
+      }
+
+      .hero-lead {
+        font-size: var(--text-body);
+      }
+
+      .hero-actions {
+        flex-direction: column;
+        align-items: stretch;
+      }
+
+      .hero-actions .btn {
+        width: 100%;
+      }
+
+      .hero-meta {
+        gap: var(--space-2) var(--space-4);
+      }
+
+      .app-window {
+        grid-template-columns: minmax(0, 1fr);
+        min-height: 0;
+      }
+
+      .app-sidebar {
+        display: none;
+      }
+
+      .app-main {
+        padding: var(--space-3);
+      }
+
+      .app-toolbar {
+        flex-wrap: wrap;
+      }
+
+      .app-progress {
+        width: 42px;
+      }
+
+      .share-pop {
+        position: relative;
+        right: auto;
+        bottom: auto;
+        width: 100%;
+        margin-top: var(--space-3);
+        box-shadow: none;
+      }
+
+      .preview-caption {
+        margin-top: var(--space-3);
+      }
+
+      .section {
+        padding: 64px 0;
+      }
+
+      .section-heading {
+        margin-bottom: var(--space-8);
+      }
+
+      .feature-card {
+        min-height: 0;
+        padding: var(--space-5);
+      }
+
+      .cta-section {
+        padding: 56px 0 64px;
+      }
+
+      .cta-panel {
+        padding: 40px var(--space-5);
+      }
+
+      .cta-actions {
+        flex-direction: column;
+        align-items: stretch;
+      }
+
+      .cta-actions .btn {
+        width: 100%;
+      }
+
+      .footer-inner {
+        flex-direction: column;
+        gap: var(--space-6);
+      }
+    }
+
+    @media (max-width: 480px) {
+      .header-actions .btn {
+        display: none;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html {
+        scroll-behavior: auto;
+      }
+
+      *,
+      *::before,
+      *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="page-bg" aria-hidden="true">
+    <span class="glow glow-violet"></span>
+    <span class="glow glow-yellow"></span>
+    <span class="bg-grid"></span>
+  </div>
+
+  <a class="skip-link" href="#main">Přeskočit na obsah</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="Clipshare – zpět nahoru">
+        <img class="brand-logo" src="SVG/Logotyp without bg.svg" alt="Clipshare" width="146" height="30">
+      </a>
+
+      <nav class="site-nav" id="site-nav" aria-label="Hlavní navigace">
+        <a href="#funkce">Funkce</a>
+        <a href="#discord">Discord</a>
+        <a href="#jak-to-funguje">Jak to funguje</a>
+        <a href="#open-source">Open source</a>
+        <a class="nav-cta" href="spa.html">Otevřít Clipshare</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="btn btn-primary btn-sm" href="spa.html">
+          Otevřít Clipshare
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>
+          </svg>
+        </a>
+      </div>
+
+      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Otevřít navigaci">
+        <svg class="icon-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M4 6h16M4 12h16M4 18h16"/>
+        </svg>
+        <svg class="icon-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12"/>
+        </svg>
+      </button>
+    </div>
+    <span class="scroll-progress" aria-hidden="true"></span>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Open source sdílení klipů</p>
+          <h1>Nahraj klip.<br>Pošli odkaz<span class="title-dot">.</span></h1>
+          <p class="hero-lead">Videa, která se nevejdou na Discord, nahraj celá. Dostaneš odkaz, který se přehraje hned, bez stahování.</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary btn-lg" href="spa.html">
+              Otevřít Clipshare
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>
+              </svg>
+            </a>
+            <a class="btn btn-secondary btn-lg" href="#jak-to-funguje">Jak to funguje</a>
+          </div>
+          <ul class="hero-meta" aria-label="Vlastnosti Clipshare">
+            <li>Bez instalace</li>
+            <li>Přihlášení přes Discord</li>
+            <li>Bez upload limitu</li>
+          </ul>
+        </div>
+
+        <figure class="hero-figure">
+          <div class="app-preview" aria-hidden="true">
+            <div class="app-window">
+              <aside class="app-sidebar">
+                <div class="app-brand">
+                  <img src="SVG/Kreslicí plátno 3.svg" alt="" width="20" height="20">
+                  <span>Clipshare</span>
+                </div>
+
+                <nav class="app-nav">
+                  <span class="app-nav-item active">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <rect width="7" height="7" x="3" y="3" rx="1"/>
+                      <rect width="7" height="7" x="14" y="3" rx="1"/>
+                      <rect width="7" height="7" x="14" y="14" rx="1"/>
+                      <rect width="7" height="7" x="3" y="14" rx="1"/>
+                    </svg>
+                    Moje klipy
+                  </span>
+                  <span class="app-nav-item">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M4 20h16"/>
+                      <path d="M4 16 9 7l3 5 2-3 3 7"/>
+                    </svg>
+                    Kolekce
+                  </span>
+                  <span class="app-nav-item">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="12" cy="12" r="9"/>
+                      <path d="M12 7v5l3 2"/>
+                    </svg>
+                    Nedávné
+                  </span>
+                  <span class="app-nav-item">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="12" cy="12" r="3"/>
+                      <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5h0a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>
+                    </svg>
+                    Nastavení
+                  </span>
+                </nav>
+
+                <div class="app-user-row">
+                  <span class="app-avatar">P</span>
+                  <span class="app-user-name">petik</span>
+                </div>
+              </aside>
+
+              <div class="app-main">
+                <div class="app-topbar">
+                  <div>
+                    <p class="app-kicker">Knihovna</p>
+                    <span class="app-title">Moje klipy</span>
+                  </div>
+                  <span class="app-upload">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M12 5v14M5 12h14"/>
+                    </svg>
+                    Nahrát klip
+                  </span>
+                </div>
+
+                <div class="app-toolbar">
+                  <span class="app-search">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
+                    </svg>
+                    Hledat klipy…
+                  </span>
+                  <span class="app-filter">Vše</span>
+                </div>
+
+                <div class="app-upload-row">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 15v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-4"/>
+                    <path d="m17 8-5-5-5 5"/>
+                    <path d="M12 3v12"/>
+                  </svg>
+                  <span class="app-upload-file">gameplay-final.mp4</span>
+                  <span class="app-progress"><span></span></span>
+                  <span class="app-progress-value">68 %</span>
+                </div>
+
+                <div class="app-feature">
+                  <div class="app-thumb">
+                    <img src="default-thumbnail.jpg" alt="">
+                    <span class="duration">00:14</span>
+                  </div>
+                  <div class="app-feature-info">
+                    <span class="status-pill">Připraveno</span>
+                    <h3>Poslední zápas</h3>
+                    <p>Valorant · 14,2 MB · dnes</p>
+                  </div>
+                </div>
+
+                <div class="app-clip-grid">
+                  <div class="app-clip">
+                    <div class="app-thumb">
+                      <img src="private-placeholder.jpg" alt="">
+                      <span class="duration">00:08</span>
+                    </div>
+                    <span class="app-clip-title">Dobrý moment</span>
+                    <span class="app-clip-meta">8,4 MB · včera</span>
+                  </div>
+                  <div class="app-clip">
+                    <div class="app-thumb">
+                      <img src="default-thumbnail.jpg" alt="">
+                      <span class="duration">00:21</span>
+                    </div>
+                    <span class="app-clip-title">Večerní session</span>
+                    <span class="app-clip-meta">21,6 MB · 2 dny</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="share-pop" aria-hidden="true">
+            <div class="share-pop-label">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+              </svg>
+              Share odkaz
+            </div>
+            <div class="share-pop-url">clipshare.tech/s/1Cu_-jiIRA</div>
+            <div class="share-pop-status">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 6 9 17l-5-5"/>
+              </svg>
+              Odkaz zkopírován
+            </div>
+          </div>
+
+          <figcaption class="preview-caption">Clipshare · knihovna klipů</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section" id="funkce">
+      <div class="container">
+        <div class="section-heading reveal">
+          <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Proč Clipshare</p>
+          <h2>Míň kroků. Víc sdílení.</h2>
+        </div>
+
+        <div class="feature-grid">
+          <article class="feature-card reveal">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+              </svg>
+            </span>
+            <h3>Přímý odkaz</h3>
+            <p>Jeden odkaz a klip se otevře v prohlížeči. Kdo ho dostane, nemusí nic instalovat.</p>
+          </article>
+
+          <article class="feature-card reveal">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+              </svg>
+            </span>
+            <h3>Náhled v chatu</h3>
+            <p>Na Discordu se odkaz rozbalí s názvem a náhledem klipu.</p>
+          </article>
+
+          <article class="feature-card reveal">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/>
+                <path d="M20 4 8.12 15.88"/><path d="M14.47 14.48 20 20"/><path d="M8.12 8.12 12 12"/>
+              </svg>
+            </span>
+            <h3>Ořez při nahrávání</h3>
+            <p>Vyber jen tu správnou část. Video se nestříhá, celé jde pořád zobrazit.</p>
+          </article>
+
+          <article class="feature-card reveal">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+              </svg>
+            </span>
+            <h3>Veřejné i soukromé</h3>
+            <p>Veřejný klip přehraje každý s odkazem. Soukromý jen po přihlášení.</p>
+          </article>
+
+          <article class="feature-card reveal">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/>
+                <circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/>
+              </svg>
+            </span>
+            <h3>Knihovna a tagy</h3>
+            <p>Všechny klipy na jednom místě. Najdeš je podle názvu, tagu nebo autora.</p>
+          </article>
+
+          <article class="feature-card reveal">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-4"/>
+                <path d="m17 8-5-5-5 5"/>
+                <path d="M12 3v12"/>
+              </svg>
+            </span>
+            <h3>Upload bez limitů</h3>
+            <p>Velká videa se nahrávají po částech a souběžně. Selhání jedné části nic nezahodí.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="discord">
+      <div class="container open-grid">
+        <div class="open-copy reveal">
+          <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Discord</p>
+          <h2>Odkaz se v chatu rozbalí sám.</h2>
+          <p>Vložíš odkaz a ostatní hned vidí, o jaký klip jde. Klip jde pustit i přímo v Discordu přes Clipshare Activity.</p>
+        </div>
+
+        <div class="chat-mock reveal" aria-hidden="true">
+          <div class="chat-msg">
+            <span class="chat-avatar">K</span>
+            <div class="chat-body">
+              <p class="chat-meta"><strong>Karel</strong><span>dnes 21:14</span></p>
+              <p class="chat-link">clipshare.tech/…</p>
+              <div class="chat-embed">
+                <p class="chat-site">Clipshare</p>
+                <p class="chat-title">Clutch na posledním kole</p>
+                <p class="chat-desc">Nahrál Karel · <span class="mono">0:24</span></p>
+                <div class="chat-thumb">
+                  <img src="default-thumbnail.jpg" alt="" width="320" height="180" loading="lazy" decoding="async">
+                  <span class="chat-play">
+                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l11-6.5a1 1 0 0 0 0-1.72l-11-6.5A1 1 0 0 0 8 5.5z"/></svg>
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="jak-to-funguje">
+      <div class="container">
+        <div class="section-heading reveal">
+          <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Jak to funguje</p>
+          <h2>Tři kroky. Hotovo.</h2>
+          <p>Od souboru k odkazu za pár sekund.</p>
+        </div>
+
+        <div class="how-grid">
+          <article class="step reveal">
+            <span class="step-num" aria-hidden="true">01</span>
+            <h3>Nahraj</h3>
+            <p>Přetáhni video do okna nebo ho vyber. Můžeš jich naráz vybrat víc.</p>
+          </article>
+          <article class="step reveal">
+            <span class="step-num" aria-hidden="true">02</span>
+            <h3>Pojmenuj</h3>
+            <p>Stačí název. Tagy, popis a ořez jsou nepovinné.</p>
+          </article>
+          <article class="step reveal">
+            <span class="step-num" aria-hidden="true">03</span>
+            <h3>Sdílej</h3>
+            <p>Zkopíruj odkaz a pošli ho kamkoli.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="open-source">
+      <div class="container open-grid">
+        <div class="open-copy reveal">
+          <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Open source</p>
+          <h2>Otevřený kód.</h2>
+          <p>Kód je čitelný a rozdělený na malé části, takže si ho můžeš přečíst, upravit nebo provozovat u sebe.</p>
+        </div>
+
+        <div class="tech-card reveal">
+          <p class="tech-label">Technologie</p>
+          <ul class="tech-chips">
+            <li>Python</li>
+            <li>PostgreSQL</li>
+            <li>Discord OAuth2</li>
+            <li>Cloudflare R2</li>
+            <li>Frontend bez buildu</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="cta-section">
+      <div class="container">
+        <div class="cta-panel reveal">
+          <div class="cta-mark" aria-hidden="true">
+            <img src="SVG/Kreslicí plátno 3.svg" alt="" width="44" height="44">
+          </div>
+          <h2>Jdeme na to.</h2>
+          <p>Přihlas se přes Discord a nahraj první klip.</p>
+          <div class="cta-actions">
+            <a class="btn btn-primary btn-lg" href="spa.html">
+              Otevřít Clipshare
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>
+              </svg>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <a class="brand" href="#top" aria-label="Clipshare – zpět nahoru">
+          <img class="brand-logo" src="SVG/Logotyp without bg.svg" alt="Clipshare" width="146" height="30">
+        </a>
+        <p>Open-source sdílení klipů.</p>
+      </div>
+
+      <nav class="footer-nav" aria-label="Navigace v patičce">
+        <a href="#funkce">Funkce</a>
+        <a href="#discord">Discord</a>
+        <a href="#jak-to-funguje">Jak to funguje</a>
+        <a href="#open-source">Open source</a>
+        <a href="spa.html">Otevřít Clipshare</a>
+      </nav>
+
+      <p class="footer-note">© <span id="year">2026</span> Clipshare</p>
+    </div>
+  </footer>
+
+  <script>
+    (() => {
+      const header = document.querySelector(".site-header");
+      const navToggle = document.querySelector(".nav-toggle");
+      const siteNav = document.getElementById("site-nav");
+      const progress = document.querySelector(".scroll-progress");
+
+      const closeNav = () => {
+        header.classList.remove("nav-open");
+        navToggle.setAttribute("aria-expanded", "false");
+        navToggle.setAttribute("aria-label", "Otevřít navigaci");
+      };
+
+      const onScroll = () => {
+        header.classList.toggle("is-scrolled", window.scrollY > 8);
+
+        const max = document.documentElement.scrollHeight - window.innerHeight;
+        const value = max > 0 ? Math.min(window.scrollY / max, 1) : 0;
+        header.style.setProperty("--scroll-progress", value.toFixed(4));
+      };
+
+      navToggle.addEventListener("click", () => {
+        const isOpen = header.classList.toggle("nav-open");
+        navToggle.setAttribute("aria-expanded", String(isOpen));
+        navToggle.setAttribute("aria-label", isOpen ? "Zavřít navigaci" : "Otevřít navigaci");
+      });
+
+      siteNav.addEventListener("click", (event) => {
+        if (event.target.closest("a")) {
+          closeNav();
+        }
+      });
+
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && header.classList.contains("nav-open")) {
+          closeNav();
+          navToggle.focus();
+        }
+      });
+
+      document.addEventListener("click", (event) => {
+        if (header.classList.contains("nav-open") && !header.contains(event.target)) {
+          closeNav();
+        }
+      });
+
+      window.addEventListener("resize", () => {
+        if (window.innerWidth > 820) {
+          closeNav();
+        }
+      });
+
+      window.addEventListener("scroll", onScroll, { passive: true });
+      onScroll();
+
+      const revealItems = document.querySelectorAll(".reveal");
+      if ("IntersectionObserver" in window) {
+        const observer = new IntersectionObserver((entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+              entry.target.classList.add("is-visible");
+              observer.unobserve(entry.target);
+            }
+          });
+        }, { threshold: 0.12, rootMargin: "0px 0px -40px 0px" });
+
+        revealItems.forEach((item) => observer.observe(item));
+      } else {
+        revealItems.forEach((item) => item.classList.add("is-visible"));
+      }
+
+      const preview = document.querySelector(".app-preview");
+      const canTilt = window.matchMedia("(pointer: fine)").matches
+        && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      if (preview && canTilt) {
+        const figure = preview.closest(".hero-figure");
+
+        figure.addEventListener("pointermove", (event) => {
+          const rect = figure.getBoundingClientRect();
+          const x = (event.clientX - rect.left) / rect.width - 0.5;
+          const y = (event.clientY - rect.top) / rect.height - 0.5;
+          preview.style.setProperty("--tilt-x", `${(-y * 3).toFixed(2)}deg`);
+          preview.style.setProperty("--tilt-y", `${(x * 3).toFixed(2)}deg`);
+        });
+
+        figure.addEventListener("pointerleave", () => {
+          preview.style.removeProperty("--tilt-x");
+          preview.style.removeProperty("--tilt-y");
+        });
+      }
+
+      const year = document.getElementById("year");
+      if (year) {
+        year.textContent = new Date().getFullYear();
+      }
+    })();
+  </script>
+</body>
+</html>

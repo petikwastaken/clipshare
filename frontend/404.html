@@ -15,22 +15,22 @@
     :root {
       color-scheme: dark;
 
-      --color-primary: #6A3EFF;
-      --color-primary-hover: #7A55FF;
-      --color-primary-soft: #251B43;
-      --color-primary-tint: #C2B2FF;
-      --color-focus: #B7A4FF;
-      --color-accent: #F2EA00;
+      --color-primary: #7C5CFF;
+      --color-primary-hover: #8D70FF;
+      --color-primary-soft: rgba(255, 255, 255, .08);
+      --color-primary-tint: #F2F2F3;
+      --color-focus: #A894FF;
+      --color-accent: #EFE521;
 
-      --color-bg: #101113;
-      --color-surface: #1B1B24;
-      --color-elevated: #24242F;
-      --color-border: #363642;
-      --color-border-hover: #4A4659;
+      --color-bg: #0F0F10;
+      --color-surface: #1A1A1C;
+      --color-elevated: #232326;
+      --color-border: #2E2E33;
+      --color-border-hover: #46464C;
 
-      --color-text: #F5F4F8;
-      --color-text-secondary: #B7B5C5;
-      --color-text-muted: #9694A5;
+      --color-text: #F2F2F3;
+      --color-text-secondary: #B0B0B6;
+      --color-text-muted: #8E8E95;
 
       --font-sans: "Onest", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
@@ -98,7 +98,7 @@
     }
 
     :focus-visible {
-      outline: 2px solid var(--color-focus);
+      outline: 1.5px dashed var(--color-focus);
       outline-offset: 3px;
       border-radius: var(--radius-sm);
     }
@@ -148,7 +148,7 @@
       width: 820px;
       height: 820px;
       margin-left: -410px;
-      background: radial-gradient(circle, rgba(106, 62, 255, 0.28) 0%, rgba(106, 62, 255, 0) 68%);
+      background: radial-gradient(circle, rgba(124, 92, 255, 0.16) 0%, rgba(124, 92, 255, 0) 68%);
       animation: glow-drift 16s ease-in-out infinite alternate;
     }
 
@@ -238,12 +238,14 @@
     }
 
     .btn-primary {
-      background: var(--color-primary);
-      color: #fff;
+      background: transparent;
+      border: 1.5px solid var(--color-accent);
+      border-radius: 999px;
+      color: var(--color-accent);
     }
 
     .btn-primary:hover {
-      background: var(--color-primary-hover);
+      background: rgba(239, 229, 33, .10);
     }
 
     .btn-primary:hover svg {

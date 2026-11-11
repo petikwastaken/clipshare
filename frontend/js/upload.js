@@ -357,6 +357,7 @@ async function saveItem(item) {
     item.phase = "Uloženo";
     touch(item);
     scheduleClipsChanged();
+    queueCelebration();
   } catch (err) {
     if (err.status === 401) return;
     item.state = "error";

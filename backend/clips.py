@@ -143,40 +143,7 @@ def stream_clip():
     except (BotoCoreError, ClientError):
         current_app.logger.exception("Nepodařilo se vygenerovat stream URL.")
         return jsonify({"error": "Stream není dostupný."}), 500
-    
-    if request.args.get("play") == "1":
-        try:
-            with config.pool.connection() as c2:
-                session_hash = hashlib.sha256(
-                    request.cookies.get("relace").encode("utf-8")
-                ).hexdigest()
-                session_row = c2.execute(
-                    "SELECT discord_uid FROM sessions WHERE token_hash = %s",
-                    (session_hash,),
-                ).fetchone()
-
-                if session_row is not None:
-                    c2.execute(
-                        """
-                        INSERT INTO clip_views (clip_id, discord_uid)
-                        SELECT %s, %s
-                        WHERE NOT EXISTS (
-                            SELECT 1 FROM clip_views
-                            WHERE clip_id = %s
-                              AND discord_uid = %s
-                              AND viewed_at > now() - interval '30 minutes'
-                        )
-                        """,
-                        (
-                            clip["id"],
-                            session_row["discord_uid"],
-                            clip["id"],
-                            session_row["discord_uid"],
-                        ),
-                    )
-        except Exception:
-            current_app.logger.exception("Nepodařilo se zapsat zhlédnutí.")
-            
+           
     return jsonify({
         "stream_url": url,
         "start_time": clip["start_time"],

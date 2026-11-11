@@ -178,7 +178,8 @@ function renderPerson() {
   if (!theirs.length) {
     box.replaceChildren(el("div", { class: "state" }, [
       icon("film"),
-      el("h3", { text: isMe(uid) ? "Zatím tu nemáš žádné klipy." : "Zatím tu nejsou žádné klipy." }),
+      el("h3", { text: isMe(uid) ? "Tady bude tvoje síň slávy." : "Ticho a prázdnota…" }),
+      isMe(uid) ? el("p", { text: "Zatím je to jen prázdná stěna." }) : null,
       isMe(uid)
         ? el("button", { class: "btn btn-primary", type: "button", onclick: (e) => openUpload(e.currentTarget) }, [icon("upload", "icon-sm"), "Nahrát klip"])
         : el("p", { text: "Až něco nahraje, objeví se to tady." }),

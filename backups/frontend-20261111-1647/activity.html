@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Clipshare · Discord Activity</title>
+  <meta name="theme-color" content="#101113">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <!-- Bez Google Fonts: v Activity jsou požadavky na cizí domény blokované (CSP Discordu). -->
+  <link rel="stylesheet" href="css/activity.css">
+</head>
+<body>
+  <main class="act">
+    <h1 class="sr-only">Clipshare</h1>
+    <img class="act-logo" src="SVG/Logotyp%20without%20bg.svg" alt="Clipshare" width="220" height="45">
+
+    <p class="act-lead">Nahraj klip, pošli odkaz. Brzy i přímo tady v hlasovém kanálu.</p>
+
+    <div class="act-status" id="status" data-state="loading" role="status" aria-live="polite">
+      <span class="act-dot" aria-hidden="true"></span>
+      <span id="status-text">Připojuji se k Discordu…</span>
+    </div>
+
+    <dl class="act-facts" id="facts" hidden>
+      <div><dt>Platforma</dt><dd id="fact-platform"></dd></div>
+      <div><dt>Server</dt><dd id="fact-guild"></dd></div>
+      <div><dt>Kanál</dt><dd id="fact-channel"></dd></div>
+      <div><dt>Instance</dt><dd id="fact-instance"></dd></div>
+    </dl>
+
+    <div class="act-actions">
+      <button class="act-btn" type="button" id="login-again" hidden>Přihlásit přes Discord</button>
+      <button class="act-btn act-btn-ghost" type="button" id="open-web" hidden>Otevřít Clipshare na webu</button>
+      <a class="act-btn act-btn-ghost" id="web-link" href="spa.html" hidden>Přejít do Clipshare</a>
+    </div>
+
+    <p class="act-note">Clipshare se přihlašuje tvým Discord účtem. Přístup mají jen pozvané účty.</p>
+  </main>
+
+  <script src="js/activity-referrer.js?v=2"></script>
+  <script src="vendor/discord-embedded-app-sdk-2.5.0.js"></script>
+  <script src="js/activity.js?v=3"></script>
+</body>
+</html>

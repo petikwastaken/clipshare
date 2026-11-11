@@ -174,8 +174,8 @@ function renderState(kind, message) {
     box.className = "state";
     box.append(
       icon("film"),
-      el("h3", { text: "Zatím tu nejsou žádné klipy." }),
-      el("p", { text: "Nahraj první klip a pošli odkaz ostatním." }),
+      el("h3", { text: "První klip na serveru může být tvůj." }),
+      el("p", { text: "Legendy někde začínat musej." }),
       el("button", { class: "btn btn-primary", type: "button", onclick: (e) => openUpload(e.currentTarget) }, [icon("upload", "icon-sm"), "Nahrát klip"]),
     );
   } else {
