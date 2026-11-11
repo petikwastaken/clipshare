@@ -45,7 +45,8 @@ function trimInfo(clip) {
 //    mimo ořez jsou tmavší a přehrávání už omezené není,
 //  • editable: na celé ose jsou táhla začátku a konce (ořez v úpravě klipu).
 // ------------------------------------------------------------------------
-function createClipPlayer(root, { editable = false, onTrimChange = null } = {}) {
+// fullscreenTarget: prvek, který jde na celou obrazovku (výchozí je samotný přehrávač).
+function createClipPlayer(root, { editable = false, onTrimChange = null, fullscreenTarget = null } = {}) {
   const VOLUME_KEY = "clipshare.volume";
   const TRIM_MIN_LEN = 0.5;
   const video = el("video", { playsinline: true, preload: "auto" });
@@ -104,7 +105,8 @@ function createClipPlayer(root, { editable = false, onTrimChange = null } = {}) 
     el("div", { class: "cp-row" }, [playBtn, timeEl, el("span", { class: "cp-spacer" }), modeBtn, speedBox, muteBtn, vol, fsBtn]),
     timeline,
   ]);
-  const wrap = el("div", { class: `cp${editable ? " cp-editable" : ""}` }, [stage, controls]);
+  const wrap = el("div", { class: `cp${editable ? " cp-editable" : ""}`, tabindex: "-1" }, [stage, controls]);
+  const fsEl = () => fullscreenTarget || wrap;
   root.replaceChildren(wrap);
 
   try {
@@ -234,7 +236,8 @@ function createClipPlayer(root, { editable = false, onTrimChange = null } = {}) 
       speedSlider.setAttribute("aria-valuetext", `${rate}×`);
       for (const b of presetBtns) b.setAttribute("aria-pressed", String(Number(b.dataset.v) === rate));
     }
-    const isFs = document.fullscreenElement === wrap;
+    const isFs = document.fullscreenElement === fsEl();
+    wrap.classList.toggle("is-fs", isFs);
     setBtn(fsBtn, isFs ? "min" : "max", () => [icon(isFs ? "minimize" : "maximize")]);
     fsBtn.setAttribute("aria-label", isFs ? "Ukončit celou obrazovku (F)" : "Celá obrazovka (F)");
 
@@ -313,11 +316,14 @@ function createClipPlayer(root, { editable = false, onTrimChange = null } = {}) 
   }
 
   function toggleFullscreen() {
-    if (document.fullscreenElement === wrap) {
+    const target = fsEl();
+    if (document.fullscreenElement === target) {
       screen.orientation?.unlock?.();
       document.exitFullscreen?.();
-    } else if (wrap.requestFullscreen) {
-      wrap.requestFullscreen().then(() => {
+    } else if (target.requestFullscreen) {
+      target.requestFullscreen().then(() => {
+        // focus do přehrávače: klávesy fungují dál a postranní panel nezůstane vysunutý kvůli focusu
+        if (!wrap.contains(document.activeElement)) wrap.focus({ preventScroll: true });
         // na telefonu otočit na šířku, pokud je video na šířku
         if (matchMedia?.("(pointer: coarse)").matches && video.videoWidth > video.videoHeight) {
           screen.orientation?.lock?.("landscape").catch(() => {});
@@ -622,6 +628,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null } = {}) 
     setStatus,
     toggle,
     volumeStep,
+    toggleFullscreen,
     pause: () => video.pause(),
     isReady: () => s.ready,
     values: () => ({ start: Math.round(s.start * 1000) / 1000, end: Math.round((s.end || dur()) * 1000) / 1000 }),

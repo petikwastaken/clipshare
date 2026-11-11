@@ -5,7 +5,8 @@
 
 // ---- Přehrávač ----------------------------------------------------------
 const player = $("player");
-const mainPlayer = createClipPlayer($("player-stage"));
+// Na celou obrazovku jde celý detail, aby šlo u pravého okraje vysunout info o klipu.
+const mainPlayer = createClipPlayer($("player-stage"), { fullscreenTarget: player.querySelector(".clip-layout") });
 const video = mainPlayer.video;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 let playerReturnFocus = null;
@@ -209,13 +210,15 @@ player.addEventListener("close", () => {
   if (playerReturnFocus && document.contains(playerReturnFocus)) playerReturnFocus.focus();
   playerReturnFocus = null;
 });
-// Šipky ←/→ listují klipy (mimo časovou osu, kde posouvají čas), ↑/↓ hlasitost, K = play/pauza.
+// Šipky ←/→ listují klipy (mimo časovou osu, kde posouvají čas), ↑/↓ hlasitost, K = play/pauza, F = celá obrazovka.
 player.addEventListener("keydown", (e) => {
   const outside = !e.target.closest(".cp, input, textarea, select");
   if (e.key.toLowerCase() === "k" && outside) { e.preventDefault(); mainPlayer.toggle(); return; }
+  if (e.key.toLowerCase() === "f" && outside && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); mainPlayer.toggleFullscreen(); return; }
   if ((e.key === "ArrowUp" || e.key === "ArrowDown") && outside) { e.preventDefault(); mainPlayer.volumeStep(e.key === "ArrowUp" ? 0.05 : -0.05); return; }
   if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-  if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest(".cp, input, textarea, select")) return;
+  // Časová osa a posuvníky šipky potřebují; jinde (i na tlačítkách přehrávače a na celé obrazovce) listují klipy.
+  if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest(".cp-timeline, [role=\"slider\"], input, textarea, select")) return;
   e.preventDefault();
   stepPlayer(e.key === "ArrowLeft" ? -1 : 1);
 });
