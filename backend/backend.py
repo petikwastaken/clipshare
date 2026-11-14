@@ -125,7 +125,7 @@ def callback():
 
     with config.pool.connection() as c:
         if not c.execute(
-            "SELECT discord_uid FROM users WHERE discord_uid=%s",
+            "SELECT discord_uid FROM users WHERE discord_uid=%s  AND banned_at IS NULL",
             (discord_user["id"],),
         ).fetchone():
             return callback_error("not_allowed", 403)
@@ -208,7 +208,7 @@ if __name__ == "__main__":
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain('cert.pem', 'key.pem')
     app.run(
-    debug=False,
+    debug=True,
     host='127.0.0.1',
     ssl_context=context,
     threaded=True,

@@ -276,6 +276,7 @@ Chráněné (`@login_required`) jsou tyto endpointy:
 - `/api/users`
 - `/api/user/<discord_uid>`
 - `POST /api/user` (jen admin)
+- `POST /api/user/ban` (jen admin)
 - `POST /api/user/logouteverywhere`
 - `/api/clips/latest`
 - `/api/upload/*`
@@ -468,7 +469,8 @@ Ostatní zařízení dostanou při dalším requestu `401` a cookie si smažou s
 | `GET` | `/api/me` | ano | Info o přihlášeném uživateli. |
 | `GET` | `/api/users` | ano | Seznam všech uživatelů. |
 | `GET` | `/api/user/<discord_uid>` | ano | Profil uživatele podle Discord UID. |
-| `POST` | `/api/user` | ano + admin | Přidání uživatele do whitelistu podle Discord UID. |
+| `POST` | `/api/user` | ano + admin | Přidání uživatele do whitelistu podle Discord UID. U banovaného uživatele ho znovu povolí. |
+| `POST` | `/api/user/ban` | ano + admin | Zabanování uživatele a zrušení všech jeho sessions. |
 | `POST` | `/api/user/logouteverywhere` | ano | Odhlášení přihlášeného uživatele ze všech zařízení. |
 | `GET` | `/api/clips/latest` | ano | Seznam nejnovějších klipů s ownerem a tagy. |
 | `POST` | `/api/upload/start` | ano | Start multipart uploadu. |
@@ -623,10 +625,12 @@ Poznámky:
 - Bez paginace; načte všechny uživatele.
 - Každý objekt má stejný tvar jako `GET /api/user/<discord_uid>`.
 - Placeholder uživatelé přidaní přes `POST /api/user` jsou ve výpisu také.
+- **Banovaní uživatelé (`banned_at IS NOT NULL`) se ve výpisu neobjevují.**
+- Profil banovaného uživatele jde pořád načíst přes `GET /api/user/<discord_uid>`, takže jeho klipy zůstanou viditelné i s avatarem.
 
 ### 6.4 `POST /api/user`
 
-Přidá uživatele do whitelistu podle Discord UID. Tím se danému účtu povolí login, i když se ještě nikdy nepřihlásil.
+Přidá uživatele do whitelistu podle Discord UID. Tím se danému účtu povolí login, i když se ještě nikdy nepřihlásil. Pokud uživatel existuje a je banovaný, endpoint ho znovu povolí a zachová jeho data i klipy.
 
 **Auth:** ano + admin
 
@@ -663,7 +667,7 @@ Admin je Discord UID z env proměnné `ADMIN_UID` (v backendu `config.ADMIN_UID`
 | `400` | Chybí `discord_uid`, není číselné nebo je příliš dlouhé. |
 | `401` | Nepřihlášený. |
 | `403` | Přihlášený uživatel není admin (`ADMIN_UID`). |
-| `409` | Uživatel s tímto Discord UID už existuje. |
+| `409` | Uživatel s tímto Discord UID už existuje a není banovaný. |
 | `500` | Uživatele se nepodařilo přidat. |
 
 Poznámky:
@@ -671,6 +675,67 @@ Poznámky:
 - `username` i `global_name` jsou v DB `NOT NULL`; do prvního loginu drží placeholder `"Uživatel se ještě nepřihlásil"`.
 - Při prvním přihlášení `/callback` hodnoty přepíše skutečnými údaji z Discordu.
 - Endpoint je určený pro admin UI; UID admina se neposílá v requestu, backend ho bere z env.
+- **Nový uživatel:** vloží se řádek a vrátí se `201`.
+- **Banovaný uživatel:** `banned_at` se nastaví na `NULL`, data zůstanou a vrátí se `201`.
+- **Aktivní uživatel:** vrací se `409`.
+- Endpoint tedy slouží zároveň jako „unban“ – stačí znovu přidat stejné Discord UID.
+
+### 6.5 `POST /api/user/ban`
+
+Zabanuje uživatele, vyřadí ho z whitelistu a okamžitě zruší všechny jeho přihlášené sessions. Data uživatele, klipy, lajky ani zhlédnutí se nemažou.
+
+**Auth:** ano + admin
+
+Admin je Discord UID z env proměnné `ADMIN_UID` (v backendu `config.ADMIN_UID`).
+
+**Body:**
+
+```json
+{
+  "discord_uid": "123456789012345678"
+}
+```
+
+`discord_uid` posílej jako **string**. Backend toleruje i číslo, ale string je správně.
+
+**Úspěch `200` – nově banovaný:**
+
+```json
+{
+  "message": "Uživatel byl zabanován.",
+  "discord_uid": "123456789012345678",
+  "revoked_sessions": 2
+}
+```
+
+**Úspěch `200` – už byl banovaný:**
+
+```json
+{
+  "message": "Uživatel už byl zabanován.",
+  "discord_uid": "123456789012345678",
+  "revoked_sessions": 0
+}
+```
+
+**Chyby:**
+
+| Status | Význam |
+|---|---|
+| `400` | Chybí `discord_uid`, není číselné nebo je příliš dlouhé. |
+| `401` | Nepřihlášený. |
+| `403` | Přihlášený uživatel není admin, nebo se snaží zabanovat `ADMIN_UID`. |
+| `404` | Uživatel neexistuje. |
+| `500` | Ban se nepodařilo uložit. |
+
+Poznámky:
+
+- Backend nastaví `users.banned_at = now()` a ve stejné transakci smaže všechny řádky v `sessions` pro dané UID.
+- Uživatel zmizí z `GET /api/users`.
+- `GET /api/user/<discord_uid>` pro něj dál funguje, takže klipy zůstanou viditelné i s jeho jménem a avatarem.
+- Opakovaný ban je bezpečný: vrátí `200`, nezmění původní `banned_at` a znovu smaže případné sessions.
+- Znovu povolení se dělá přes `POST /api/user` se stejným `discord_uid`; tím se `banned_at` nastaví na `NULL`.
+- Admina (`ADMIN_UID`) zabanovat nelze.
 
 ---
 
@@ -1811,9 +1876,9 @@ Poznámky:
 | `302` | Redirect | U `/s/*`, `/login`, `GET /callback`, thumbnail redirectů nechat prohlížeč sledovat. |
 | `400` | Bad Request | Zobrazit chybu validace, neopakovat stejný request bez opravy. U `POST /callback` chybí `code`. |
 | `401` | Unauthorized | Uživatel není přihlášený. Zobrazit login, vyčistit stav. |
-| `403` | Forbidden | Uživatel nemá oprávnění (delete cizího klipu, zrušení share cizího klipu, `POST /api/user` bez admina, `POST /callback` uživatel není v `users`). |
-| `404` | Not Found | Klip/tag/share neexistuje. Zobrazit 404 stav. |
-| `409` | Conflict | Duplicitní tag, duplicitní uživatel (`POST /api/user`) nebo race při delete. Obnovit data. |
+| `403` | Forbidden | Uživatel nemá oprávnění (delete cizího klipu, zrušení share cizího klipu, `POST /api/user` bez admina, `POST /api/user/ban` bez admina nebo pokus zabanovat `ADMIN_UID`, `POST /callback` uživatel není v `users`). |
+| `404` | Not Found | Klip/tag/share/uživatel neexistuje. Zobrazit 404 stav. |
+| `409` | Conflict | Duplicitní tag, aktivní uživatel při `POST /api/user` nebo race při delete. Obnovit data. |
 | `500` | Server Error | Zobrazit obecnou chybu, případně retry. |
 | `502` | Bad Gateway | R2/S3 chyba nebo selhání Discord token exchange/profilu. Zobrazit chybu úložiště nebo loginu. |
 | `503` | Service Unavailable | Health/DB nedostupné. |
@@ -1859,9 +1924,13 @@ try {
 | `401` | „Nejsi přihlášený.“ |
 | `403` delete | „Tento klip může smazat jen jeho majitel.“ |
 | `403` admin | „Tuto akci může provést jen admin.“ |
+| `403` ban admina | „Admina nelze zabanovat.“ |
 | `404` klip | „Klip neexistuje nebo byl smazán.“ |
+| `404` user | „Uživatel neexistuje.“ |
 | `409` tag | „Tag s tímto názvem už existuje.“ |
 | `409` user | „Uživatel už existuje.“ |
+| `200` ban | „Uživatel byl zabanován.“ |
+| `200` ban už banovaného | „Uživatel už byl zabanován.“ |
 
 ---
 
@@ -1953,6 +2022,7 @@ try {
 |---|---|
 | Seznam všech uživatelů | `GET /api/users` |
 | Přidat uživatele podle Discord UID (admin) | `POST /api/user` |
+| Zabanovat uživatele (admin) | `POST /api/user/ban` |
 | Odhlásit se ze všech zařízení | `POST /api/user/logouteverywhere` |
 
 ---

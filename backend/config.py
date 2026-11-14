@@ -52,14 +52,6 @@ pool = ConnectionPool(
 )
 
 # ==============================================================================
-# Sessions
-# ==============================================================================
-# Jak dlouho platí přihlašovací cookie `relace` (v hodinách).
-# Používá se v `login_required` a při vytváření session.
-# Změň, pokud chceš kratší / delší dobu přihlášení.
-SESSION_DELKA_HODIN = 24
-
-# ==============================================================================
 # URL adresy a redirecty
 # ==============================================================================
 # FRONTEND_URL: Origin kde běží statický frontend (landing page + SPA).
@@ -130,7 +122,7 @@ ALLOWED_CORS_ORIGINS = [
 ]
 
 # ==============================================================================
-# Discord OAuth2
+# Discord OAuth2 a Auth
 # ==============================================================================
 # Credentials pro Discord OAuth2. Musí být v .env.
 # Používá se v `/login` a `/callback`.
@@ -147,6 +139,10 @@ DISCORD_AUTHORIZE_URL = "https://discord.com/oauth2/authorize"
 DISCORD_TOKEN_URL = "https://discord.com/api/oauth2/token"
 DISCORD_USER_URL = "https://discord.com/api/users/@me"
 
+# Jak dlouho platí přihlašovací cookie `relace` (v hodinách).
+# Používá se v `login_required` a při vytváření session.
+# Změň, pokud chceš kratší / delší dobu přihlášení.
+SESSION_DELKA_HODIN = 24
 # ==============================================================================
 # Embed (share odkazy)
 # ==============================================================================

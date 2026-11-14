@@ -88,7 +88,6 @@ def create_user():
             "SELECT discord_uid FROM sessions WHERE token_hash = %s",
             (token_hash,),
         ).fetchone()
-
     if session is None:
         return jsonify({"error": "Session nebyla nalezena."}), 401
 
@@ -117,9 +116,13 @@ def create_user():
             user = c.execute("""
                 INSERT INTO users (discord_uid, username, global_name)
                 VALUES (%s, %s, %s)
+                ON CONFLICT (discord_uid) DO UPDATE
+                SET banned_at = NULL
+                WHERE users.banned_at IS NOT NULL
                 RETURNING discord_uid, username, global_name, avatar_hash
             """, (discord_uid, NEZNAMY_UZIVATEL, NEZNAMY_UZIVATEL)).fetchone()
-
+        if user is None:
+            return jsonify({"error": "Uživatel už existuje."}), 409
         return jsonify({
             "message": "Uživatel byl přidán.",
             "user": {
@@ -184,7 +187,7 @@ def get_users():
     with config.pool.connection() as c:
         users = c.execute("""
             SELECT discord_uid, username, global_name, avatar_hash
-            FROM users
+            FROM users WHERE banned_at IS NULL
             ORDER BY username, discord_uid
         """).fetchall()
 
@@ -198,3 +201,86 @@ def get_users():
         })
 
     return jsonify(result), 200
+
+@bp.route("/api/user/ban", methods=["POST"])
+@login_required
+def ban_user():
+    """
+    Zabanuje uživatele a okamžitě mu zruší všechny přihlášené sessions.
+    Uživatel zmizí z GET /api/users, ale jeho klipy a ostatní data zůstanou.
+    Akci může provést jen admin a nelze zabanovat ADMIN_UID.
+    """
+    # 1. Ověříme, že akci volá admin.
+    client_token = request.cookies.get("relace")
+    token_hash = hashlib.sha256(client_token.encode("utf-8")).hexdigest()
+
+    with config.pool.connection() as c:
+        session = c.execute(
+            "SELECT discord_uid FROM sessions WHERE token_hash = %s",
+            (token_hash,),
+        ).fetchone()
+
+    if session is None:
+        return jsonify({"error": "Session nebyla nalezena."}), 401
+
+    if str(session["discord_uid"]) != config.ADMIN_UID:
+        return jsonify({"error": "Tuto akci může provést jen admin."}), 403
+
+    # 2. Načteme a zvalidujeme cílové Discord UID.
+    data = request.get_json(silent=True) or {}
+    discord_uid = data.get("discord_uid")
+
+    if isinstance(discord_uid, int) and not isinstance(discord_uid, bool):
+        discord_uid = str(discord_uid)
+
+    if not isinstance(discord_uid, str) or not discord_uid.strip():
+        return jsonify({"error": "Chybí povinný parametr: discord_uid"}), 400
+
+    discord_uid = discord_uid.strip()
+
+    if not discord_uid.isdigit() or len(discord_uid) > 32:
+        return jsonify({"error": "discord_uid musí být číselné Discord ID."}), 400
+
+    # 3. Admina samotného zabanovat nelze.
+    if discord_uid == config.ADMIN_UID:
+        return jsonify({"error": "Admina nelze zabanovat."}), 403
+
+    # 4. Ban a smazání sessions provedeme v jedné transakci.
+    with config.pool.connection() as c:
+        target = c.execute(
+            "SELECT discord_uid, banned_at FROM users WHERE discord_uid = %s",
+            (discord_uid,),
+        ).fetchone()
+
+        if target is None:
+            return jsonify({"error": "Uživatel neexistuje."}), 404
+
+        # Pokud už je banovaný, jen pro jistotu smažeme případné sessions.
+        if target["banned_at"] is not None:
+            deleted = c.execute(
+                "DELETE FROM sessions WHERE discord_uid = %s RETURNING token_hash",
+                (discord_uid,),
+            ).fetchall()
+            return jsonify({
+                "message": "Uživatel už byl zabanován.",
+                "discord_uid": discord_uid,
+                "revoked_sessions": len(deleted),
+            }), 200
+
+        # Nastavíme banned_at a tím ho vyřadíme z whitelistu i z loginu.
+        c.execute(
+            "UPDATE users SET banned_at = now() WHERE discord_uid = %s",
+            (discord_uid,),
+        )
+
+        # Zrušíme všechny jeho existující sessions.
+        deleted = c.execute(
+            "DELETE FROM sessions WHERE discord_uid = %s RETURNING token_hash",
+            (discord_uid,),
+        ).fetchall()
+
+    return jsonify({
+        "message": "Uživatel byl zabanován.",
+        "discord_uid": discord_uid,
+        "revoked_sessions": len(deleted),
+    }), 200
