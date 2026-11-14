@@ -35,6 +35,7 @@ function enterRoute() {
   const prev = state.route;
   const r = currentRoute();
   state.route = r;
+  if (r.page !== "people") people.banMode = false;
   closeMenu();
   for (const page of Object.keys(PAGE_TITLES)) $(`page-${page}`).hidden = r.page !== page;
   if (!prev || prev.page !== r.page || prev.id !== r.id) {

@@ -1483,6 +1483,8 @@ body.has-upload-pill .install-banner { bottom: calc(96px + env(safe-area-inset-b
 /* ==========================================================================
    Lidé (#people) a profil člena
    ========================================================================== */
+.people-head-actions { display: flex; align-items: center; gap: var(--space-2); }
+.people-ban-toggle[aria-pressed="true"] { background: var(--color-error-bg); color: var(--color-error); }
 .people-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-2); }
 .person-row {
   display: flex; align-items: center; gap: var(--space-3); min-width: 0; min-height: 60px;
@@ -1497,6 +1499,9 @@ a.person-row:hover { border-color: var(--color-border-hover); }
 .person-name-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .person-handle { color: var(--color-text-muted); font-size: var(--text-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .person-count { flex: none; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--text-small); color: var(--color-text-secondary); }
+.person-ban-actions { flex: none; display: flex; align-items: center; gap: var(--space-2); }
+.person-row.is-ban-mode .person-count { display: none; }
+.person-ban-btn { min-width: 52px; padding-inline: 10px; }
 .person-row.is-pending { border-style: dashed; background: transparent; }
 .person-row.is-pending .person-name { font-weight: 500; color: var(--color-text-secondary); }
 .person-row.is-pending .avatar { opacity: .6; }
