@@ -59,7 +59,7 @@ function renderPeoplePages() {
 // ========================================================================
 // Stránka Lidé
 // ========================================================================
-function personRow(u, counts) {
+function personRow(u, counts, preservedAvatar = null) {
   const pending = isPendingUser(u);
   const id = String(u.id);
   const n = counts ? counts.get(id) || 0 : null;
@@ -73,7 +73,7 @@ function personRow(u, counts) {
   ]);
   const count = pending ? null : el("span", { class: "person-count", text: n == null ? "…" : klipy(n) });
   const cls = `person-row${pending ? " is-pending" : ""}${people.highlight === id ? " is-new" : ""}${people.banMode ? " is-ban-mode" : ""}`;
-  const avatar = pending ? el("span", { class: "avatar" }, icon("user", "icon-sm")) : avatarNode(u, "avatar");
+  const avatar = preservedAvatar || (pending ? el("span", { class: "avatar" }, icon("user", "icon-sm")) : avatarNode(u, "avatar"));
 
   // V režimu banování není celý řádek odkaz – tlačítko BAN tak není vnořené do <a>.
   if (people.banMode) {
@@ -91,7 +91,7 @@ function personRow(u, counts) {
     : el("a", { class: cls, href: `#people/${id}`, "data-person": id }, [avatar, text, count]);
 }
 
-function renderPeople() {
+function renderPeople(preservedAvatars = null) {
   if (state.route?.page !== "people") return;
   const box = $("people-content");
   const admin = isAdmin();
@@ -135,12 +135,12 @@ function renderPeople() {
   const waiting = pending.filter(match);
 
   const sections = [];
-  if (list.length) sections.push(el("div", { class: "people-grid" }, list.map((u) => personRow(u, counts))));
+  if (list.length) sections.push(el("div", { class: "people-grid" }, list.map((u) => personRow(u, counts, preservedAvatars?.get(String(u.id))))));
   if (waiting.length) {
     sections.push(el("section", { class: "people-pending", "aria-labelledby": "people-pending-title" }, [
       el("h3", { id: "people-pending-title" }, ["Pozvaní", el("span", { class: "count", text: String(waiting.length) })]),
       el("p", { class: "hint", text: "Přístup už mají, jen se ještě nepřihlásili. Jméno a avatar se doplní po prvním přihlášení." }),
-      el("div", { class: "people-grid" }, waiting.map((u) => personRow(u, counts))),
+      el("div", { class: "people-grid" }, waiting.map((u) => personRow(u, counts, preservedAvatars?.get(String(u.id))))),
     ]));
   }
   if (!sections.length) {
@@ -155,8 +155,10 @@ function renderPeople() {
 $("people-search").addEventListener("input", (e) => { people.query = e.target.value; renderPeople(); });
 $("people-ban-toggle").addEventListener("click", () => {
   if (!isAdmin()) return;
+  // Zachovej stejné <img> elementy – nové profilovky by se znovu načítaly a problikly.
+  const avatars = new Map($$("#people-content [data-person]").map((row) => [row.dataset.person, row.querySelector(".avatar")]));
   people.banMode = !people.banMode;
-  renderPeople();
+  renderPeople(avatars);
 });
 
 async function banUserFlow(u) {
