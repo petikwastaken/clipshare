@@ -7,29 +7,29 @@
 // Tagy – sdílené úložiště + výběr (tag picker)
 // ========================================================================
 const TAG_CATEGORIES = [
-  { id: "members", label: "Lidé", hint: "Kdo je v klipu" },
-  { id: "games", label: "Hry", hint: "Ve které hře se to stalo" },
-  { id: "events", label: "Události", hint: "Turnaj, akce, sezóna" },
-  { id: "other", label: "Ostatní", hint: "Cokoliv dalšího" },
+  { id: "members", label: tx("tagcat.members"), hint: tx("tagcat.members.hint") },
+  { id: "games", label: tx("tagcat.games"), hint: tx("tagcat.games.hint") },
+  { id: "events", label: tx("tagcat.events"), hint: tx("tagcat.events.hint") },
+  { id: "other", label: tx("tagcat.other"), hint: tx("tagcat.other.hint") },
 ];
 // Paleta pro nové tagy. Všechny kombinace mají kontrast textu ≥ 4.5:1.
 const TAG_COLORS = [
-  { bg: "#6a3eff", name: "Fialová" },
-  { bg: "#1d4ed8", name: "Modrá" },
-  { bg: "#047857", name: "Zelená" },
-  { bg: "#c2410c", name: "Oranžová" },
-  { bg: "#be185d", name: "Růžová" },
-  { bg: "#b91c1c", name: "Červená" },
-  { bg: "#f2ea00", name: "Žlutá" },
-  { bg: "#363642", name: "Šedá" },
-  { bg: "#0f766e", name: "Tyrkysová" },
-  { bg: "#0369a1", name: "Nebeská" },
-  { bg: "#7e22ce", name: "Purpurová" },
-  { bg: "#4d7c0f", name: "Olivová" },
-  { bg: "#a16207", name: "Hořčicová" },
-  { bg: "#9f1239", name: "Karmínová" },
-  { bg: "#c026d3", name: "Magenta" },
-  { bg: "#475569", name: "Břidlicová" },
+  { bg: "#6a3eff", name: tx("color.violet") },
+  { bg: "#1d4ed8", name: tx("color.blue") },
+  { bg: "#047857", name: tx("color.green") },
+  { bg: "#c2410c", name: tx("color.orange") },
+  { bg: "#be185d", name: tx("color.pink") },
+  { bg: "#b91c1c", name: tx("color.red") },
+  { bg: "#f2ea00", name: tx("color.yellow") },
+  { bg: "#363642", name: tx("color.gray") },
+  { bg: "#0f766e", name: tx("color.teal") },
+  { bg: "#0369a1", name: tx("color.sky") },
+  { bg: "#7e22ce", name: tx("color.purple") },
+  { bg: "#4d7c0f", name: tx("color.olive") },
+  { bg: "#a16207", name: tx("color.mustard") },
+  { bg: "#9f1239", name: tx("color.crimson") },
+  { bg: "#c026d3", name: tx("color.magenta") },
+  { bg: "#475569", name: tx("color.slate") },
 ];
 const CATEGORY_DEFAULT_COLOR = { members: "#6a3eff", games: "#1d4ed8", events: "#c2410c", other: "#363642" };
 const TAG_LABEL_MAX = 32;
@@ -88,7 +88,7 @@ function tagTip(tag, prefix = "") {
   // Kategorii nemusí mít tag u klipu v odpovědi API → doplnit z načtených tagů.
   const category = tag?.category || tagStore.all?.find((t) => t.id === tag?.id)?.category;
   const cat = TAG_CATEGORIES.find((c) => c.id === category)?.label;
-  return `${prefix}${tl(tag)}${cat ? ` · kategorie ${cat}` : ""}`;
+  return `${prefix}${tl(tag)}${cat ? ` · ${tx("tag.categoryNamed", { cat })}` : ""}`;
 }
 
 // Tag u klipu a v seznamech: bublina se kategorií se dopočítá při najetí (tagy se načtou na pozadí).
@@ -102,7 +102,7 @@ function tagHoverTip(node, tag, prefix = "") {
 
 function sortTags(tags) {
   const order = Object.fromEntries(TAG_CATEGORIES.map((c, i) => [c.id, i]));
-  return tags.sort((a, b) => (order[a.category] ?? 99) - (order[b.category] ?? 99) || a.label.localeCompare(b.label, "cs"));
+  return tags.sort((a, b) => (order[a.category] ?? 99) - (order[b.category] ?? 99) || a.label.localeCompare(b.label, LOCALE));
 }
 
 function tagChipColors(node, tag) {
@@ -128,14 +128,12 @@ function loadTags(force = false) {
 }
 
 function klipy(n) {
-  if (n === 1) return "1 klip";
-  if (n >= 2 && n <= 4) return `${n} klipy`;
-  return `${n} klipů`;
+  return tx("clips.count", { n });
 }
 
 // Segmentový přepínač kategorií (Vše / Lidé / Hry / …) s počty.
 function renderCategorySeg(box, tags, current, onPick) {
-  const opts = [{ id: "all", label: "Vše", n: tags.length }, ...TAG_CATEGORIES.map((c) => ({ ...c, n: tags.filter((t) => t.category === c.id).length }))];
+  const opts = [{ id: "all", label: tx("tagcat.all"), n: tags.length }, ...TAG_CATEGORIES.map((c) => ({ ...c, n: tags.filter((t) => t.category === c.id).length }))];
   const focused = box.contains(document.activeElement) ? document.activeElement.dataset.cat : null;
   box.replaceChildren(...opts.map((o) => el("button", {
     type: "button", "aria-pressed": String(current === o.id), "data-cat": o.id,
@@ -155,7 +153,7 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
   const search = el("input", {
     class: "input", type: "search", id: `${idPrefix}-search`,
     ...(flat ? { role: "combobox", "aria-autocomplete": "list", "aria-expanded": "true" } : {}),
-    placeholder: "Hledat nebo vytvořit tag…", maxlength: String(TAG_LABEL_MAX),
+    placeholder: tx("tags.picker.placeholder"), maxlength: String(TAG_LABEL_MAX),
     autocomplete: "off", spellcheck: "false", "aria-controls": `${idPrefix}-list`,
     "aria-describedby": `${idPrefix}-hint`,
   });
@@ -165,7 +163,7 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
     class: "btn btn-ghost btn-sm", type: "button", "aria-pressed": "false",
     onclick: () => { manage = !manage; render(); },
   });
-  const list = el("div", { class: "tag-list", id: `${idPrefix}-list`, role: "group", "aria-label": "Dostupné tagy" });
+  const list = el("div", { class: "tag-list", id: `${idPrefix}-list`, role: "group", "aria-label": tx("tags.picker.available") });
   const hint = el("p", { class: "hint", id: `${idPrefix}-hint` });
   const panel = el("div", { class: "tag-picker-panel", id: `${idPrefix}-panel` }, [
     el("div", { class: "tag-picker-bar" }, [el("div", { class: "tag-search" }, [icon("search", "icon-sm"), search]), manageBtn]),
@@ -217,7 +215,7 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
     const tag = await openTagDialog(null, { label, category: "other" });
     if (tag) {
       select(tag);
-      toast(`Tag „${tl(tag)}“ vytvořen a přidán`);
+      toast(tx("tags.createdAdded", { tag: tl(tag) }));
     }
     search.focus();
   }
@@ -232,21 +230,21 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
     const tags = sortTags([...selected].map(byId).filter(Boolean));
     if (addBtn) {
       addBtn.setAttribute("aria-expanded", String(expanded));
-      addBtn.replaceChildren(icon(expanded ? "tick" : "plus", "icon-xs"), expanded ? "Hotovo" : tags.length ? "Upravit tagy" : "Přidat tagy");
+      addBtn.replaceChildren(icon(expanded ? "tick" : "plus", "icon-xs"), expanded ? tx("common.done") : tags.length ? tx("tags.picker.edit") : tx("tags.picker.add"));
     }
     if (!tags.length && addBtn) {
       selectedBox.replaceChildren(addBtn);
       return;
     }
     if (!tags.length) {
-      selectedBox.replaceChildren(el("span", { class: "hint", text: "Zatím žádné tagy." }));
+      selectedBox.replaceChildren(el("span", { class: "hint", text: tx("tags.picker.none") }));
       return;
     }
     selectedBox.replaceChildren(...tags.map((t) => {
       const chip = el("span", { class: "tag-chip" }, [
         el("span", { text: tl(t), title: tagTip(t) }),
         el("button", {
-          type: "button", "aria-label": `Odebrat tag ${tl(t)}`, title: "Odebrat",
+          type: "button", "aria-label": tx("tags.removeNamed", { tag: tl(t) }), title: tx("common.remove"),
           onclick: () => { selected.delete(t.id); render(); changed(); (expanded ? search : addBtn || search).focus(); },
         }, icon("x", "icon-xs")),
       ]);
@@ -260,7 +258,7 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
     const tag = await openTagDialog(null, { label: query.trim(), category: catId });
     if (tag) {
       select(tag);
-      toast(`Tag „${tl(tag)}“ vytvořen a přidán`);
+      toast(tx("tags.createdAdded", { tag: tl(tag) }));
     }
     search.focus();
   }
@@ -274,18 +272,18 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
         chip,
         el("button", {
           class: "icon-btn", type: "button", "data-focus-key": `edit-${t.id}`,
-          "aria-label": `Upravit tag ${tl(t)}`, title: "Upravit", onclick: () => editTag(t),
+          "aria-label": tx("tags.editNamed", { tag: tl(t) }), title: tx("common.edit"), onclick: () => editTag(t),
         }, icon("pencil", "icon-xs")),
         el("button", {
           class: "icon-btn icon-btn-danger", type: "button", "data-focus-key": `del-${t.id}`,
-          "aria-label": `Smazat tag ${tl(t)}`, title: "Smazat", onclick: () => deleteTagFlow(t),
+          "aria-label": tx("tags.deleteNamed", { tag: tl(t) }), title: tx("common.delete"), onclick: () => deleteTagFlow(t),
         }, icon("trash", "icon-xs")),
       ]);
     }
     const on = selected.has(t.id);
     const opt = el("button", {
       type: "button", class: "tag tag-option", "aria-pressed": String(on), "data-focus-key": `opt-${t.id}`,
-      title: on ? `${tagTip(t)} (vybráno, kliknutím odebereš)` : tagTip(t),
+      title: on ? `${tagTip(t)} ${tx("tags.selectedHint")}` : tagTip(t),
       onclick: () => toggle(t.id),
     }, [on ? icon("tick", "icon-xs") : null, el("span", { class: "lbl" }, highlightMatch(tl(t), q))]);
     tagChipColors(opt, t);
@@ -303,7 +301,7 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
       const score = tagRel(t.label, q);
       if (score !== null) scored.push([score, t]);
     }
-    scored.sort((a, b) => a[0] - b[0] || a[1].label.length - b[1].label.length || a[1].label.localeCompare(b[1].label, "cs"));
+    scored.sort((a, b) => a[0] - b[0] || a[1].label.length - b[1].label.length || a[1].label.localeCompare(b[1].label, LOCALE));
     return scored.map((x) => x[1]);
   }
 
@@ -327,20 +325,20 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
       nodes.push(el("div", { class: "tag-flat", "aria-hidden": "true" }, [70, 96, 58, 84, 64].map((w) => el("span", { class: "sk", style: `width:${w}px;height:28px;border-radius:9999px` }))));
     } else if (!tagStore.all && tagStore.error) {
       nodes.push(el("div", { class: "tag-list-empty", role: "alert" }, [
-        `Tagy se nepodařilo načíst. ${tagStore.error} `,
-        el("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: () => loadTags(true) }, [icon("refresh", "icon-sm"), "Zkusit znovu"]),
+        `${tx("tags.loadFailed")} ${tagStore.error} `,
+        el("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: () => loadTags(true) }, [icon("refresh", "icon-sm"), tx("common.retry")]),
       ]));
     } else {
-      if (exact && selected.has(exact.id)) nodes.push(el("p", { class: "tag-list-empty", text: `Tag „${tl(exact)}“ už u klipu je.` }));
-      else if (!flatItems.length) nodes.push(el("p", { class: "tag-list-empty", text: tagStore.all?.length ? "Všechny tagy už jsou přidané." : "Zatím tu nejsou žádné tagy. Napiš název a Enterem vytvoř první." }));
-      const box = el("div", { class: "tag-flat", role: "listbox", id: `${idPrefix}-list-flat`, "aria-label": "Nalezené tagy" });
+      if (exact && selected.has(exact.id)) nodes.push(el("p", { class: "tag-list-empty", text: tx("tags.alreadyOnClip", { tag: tl(exact) }) }));
+      else if (!flatItems.length) nodes.push(el("p", { class: "tag-list-empty", text: tagStore.all?.length ? tx("tags.allAdded") : tx("tags.noneYetPicker") }));
+      const box = el("div", { class: "tag-flat", role: "listbox", id: `${idPrefix}-list-flat`, "aria-label": tx("tags.found") });
       flatItems.forEach((it, i) => {
         const id = `${idPrefix}-opt-${i}`;
         const active = i === activeIdx;
         let node;
         if (it.create) {
           node = el("button", { type: "button", id, role: "option", "aria-selected": String(active), class: `tag-create-chip${active ? " is-active" : ""}`, tabindex: "-1" },
-            [icon("plus", "icon-xs"), "Vytvořit ", el("strong", { text: `„${q}“` })]);
+            [icon("plus", "icon-xs"), `${tx("tags.createShort")} `, el("strong", { text: tx("quoted", { q }) })]);
         } else {
           node = el("button", { type: "button", id, role: "option", "aria-selected": String(active), class: `tag tag-option tag-flat-opt${active ? " is-active" : ""}`, tabindex: "-1", title: tagTip(it.tag) },
             el("span", { class: "lbl" }, highlightMatch(tl(it.tag), q)));
@@ -401,21 +399,21 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
 
     if (q && tagStore.all && !exactMatch(q)) {
       nodes.push(el("button", { class: "tag-create-btn", type: "button", "data-focus-key": "create", onclick: () => createFromQuery() },
-        [icon("plus", "icon-sm"), el("span", { text: "Vytvořit tag" }), el("strong", { text: `„${q}“` })]));
+        [icon("plus", "icon-sm"), el("span", { text: tx("tags.create") }), el("strong", { text: tx("quoted", { q }) })]));
     }
 
     if (!tagStore.all && tagStore.loading) {
       nodes.push(el("div", { class: "tag-columns", "aria-hidden": "true" },
         TAG_CATEGORIES.map(() => el("div", { class: "sk", style: "height:140px;border-radius:12px" }))));
-      nodes.push(el("span", { class: "sr-only", role: "status", text: "Načítám tagy…" }));
+      nodes.push(el("span", { class: "sr-only", role: "status", text: tx("tags.loading") }));
     } else if (!tagStore.all && tagStore.error) {
       nodes.push(el("div", { class: "tag-list-empty", role: "alert" }, [
-        `Tagy se nepodařilo načíst. ${tagStore.error} `,
-        el("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: () => loadTags(true) }, [icon("refresh", "icon-sm"), "Zkusit znovu"]),
+        `${tx("tags.loadFailed")} ${tagStore.error} `,
+        el("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: () => loadTags(true) }, [icon("refresh", "icon-sm"), tx("common.retry")]),
       ]));
     } else {
       const vis = matches();
-      if (q && !vis.length) nodes.push(el("p", { class: "tag-list-empty", text: `Žádný tag neodpovídá „${q}“.` }));
+      if (q && !vis.length) nodes.push(el("p", { class: "tag-list-empty", text: tx("tags.noMatch", { q }) }));
       nodes.push(el("div", { class: "tag-columns" }, TAG_CATEGORIES.map((cat) => {
         const inCat = vis.filter((t) => t.category === cat.id);
         return el("section", { class: "tag-col", "aria-label": cat.label }, [
@@ -424,13 +422,13 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
             el("span", { class: "count", text: String(inCat.length) }),
             el("button", {
               class: "icon-btn", type: "button", "data-focus-key": `add-${cat.id}`,
-              "aria-label": `Nový tag v kategorii ${cat.label}`, title: `Nový tag – ${cat.label}`,
+              "aria-label": tx("tags.newInCat", { cat: cat.label }), title: tx("tags.newInCatShort", { cat: cat.label }),
               onclick: () => addInCategory(cat.id),
             }, icon("plus", "icon-xs")),
           ]),
           el("div", { class: "tag-col-body" }, inCat.length
             ? inCat.map((t) => tagItem(t, q))
-            : el("span", { class: "tag-col-empty", text: q ? "Žádná shoda" : "Zatím prázdné" })),
+            : el("span", { class: "tag-col-empty", text: q ? tx("tags.col.noMatch") : tx("tags.col.empty") })),
         ]);
       })));
     }
@@ -443,14 +441,14 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
     renderSelected();
     manageBtn.hidden = flat;
     manageBtn.setAttribute("aria-pressed", String(manage));
-    manageBtn.replaceChildren(...(manage ? [icon("tick", "icon-sm"), "Hotovo"] : [icon("pencil", "icon-sm"), "Spravovat tagy"]));
+    manageBtn.replaceChildren(...(manage ? [icon("tick", "icon-sm"), tx("common.done")] : [icon("pencil", "icon-sm"), tx("tags.manage")]));
     list.classList.toggle("is-managing", manage);
     if (flat) {
-      hint.replaceChildren(kbd("↑"), kbd("↓"), " vybrat · ", kbd("Enter"), " přidat / vytvořit · ", kbd("⌫"), " odebrat poslední · ", kbd("Esc"), " hotovo");
+      hint.replaceChildren(kbd("↑"), kbd("↓"), ` ${tx("tags.kbd.select")} · `, kbd("Enter"), ` ${tx("tags.kbd.add")} · `, kbd("⌫"), ` ${tx("tags.kbd.removeLast")} · `, kbd("Esc"), ` ${tx("tags.kbd.done")}`);
     } else {
       hint.textContent = manage
-        ? "Úpravy a mazání tagů platí pro všechny klipy. Pro výběr tagů klikni na „Hotovo“."
-        : "Enter přidá nalezený tag, nebo založí nový. Šipkou dolů se dostaneš do seznamu.";
+        ? tx("tags.hint.manage")
+        : tx("tags.hint.pick");
     }
     renderList();
   }

@@ -37,12 +37,12 @@ function renderEditThumb() {
   if (ed.thumb?.type === "replace") {
     ed.previewUrl = blobUrl(ed.thumb.file);
     src = ed.previewUrl;
-    note = `Nový obrázek: ${ed.thumb.file.name}`;
+    note = tx("edit.thumb.new", { name: ed.thumb.file.name });
   } else if (ed.thumb?.type === "remove") {
-    note = "Náhled se odebere a zobrazí se výchozí obrázek.";
+    note = tx("edit.thumb.remove");
   } else {
     src = clip.thumbnail_url || null;
-    note = custom === false ? "Klip nemá vlastní náhled." : "Současný náhled.";
+    note = custom === false ? tx("edit.thumb.none") : tx("edit.thumb.current");
   }
   const box = $("edit-thumb-preview");
   if (src) {
@@ -63,7 +63,7 @@ function setEditBusy(busy) {
   ed.busy = busy;
   const save = $("edit-save");
   save.disabled = busy;
-  save.replaceChildren(...(busy ? [el("span", { class: "spinner", "aria-hidden": "true" }), "Ukládám…"] : ["Uložit změny"]));
+  save.replaceChildren(...(busy ? [el("span", { class: "spinner", "aria-hidden": "true" }), tx("common.saving")] : [tx("edit.save")]));
   for (const id of ["edit-cancel", "edit-close", "edit-delete"]) $(id).disabled = busy;
 }
 
@@ -113,9 +113,9 @@ async function requestCloseEdit() {
   if (ed.busy || !isShown(editDialog)) return;
   if (editDirty()) {
     const choice = await askChoice({
-      title: "Uložit změny?",
-      body: "Klip má neuložené úpravy.",
-      yesLabel: "Ano, uložit", noLabel: "Ne, zahodit", cancelLabel: "Zpět k úpravám",
+      title: tx("edit.unsaved.title"),
+      body: tx("edit.unsaved.body"),
+      yesLabel: tx("common.yesSave"), noLabel: tx("edit.unsaved.discard"), cancelLabel: tx("edit.unsaved.back"),
     });
     if (choice === "cancel") return;
     if (choice === "yes") { $("edit-form").requestSubmit(); return; }
@@ -157,12 +157,12 @@ $("edit-thumb-file").addEventListener("change", (e) => {
   errBox.hidden = true;
   if (!f) return;
   if (!THUMB_TYPES.includes(f.type)) {
-    errBox.replaceChildren(icon("alert", "icon-sm"), "Náhled musí být JPG, PNG, WebP nebo GIF.");
+    errBox.replaceChildren(icon("alert", "icon-sm"), tx("thumb.err.type"));
     errBox.hidden = false;
     return;
   }
   if (f.size > THUMB_MAX_BYTES) {
-    errBox.replaceChildren(icon("alert", "icon-sm"), `Obrázek má ${formatBytes(f.size)}, limit je 1 MB.`);
+    errBox.replaceChildren(icon("alert", "icon-sm"), tx("thumb.err.size", { size: formatBytes(f.size) }));
     errBox.hidden = false;
     return;
   }
@@ -205,7 +205,7 @@ function drawFrame() {
   } catch {
     $("edit-frame-use").disabled = true;
     $("edit-frame-gif").disabled = true;
-    setFrameStatus("Snímek nejde uložit: úložiště nepovoluje čtení videa z prohlížeče (CORS GET na R2). Nahraj obrázek ručně.", true);
+    setFrameStatus(tx("frame.err.cors"), true);
   }
 }
 
@@ -223,7 +223,7 @@ async function openFramePicker() {
   $("edit-thumb-frame").hidden = true;
   $("edit-frame-use").disabled = true;
   $("edit-frame-gif").disabled = true;
-  setFrameStatus("Načítám video…");
+  setFrameStatus(tx("player.loading"));
   const start = editTrim.video.currentTime || 0;
   try {
     const data = await api(`/api/clip/stream?c=${encodeURIComponent(clip.public_id)}`);
@@ -242,14 +242,14 @@ async function openFramePicker() {
     });
     v.addEventListener("seeked", () => { if (seq === frame.seq) drawFrame(); });
     v.addEventListener("error", () => {
-      if (seq === frame.seq) setFrameStatus("Video pro výběr snímku se nepodařilo načíst. Úložiště možná nepovoluje čtení z prohlížeče (CORS GET na R2).", true);
+      if (seq === frame.seq) setFrameStatus(tx("frame.err.load"), true);
     });
     frame.src = data.stream_url;
     v.src = data.stream_url;
     frameRange.focus();
   } catch (err) {
     if (seq !== frame.seq || err.status === 401) return;
-    setFrameStatus(`Video se nepodařilo načíst. ${err.message}`, true);
+    setFrameStatus(tx("player.loadFailed", { msg: err.message }), true);
   }
 }
 
@@ -264,7 +264,7 @@ async function useFrame() {
     blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.85));
     if (blob && blob.size <= THUMB_MAX_BYTES) break;
   }
-  if (!blob || blob.size > THUMB_MAX_BYTES) { setFrameStatus("Snímek je příliš velký.", true); return; }
+  if (!blob || blob.size > THUMB_MAX_BYTES) { setFrameStatus(tx("frame.err.big"), true); return; }
   ed.thumb = { type: "replace", file: new File([blob], `snimek-${formatTime(Number(frameRange.value)).replace(/[:,]/g, "-")}.jpg`, { type: "image/jpeg" }) };
   closeFramePicker();
   renderEditThumb();
@@ -279,14 +279,14 @@ async function useGif() {
   frame.busy = true;
   for (const id of ["edit-frame-gif", "edit-frame-use"]) $(id).disabled = true;
   frameRange.disabled = true;
-  setFrameStatus("Vytvářím animovaný náhled…");
+  setFrameStatus(tx("frame.gif.making"));
   try {
     const blob = await makeVideoGif(frame.src, {
       start,
-      onProgress: (p) => { if (seq === frame.seq) setFrameStatus(`Vytvářím animovaný náhled… ${Math.round(p * 100)} %`); },
+      onProgress: (p) => { if (seq === frame.seq) setFrameStatus(tx("frame.gif.makingPct", { n: Math.round(p * 100) })); },
     });
     if (seq !== frame.seq) return;
-    if (!blob) { setFrameStatus("Animovaný náhled se nevešel do 500 kB ani v nejmenší velikosti. Zkus jiné, klidnější místo.", true); return; }
+    if (!blob) { setFrameStatus(tx("frame.gif.tooBig"), true); return; }
     const name = `animace-${formatTime(start).replace(/[:,]/g, "-")}.gif`;
     ed.thumb = { type: "replace", file: new File([blob], name, { type: "image/gif" }) };
     closeFramePicker();
@@ -295,8 +295,8 @@ async function useGif() {
   } catch (err) {
     if (seq !== frame.seq) return;
     setFrameStatus(err?.name === "SecurityError"
-      ? "Animovaný náhled nejde vytvořit: úložiště nepovoluje čtení videa z prohlížeče (CORS GET na R2)."
-      : `Animovaný náhled se nepodařilo vytvořit. ${err?.message || ""}`.trim(), true);
+      ? tx("frame.gif.cors")
+      : `${tx("frame.gif.failed")} ${err?.message || ""}`.trim(), true);
   } finally {
     frame.busy = false;
     frameRange.disabled = false;
@@ -361,7 +361,7 @@ $("edit-form").addEventListener("submit", async (e) => {
       try {
         await uploadThumbnail(id, f, f.name);
       } catch (err) {
-        if (f.type === "image/gif" && isGifRejected(err)) throw new ApiError("Server zatím nepřijímá animované náhledy (GIF). Použij statický snímek.", 400);
+        if (f.type === "image/gif" && isGifRejected(err)) throw new ApiError(tx("gif.rejected.edit"), 400);
         throw err;
       }
       patch.thumbnail_url = blobUrl(f); // presigned URL neznáme, ukážeme lokální kopii
@@ -377,15 +377,15 @@ $("edit-form").addEventListener("submit", async (e) => {
     setEditBusy(false);
     ed.initial = null;
     editDialog.close();
-    toast(changed || didSave ? "Změny uloženy" : "Nic se nezměnilo");
+    toast(changed || didSave ? tx("edit.saved") : tx("edit.noChange"));
   } catch (err) {
     if (Object.keys(patch).length) { Object.assign(clip, patch); applyClipUpdate(id, patch); }
     setEditBusy(false);
     if (err.status === 401) return;
-    const partial = Object.keys(patch).length ? " Část změn se už uložila, zkus uložit znovu." : "";
+    const partial = Object.keys(patch).length ? ` ${tx("edit.partial")}` : "";
     $("edit-error-text").textContent = err.status === 404
-      ? "Klip neexistuje nebo byl smazán."
-      : `Změny se nepodařilo uložit. ${err.message}${partial}`;
+      ? tx("clip.notFound")
+      : `${tx("edit.saveFailed", { msg: err.message })}${partial}`;
     $("edit-error").hidden = false;
     renderEditThumb();
   }
@@ -403,15 +403,15 @@ $("edit-revoke").addEventListener("click", async () => {
   if (!clip || ed.busy) return;
   let result = null;
   const ok = await confirmAction({
-    title: "Zrušit sdílené odkazy?",
-    body: "Všechny dřív rozeslané odkazy na tento klip přestanou fungovat. Tohle nejde vrátit, ale kdykoliv můžeš vytvořit nový odkaz.",
-    confirmLabel: "Zrušit odkazy",
+    title: tx("revoke.title"),
+    body: tx("revoke.body"),
+    confirmLabel: tx("revoke.confirm"),
     action: async () => {
       try {
         result = await api(`/api/clip/share?c=${encodeURIComponent(clip.public_id)}`, { method: "DELETE" });
       } catch (err) {
-        if (err.status === 403) throw Object.assign(new Error("Zrušit odkazy může jen majitel klipu."), { status: 403 });
-        if (err.status === 404) throw Object.assign(new Error("Klip neexistuje nebo byl smazán."), { status: 404 });
+        if (err.status === 403) throw Object.assign(new Error(tx("revoke.ownerOnly")), { status: 403 });
+        if (err.status === 404) throw Object.assign(new Error(tx("clip.notFound")), { status: 404 });
         throw err;
       }
     },
@@ -421,28 +421,28 @@ $("edit-revoke").addEventListener("click", async () => {
   clip._shareUrl = null;
   for (const arr of [state.clips, clipIndex.clips]) for (const c of arr || []) if (c.public_id === clip.public_id) c._shareUrl = null;
   $("edit-revoke-done-text").textContent = result?.revoked
-    ? "Sdílené odkazy jsou zrušené."
-    : "Klip žádný sdílený odkaz neměl.";
+    ? tx("revoke.done")
+    : tx("revoke.none");
   $("edit-revoke-done").hidden = false;
   $("edit-revoke-copy").focus();
 });
 $("edit-revoke-copy").addEventListener("click", (e) => { if (ed.clip) copyShareLink(ed.clip, e.currentTarget); });
 
 async function deleteClipFlow(clip) {
-  const title = clip.title?.trim() || clip.filename || "Bez názvu";
+  const title = clip.title?.trim() || clip.filename || tx("clip.untitled");
   const ok = await confirmAction({
-    title: "Smazat klip?",
-    body: `Klip „${title}“ se smaže i s videem a náhledem. Sdílené odkazy přestanou fungovat. Tohle nejde vrátit.`,
-    confirmLabel: "Smazat klip",
+    title: tx("clipdel.title"),
+    body: tx("clipdel.body", { title }),
+    confirmLabel: tx("clip.delete"),
     action: async () => {
       try {
         await api(`/api/clip/delete?c=${encodeURIComponent(clip.public_id)}`, { method: "DELETE" });
       } catch (err) {
         if (err.status === 404) return; // už je pryč
         const msg = {
-          403: "Tento klip může smazat jen jeho majitel.",
-          409: "Klip se mezitím změnil. Obnov stránku a zkus to znovu.",
-          502: "Video se nepodařilo smazat z úložiště. Klip zůstal beze změny, zkus to znovu.",
+          403: tx("clipdel.err.403"),
+          409: tx("clipdel.err.409"),
+          502: tx("clipdel.err.502"),
         }[err.status];
         throw msg ? Object.assign(new Error(msg), { status: err.status }) : err;
       }
@@ -450,7 +450,7 @@ async function deleteClipFlow(clip) {
   });
   if (!ok) return false;
   removeClipEverywhere(clip.public_id);
-  toast(`Klip „${title}“ smazán`);
+  toast(tx("clipdel.done", { title }));
   return true;
 }
 
@@ -467,7 +467,7 @@ async function openTrim() {
   const clip = ed.clip;
   if (!clip) return;
   editTrim.clear();
-  editTrim.setStatus("Načítám video…");
+  editTrim.setStatus(tx("player.loading"));
   const seq = (openTrim.seq = (openTrim.seq || 0) + 1);
   try {
     const id = encodeURIComponent(clip.public_id);
@@ -482,6 +482,6 @@ async function openTrim() {
     });
   } catch (err) {
     if (seq !== openTrim.seq || err.status === 401) return;
-    editTrim.setStatus(err.status === 404 ? "Klip neexistuje nebo byl smazán." : `Video se nepodařilo načíst. ${err.message}`, true);
+    editTrim.setStatus(err.status === 404 ? tx("clip.notFound") : tx("player.loadFailed", { msg: err.message }), true);
   }
 }

@@ -3,8 +3,17 @@
 // Soubory se načítají v pevném pořadí (viz spa.html) a sdílejí jeden globální obor.
 "use strict";
 
+// ---- Přepínač jazyka ------------------------------------------------------
+// Tlačítka pro ostatní jazyky z js/lang/ (přepnutí stránku znovu načte).
+function langSwitchButtons(cls) {
+  return availableLangs().filter((l) => l.code !== LANG).map((l) => el("button", {
+    class: cls, type: "button", lang: l.code, onclick: () => setLang(l.code),
+  }, [icon("globe", "icon-sm"), l.name]));
+}
+
 // ---- Login --------------------------------------------------------------
 function setupLogin() {
+  $("login-lang").replaceChildren(...langSwitchButtons("btn btn-ghost btn-sm"));
   $("login-btn").href = `${API_BASE_URL}/login`;
   if (window.CLIPSHARE_ACTIVITY) {
     // Discord přihlašovací stránku do iframe nepustí → přihlášení přes SDK na activity.html.
@@ -17,7 +26,7 @@ function setupLogin() {
   const params = new URLSearchParams(location.search);
   const code = params.get("error");
   if (code) {
-    $("login-error-text").textContent = CALLBACK_ERRORS[code] || "Přihlášení se nepovedlo. Zkus to znovu.";
+    $("login-error-text").textContent = CALLBACK_ERRORS[code] || tx("login.err.generic");
     $("login-error").hidden = false;
     params.delete("error");
     const qs = params.toString();
@@ -36,7 +45,7 @@ function renderUser() {
     fresh.setAttribute("title", displayName(u));
     n.replaceWith(fresh);
   });
-  $("greeting").textContent = `Ahoj, ${displayName(u)}`;
+  $("greeting").textContent = tx("latest.greeting", { name: displayName(u) });
 }
 
 async function logout(btn) {
@@ -45,7 +54,7 @@ async function logout(btn) {
     await api("/logout", { method: "POST" });
   } catch (err) {
     if (err.status !== 401) {
-      toast("Odhlášení se nepovedlo. Zkus to znovu.", "error");
+      toast(tx("logout.failed"), "error");
       if (btn) setBusy(btn, false);
       return;
     }
@@ -88,13 +97,13 @@ function setBusy(btn, busy, text = null) {
 
 // ---- Klipy --------------------------------------------------------------
 function clipCard(clip) {
-  const title = clip.title?.trim() || clip.filename || "Bez názvu";
+  const title = clip.title?.trim() || clip.filename || tx("clip.untitled");
   const duration = formatDuration(clip.duration);
   const when = clip.clipped_at || clip.uploaded_at;
   const rel = when ? formatRelative(when) : null;
   const open = (e) => openPlayer(clip, { list: siblingClips(e?.currentTarget) });
 
-  const thumbBtn = el("button", { class: "clip-thumb", type: "button", "aria-label": `Přehrát: ${title}`, onclick: open });
+  const thumbBtn = el("button", { class: "clip-thumb", type: "button", "aria-label": tx("clip.playNamed", { title }), onclick: open });
   if (clip.thumbnail_url) {
     const gif = isGifUrl(clip.thumbnail_url);
     // GIF: napřed jen první snímek, animace až po najetí (gif-thumb.js)
@@ -108,11 +117,10 @@ function clipCard(clip) {
   } else {
     thumbBtn.append(el("span", { class: "thumb-fallback" }, icon("video")));
   }
-  thumbBtn.append(el("span", { class: "play-hint", "aria-hidden": "true" }, icon("play")));
   const dBadge = durationBadge(clip);
   if (dBadge) thumbBtn.append(dBadge);
   if (clip.can_be_public === false) {
-    thumbBtn.append(el("span", { class: "badge badge-private" }, [icon("lock", "icon-sm"), "Soukromý"]));
+    thumbBtn.append(el("span", { class: "badge badge-private" }, [icon("lock", "icon-sm"), tx("vis.private")]));
   }
 
   const meta = el("div", { class: "clip-meta" }, [
@@ -131,13 +139,13 @@ function clipCard(clip) {
 
   const shareBtn = el("button", {
     class: "icon-btn", type: "button", "data-share-btn": true,
-    "aria-label": `Zkopírovat odkaz: ${title}`, title: "Zkopírovat odkaz",
+    "aria-label": tx("clip.copyLinkNamed", { title }), title: tx("clip.copyLink"),
     onclick: (e) => copyShareLink(clip, e.currentTarget),
   }, icon("link"));
 
   const moreBtn = el("button", {
-    class: "icon-btn", type: "button", title: "Další akce",
-    "aria-label": `Další akce: ${title}`, "aria-haspopup": "menu", "aria-expanded": "false",
+    class: "icon-btn", type: "button", title: tx("clip.moreActions"),
+    "aria-label": tx("clip.moreActionsNamed", { title }), "aria-haspopup": "menu", "aria-expanded": "false",
     onclick: (e) => openClipMenu(clip, e.currentTarget),
   }, icon("more"));
 
@@ -174,18 +182,18 @@ function renderState(kind, message) {
     box.className = "state";
     box.append(
       icon("film"),
-      el("h3", { text: "První klip na serveru může být tvůj." }),
-      el("p", { text: "Legendy někde začínat musej." }),
-      el("button", { class: "btn btn-primary", type: "button", onclick: (e) => openUpload(e.currentTarget) }, [icon("upload", "icon-sm"), "Nahrát klip"]),
+      el("h3", { text: tx("latest.empty.title") }),
+      el("p", { text: tx("latest.empty.text") }),
+      el("button", { class: "btn btn-primary", type: "button", onclick: (e) => openUpload(e.currentTarget) }, [icon("upload", "icon-sm"), tx("upload.title")]),
     );
   } else {
     box.className = "state state-error";
     box.setAttribute("role", "alert");
     box.append(
       icon("alert"),
-      el("h3", { text: "Klipy se nepodařilo načíst." }),
+      el("h3", { text: tx("latest.error.title") }),
       el("p", { text: message }),
-      el("button", { class: "btn btn-secondary", type: "button", onclick: () => loadClips(state.clips.length === 0) }, [icon("refresh", "icon-sm"), "Zkusit znovu"]),
+      el("button", { class: "btn btn-secondary", type: "button", onclick: () => loadClips(state.clips.length === 0) }, [icon("refresh", "icon-sm"), tx("common.retry")]),
     );
   }
 }
@@ -210,7 +218,7 @@ async function loadClips(reset = false) {
   } else {
     moreBtn.disabled = true;
     moreBtn.setAttribute("aria-busy", "true");
-    moreBtn.replaceChildren(el("span", { class: "spinner", "aria-hidden": "true" }), "Načítám…");
+    moreBtn.replaceChildren(el("span", { class: "spinner", "aria-hidden": "true" }), tx("common.loading"));
   }
 
   const params = new URLSearchParams({ count: String(PAGE_SIZE) });
@@ -236,14 +244,14 @@ async function loadClips(reset = false) {
       $("load-more-wrap").hidden = true;
     } else {
       state.autoLoadPaused = true; // bez nekonečného opakování – dál jen tlačítkem
-      toast(`Další klipy se nepodařilo načíst. ${err.message}`, "error");
+      toast(tx("latest.moreFailed", { msg: err.message }), "error");
     }
   } finally {
     state.loading = false;
     $("clips-region").setAttribute("aria-busy", "false");
     moreBtn.disabled = false;
     moreBtn.removeAttribute("aria-busy");
-    moreBtn.replaceChildren("Načíst další");
+    moreBtn.replaceChildren(tx("latest.loadMore"));
     requestAnimationFrame(autoLoadMore);
   }
 }
@@ -252,7 +260,7 @@ async function loadClips(reset = false) {
 async function getShareUrl(clip) {
   if (clip._shareUrl) return clip._shareUrl;
   const data = await api("/api/clip/share", { method: "POST", body: JSON.stringify({ public_id: clip.public_id }) });
-  if (!data?.share_url) throw new ApiError("Server nevrátil odkaz.", 500, data);
+  if (!data?.share_url) throw new ApiError(tx("share.noUrl"), 500, data);
   clip._shareUrl = data.share_url;
   return clip._shareUrl;
 }
@@ -266,15 +274,15 @@ function announce(text) {
 // Potvrzení „Zkopírováno“ přímo na tlačítku (místo toastu). Přehraje se hned
 // po kliknutí; kdyby kopírování selhalo, unflash() tlačítko vrátí a zatřese jím.
 function flashCopied(btn) {
-  announce("Odkaz zkopírován");
-  if (!btn || !btn.isConnected) { toast("Odkaz zkopírován"); return; }
+  announce(tx("share.copied"));
+  if (!btn || !btn.isConnected) { toast(tx("share.copied")); return; }
   clearTimeout(btn._flashT);
   if (!btn._orig) btn._orig = { nodes: [...btn.childNodes], label: btn.getAttribute("aria-label"), title: btn.title };
   const iconOnly = btn.classList.contains("icon-btn");
   const check = icon("tick", iconOnly ? "icon" : "icon-sm");
   check.classList.add("draw-check");
-  btn.replaceChildren(check, ...(iconOnly ? [] : ["Zkopírováno!"]));
-  if (iconOnly) { btn.setAttribute("aria-label", "Odkaz zkopírován"); btn.title = "Odkaz zkopírován"; }
+  btn.replaceChildren(check, ...(iconOnly ? [] : [tx("share.copiedShort")]));
+  if (iconOnly) { btn.setAttribute("aria-label", tx("share.copied")); btn.title = tx("share.copied"); }
   btn.classList.remove("is-copied");
   void btn.offsetWidth; // restart animace při opakovaném kliknutí
   btn.classList.add("is-copied");
@@ -360,7 +368,7 @@ async function copyShareLink(clip, btn, fallbackField) {
     url = await urlP;
   } catch (err) {
     unflash(btn, true);
-    if (err.status !== 401) toast(err.status === 404 ? "Klip neexistuje nebo byl smazán." : `Odkaz se nepodařilo vytvořit. ${err.message}`, "error");
+    if (err.status !== 401) toast(err.status === 404 ? tx("clip.notFound") : tx("share.createFailed", { msg: err.message }), "error");
     return;
   }
   unflash(btn, true);
@@ -370,7 +378,7 @@ async function copyShareLink(clip, btn, fallbackField) {
     fallbackField.wrap.hidden = false;
     fallbackField.input.focus();
     fallbackField.input.select();
-    toast("Odkaz se nepodařilo zkopírovat automaticky. Označili jsme ho, zkopíruj ho ručně.", "error");
+    toast(tx("share.copyManual"), "error");
   } else {
     openPlayer(clip, { showShare: url });
   }

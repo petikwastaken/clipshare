@@ -20,12 +20,12 @@ function clipMatches(c, q) {
 function indexLoadingNodes(label) {
   if (clipIndex.error) {
     return [el("div", { class: "state state-error", role: "alert" }, [
-      icon("alert"), el("h3", { text: "Klipy se nepodařilo načíst." }), el("p", { text: clipIndex.error }),
-      el("button", { class: "btn btn-secondary", type: "button", onclick: () => loadAllClips(true) }, [icon("refresh", "icon-sm"), "Zkusit znovu"]),
+      icon("alert"), el("h3", { text: tx("latest.error.title") }), el("p", { text: clipIndex.error }),
+      el("button", { class: "btn btn-secondary", type: "button", onclick: () => loadAllClips(true) }, [icon("refresh", "icon-sm"), tx("common.retry")]),
     ])];
   }
   return [
-    el("p", { class: "count-note", role: "status" }, [el("span", { class: "spinner", "aria-hidden": "true" }), `${label} (${clipIndex.loaded} načteno)`]),
+    el("p", { class: "count-note", role: "status" }, [el("span", { class: "spinner", "aria-hidden": "true" }), `${label} ${tx("search.loadedN", { n: clipIndex.loaded })}`]),
     el("div", { class: "grid" }, Array.from({ length: 4 }, skeletonCard)),
   ];
 }
@@ -41,9 +41,9 @@ function renderMine() {
   const mine = clipIndex.clips ? clipIndex.clips.filter(isOwner) : null;
 
   const visOpts = [
-    { id: "all", label: "Vše", n: mine?.length ?? 0 },
-    { id: "public", label: "Veřejné", n: mine?.filter((c) => c.can_be_public !== false).length ?? 0 },
-    { id: "private", label: "Soukromé", n: mine?.filter((c) => c.can_be_public === false).length ?? 0 },
+    { id: "all", label: tx("tagcat.all"), n: mine?.length ?? 0 },
+    { id: "public", label: tx("mine.filter.public"), n: mine?.filter((c) => c.can_be_public !== false).length ?? 0 },
+    { id: "private", label: tx("mine.filter.private"), n: mine?.filter((c) => c.can_be_public === false).length ?? 0 },
   ];
   const seg = $("mine-vis");
   const focused = seg.contains(document.activeElement) ? document.activeElement.dataset.vis : null;
@@ -53,8 +53,8 @@ function renderMine() {
   }, [o.label, el("span", { class: "count", text: mine ? String(o.n) : "…" })])));
   if (focused) seg.querySelector(`[data-vis="${focused}"]`)?.focus();
 
-  if (!mine) { box.replaceChildren(...indexLoadingNodes("Načítám tvoje klipy…")); return; }
-  $("mine-sub").textContent = mine.length ? `Tvoje nahrané klipy · ${klipy(mine.length)}` : "Tvoje nahrané klipy.";
+  if (!mine) { box.replaceChildren(...indexLoadingNodes(tx("mine.loading"))); return; }
+  $("mine-sub").textContent = mine.length ? `${tx("mine.sub").replace(/\.$/, "")} · ${klipy(mine.length)}` : tx("mine.sub");
 
   let list = mine.filter((c) => {
     if (minePage.vis === "public" && c.can_be_public === false) return false;
@@ -62,23 +62,23 @@ function renderMine() {
     return clipMatches(c, minePage.query);
   });
   if (minePage.sort === "old") list = list.slice().reverse();
-  else if (minePage.sort === "title") list = list.slice().sort((a, b) => (a.title || "").localeCompare(b.title || "", "cs"));
+  else if (minePage.sort === "title") list = list.slice().sort((a, b) => (a.title || "").localeCompare(b.title || "", LOCALE));
 
   if (!mine.length) {
     box.replaceChildren(el("div", { class: "state" }, [
-      icon("film"), el("h3", { text: "Tady bude tvoje síň slávy." }),
-      el("p", { text: "Zatím je to jen prázdná stěna." }),
-      el("button", { class: "btn btn-primary", type: "button", onclick: (e) => openUpload(e.currentTarget) }, [icon("upload", "icon-sm"), "Nahrát klip"]),
+      icon("film"), el("h3", { text: tx("person.emptyMe.title") }),
+      el("p", { text: tx("person.emptyMe.text") }),
+      el("button", { class: "btn btn-primary", type: "button", onclick: (e) => openUpload(e.currentTarget) }, [icon("upload", "icon-sm"), tx("upload.title")]),
     ]));
   } else if (!list.length) {
     const q = minePage.query.trim();
     box.replaceChildren(el("div", { class: "state" }, [
       icon("search"),
-      el("h3", { text: q ? `Žádný z tvých klipů neodpovídá „${q}“.` : "Tohle kombo zatím nikdo nezahrál." }),
-      q ? null : el("p", { text: "Zkus jiný filtr." }),
+      el("h3", { text: q ? tx("mine.noMatch", { q }) : tx("mine.filterEmpty") }),
+      q ? null : el("p", { text: tx("mine.filterEmptyText") }),
       el("button", { class: "btn btn-secondary", type: "button", onclick: () => {
         minePage.query = ""; minePage.vis = "all"; $("mine-search").value = ""; renderMine();
-      } }, "Zrušit filtry"),
+      } }, tx("mine.clearFilters")),
     ]));
   } else {
     box.replaceChildren(el("div", { class: "grid" }, list.map(clipCard)));
@@ -99,25 +99,25 @@ function renderSearch() {
   const q = globalSearch.value.trim();
   const box = $("search-results");
   if (!q) {
-    $("search-sub").textContent = "Prohledává název, popis, soubor, autora i tagy.";
+    $("search-sub").textContent = tx("search.sub");
     box.replaceChildren(el("div", { class: "state" }, [
-      icon("search"), el("h3", { text: "Co hledáš?" }),
-      el("p", { text: "Začni psát do pole nahoře. Víc slov najde klipy, které obsahují všechna." }),
+      icon("search"), el("h3", { text: tx("search.empty.title") }),
+      el("p", { text: tx("search.empty.text") }),
     ]));
     return;
   }
   if (!clipIndex.clips) {
-    $("search-sub").textContent = `Hledám „${q}“…`;
-    box.replaceChildren(...indexLoadingNodes("Procházím klipy…"));
+    $("search-sub").textContent = tx("search.searching", { q });
+    box.replaceChildren(...indexLoadingNodes(tx("search.scanning")));
     return;
   }
   const res = clipIndex.clips.filter((c) => clipMatches(c, q));
-  $("search-sub").textContent = `${klipy(res.length)} pro „${q}“`;
+  $("search-sub").textContent = tx("search.results", { count: klipy(res.length), q });
   box.replaceChildren(res.length
     ? el("div", { class: "grid" }, res.map(clipCard))
     : el("div", { class: "state" }, [
-        icon("search"), el("h3", { text: "Nic jsme nenašli." }),
-        el("p", { text: "Zkus jiné slovo nebo kratší dotaz." }),
+        icon("search"), el("h3", { text: tx("search.none.title") }),
+        el("p", { text: tx("search.none.text") }),
       ]));
 }
 

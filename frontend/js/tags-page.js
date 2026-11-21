@@ -12,22 +12,22 @@ const tagDrag = { id: null, pending: false, over: null }; // přetahování tag�
 function renderCountNote(box) {
   box.replaceChildren();
   if (clipIndex.loading) {
-    box.append(el("span", { class: "spinner", "aria-hidden": "true" }), `Počítám klipy… (${clipIndex.loaded} načteno)`);
+    box.append(el("span", { class: "spinner", "aria-hidden": "true" }), tx("tags.counting", { n: clipIndex.loaded }));
   } else if (clipIndex.error) {
-    box.append(icon("alert", "icon-sm"), `Počty klipů se nepodařilo spočítat. ${clipIndex.error}`,
-      el("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: () => loadAllClips(true) }, "Zkusit znovu"));
+    box.append(icon("alert", "icon-sm"), tx("tags.countFailed", { msg: clipIndex.error }),
+      el("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: () => loadAllClips(true) }, tx("common.retry")));
   }
   box.hidden = !box.childNodes.length;
 }
 
 async function editTagWithToast(t) {
   const saved = await openTagDialog(t);
-  if (saved) toast(`Tag „${tl(saved)}“ upraven`);
+  if (saved) toast(tx("tags.updated", { tag: tl(saved) }));
 }
 
 async function newTagWithToast(defaults = {}) {
   const saved = await openTagDialog(null, defaults);
-  if (saved) toast(`Tag „${tl(saved)}“ vytvořen`);
+  if (saved) toast(tx("tags.created", { tag: tl(saved) }));
   return saved;
 }
 
@@ -38,20 +38,20 @@ function tagRow(t, counts, q) {
   const n = counts?.get(t.id) || 0;
   return el("div", {
     class: `tag-row${tagDrag.id === t.id ? " is-dragging" : ""}`, draggable: "true", "data-tag-id": String(t.id),
-    title: "Přetažením přesuneš tag do jiné kategorie",
+    title: tx("tags.dragHint"),
   }, [
     el("span", { class: "tag-row-grip", "aria-hidden": "true" }, icon("grip", "icon-sm")),
     el("a", {
       class: "tag-row-link", href: `#tags/${t.id}`, "data-focus-key": `link-${t.id}`, draggable: "false",
-      title: `Zobrazit klipy s tagem ${tl(t)}`,
+      title: tx("tags.showClips", { tag: tl(t) }),
     }, [chip, el("span", { class: "tag-row-count", text: counts ? klipy(n) : "…" })]),
     el("button", {
       class: "icon-btn", type: "button", "data-focus-key": `edit-${t.id}`,
-      "aria-label": `Upravit tag ${tl(t)}`, title: "Upravit", onclick: () => editTagWithToast(t),
+      "aria-label": tx("tags.editNamed", { tag: tl(t) }), title: tx("common.edit"), onclick: () => editTagWithToast(t),
     }, icon("pencil", "icon-sm")),
     el("button", {
       class: "icon-btn icon-btn-danger", type: "button", "data-focus-key": `del-${t.id}`,
-      "aria-label": `Smazat tag ${tl(t)}`, title: "Smazat", onclick: () => deleteTagFlow(t),
+      "aria-label": tx("tags.deleteNamed", { tag: tl(t) }), title: tx("common.delete"), onclick: () => deleteTagFlow(t),
     }, icon("trash", "icon-sm")),
   ]);
 }
@@ -75,14 +75,14 @@ function renderTagsPage() {
     nodes.push(el("div", { class: "tag-rows", "aria-hidden": "true" }, Array.from({ length: 6 }, () => el("div", { class: "sk", style: "height:54px;border-radius:12px" }))));
   } else if (!tagStore.all && tagStore.error) {
     nodes.push(el("div", { class: "state state-error", role: "alert" }, [
-      icon("alert"), el("h3", { text: "Tagy se nepodařilo načíst." }), el("p", { text: tagStore.error }),
-      el("button", { class: "btn btn-secondary", type: "button", onclick: () => loadTags(true) }, [icon("refresh", "icon-sm"), "Zkusit znovu"]),
+      icon("alert"), el("h3", { text: tx("tags.loadFailed") }), el("p", { text: tagStore.error }),
+      el("button", { class: "btn btn-secondary", type: "button", onclick: () => loadTags(true) }, [icon("refresh", "icon-sm"), tx("common.retry")]),
     ]));
   } else if (!all.length) {
     nodes.push(el("div", { class: "state" }, [
-      icon("tag"), el("h3", { text: "Zatím tu nejsou žádné tagy." }),
-      el("p", { text: "Tagy pomáhají třídit klipy podle lidí, her a událostí." }),
-      el("button", { class: "btn btn-primary", type: "button", onclick: () => newTagWithToast() }, [icon("plus", "icon-sm"), "Nový tag"]),
+      icon("tag"), el("h3", { text: tx("tags.empty.title") }),
+      el("p", { text: tx("tags.empty.text") }),
+      el("button", { class: "btn btn-primary", type: "button", onclick: () => newTagWithToast() }, [icon("plus", "icon-sm"), tx("tags.new")]),
     ]));
   } else {
     const vis = matching.filter((t) => tagsPage.category === "all" || t.category === tagsPage.category);
@@ -90,10 +90,10 @@ function renderTagsPage() {
       const cat = tagsPage.category !== "all" ? tagsPage.category : "other";
       nodes.push(el("div", { class: "state" }, [
         icon("search"),
-        el("h3", { text: q ? `Žádný tag neodpovídá „${q}“.` : "V této kategorii zatím nejsou žádné tagy." }),
+        el("h3", { text: q ? tx("tags.noMatch", { q }) : tx("tags.catEmpty") }),
         q && !all.some((t) => sameLabel(t.label, q))
-          ? el("button", { class: "btn btn-primary", type: "button", onclick: () => newTagWithToast({ label: q, category: cat }) }, [icon("plus", "icon-sm"), `Vytvořit tag „${q}“`])
-          : el("button", { class: "btn btn-primary", type: "button", onclick: () => newTagWithToast({ category: cat }) }, [icon("plus", "icon-sm"), "Nový tag"]),
+          ? el("button", { class: "btn btn-primary", type: "button", onclick: () => newTagWithToast({ label: q, category: cat }) }, [icon("plus", "icon-sm"), tx("tags.createNamed", { q })])
+          : el("button", { class: "btn btn-primary", type: "button", onclick: () => newTagWithToast({ category: cat }) }, [icon("plus", "icon-sm"), tx("tags.new")]),
       ]));
     }
     // Prázdné kategorie se vykreslí taky (skryté) – při tažení tagu slouží jako cíl.
@@ -105,7 +105,7 @@ function renderTagsPage() {
         el("h3", {}, [cat.label, el("span", { class: "count", text: String(inCat.length) })]),
         inCat.length
           ? el("div", { class: "tag-rows" }, inCat.map((t) => tagRow(t, counts, q)))
-          : el("div", { class: "tag-drop-empty", text: "Přetáhni sem tag" }),
+          : el("div", { class: "tag-drop-empty", text: tx("tags.dropHere") }),
       ]));
     }
   }
@@ -151,12 +151,12 @@ async function moveTagToCategory(tag, category) {
       body: JSON.stringify({ label: tag.label, category, text_color: tag.text_color, background_color: tag.background_color }),
     });
     upsertTag(saved);
-    toast(`Tag „${tl(saved)}“ přesunut do kategorie ${catLabel}`);
+    toast(tx("tags.moved", { tag: tl(saved), cat: catLabel }));
   } catch (err) {
     if (err.status === 401) return;
-    if (err.status === 404) { toast("Tag mezitím někdo smazal.", "error"); loadTags(true); return; }
+    if (err.status === 404) { toast(tx("tags.goneMeanwhile"), "error"); loadTags(true); return; }
     upsertTag(tag);
-    toast(`Tag se nepodařilo přesunout. ${err.message}`, "error");
+    toast(tx("tags.moveFailed", { msg: err.message }), "error");
   }
 }
 
@@ -223,14 +223,14 @@ function renderTagDetail() {
       box.replaceChildren();
     } else if (!tagStore.all && tagStore.error) {
       box.replaceChildren(el("div", { class: "state state-error", role: "alert" }, [
-        icon("alert"), el("h3", { text: "Tagy se nepodařilo načíst." }), el("p", { text: tagStore.error }),
-        el("button", { class: "btn btn-secondary", type: "button", onclick: () => loadTags(true) }, [icon("refresh", "icon-sm"), "Zkusit znovu"]),
+        icon("alert"), el("h3", { text: tx("tags.loadFailed") }), el("p", { text: tagStore.error }),
+        el("button", { class: "btn btn-secondary", type: "button", onclick: () => loadTags(true) }, [icon("refresh", "icon-sm"), tx("common.retry")]),
       ]));
     } else {
-      $("page-title").textContent = "Tag";
+      $("page-title").textContent = tx("title.tag");
       box.replaceChildren(el("div", { class: "state" }, [
-        icon("tag"), el("h3", { text: "Tento tag neexistuje." }), el("p", { text: "Mohl být mezitím smazán." }),
-        el("a", { class: "btn btn-secondary", href: "#tags" }, "Zpět na tagy"),
+        icon("tag"), el("h3", { text: tx("tag.notFound") }), el("p", { text: tx("tag.notFoundText") }),
+        el("a", { class: "btn btn-secondary", href: "#tags" }, tx("tag.back")),
       ]));
     }
     return;
@@ -238,7 +238,7 @@ function renderTagDetail() {
 
   $("tag-clips-toolbar").hidden = false;
   $("page-title").textContent = tl(tag);
-  document.title = `${tl(tag)} · Tagy · Clipshare`;
+  document.title = `${tl(tag)} · ${tx("nav.tags")} · Clipshare`;
   const chip = el("span", { class: "tag tag-big", text: tl(tag) });
   tagChipColors(chip, tag);
   const catLabel = TAG_CATEGORIES.find((c) => c.id === tag.category)?.label || tag.category;
@@ -246,24 +246,24 @@ function renderTagDetail() {
 
   const focusKey = head.contains(document.activeElement) ? document.activeElement.dataset.focusKey : null;
   head.replaceChildren(el("div", { class: "tag-head" }, [
-    el("h2", { class: "sr-only", text: `Tag ${tl(tag)}` }),
+    el("h2", { class: "sr-only", text: tx("tag.named", { tag: tl(tag) }) }),
     chip,
     el("span", { class: "hint", text: tagged ? `${catLabel} · ${klipy(tagged.length)}` : catLabel }),
     el("span", { style: "flex:1" }),
-    el("button", { class: "btn btn-secondary", type: "button", "data-focus-key": "edit", onclick: () => editTagWithToast(tag) }, [icon("pencil", "icon-sm"), "Upravit"]),
-    el("button", { class: "btn btn-danger-ghost", type: "button", "data-focus-key": "del", onclick: () => deleteTagFlow(tag) }, [icon("trash", "icon-sm"), "Smazat"]),
+    el("button", { class: "btn btn-secondary", type: "button", "data-focus-key": "edit", onclick: () => editTagWithToast(tag) }, [icon("pencil", "icon-sm"), tx("common.edit")]),
+    el("button", { class: "btn btn-danger-ghost", type: "button", "data-focus-key": "del", onclick: () => deleteTagFlow(tag) }, [icon("trash", "icon-sm"), tx("common.delete")]),
   ]));
   if (focusKey) head.querySelector(`[data-focus-key="${focusKey}"]`)?.focus();
 
   if (!tagged) {
     if (clipIndex.error) {
       box.replaceChildren(el("div", { class: "state state-error", role: "alert" }, [
-        icon("alert"), el("h3", { text: "Klipy se nepodařilo načíst." }), el("p", { text: clipIndex.error }),
-        el("button", { class: "btn btn-secondary", type: "button", onclick: () => loadAllClips(true) }, [icon("refresh", "icon-sm"), "Zkusit znovu"]),
+        icon("alert"), el("h3", { text: tx("latest.error.title") }), el("p", { text: clipIndex.error }),
+        el("button", { class: "btn btn-secondary", type: "button", onclick: () => loadAllClips(true) }, [icon("refresh", "icon-sm"), tx("common.retry")]),
       ]));
     } else {
       box.replaceChildren(
-        el("p", { class: "count-note", role: "status" }, [el("span", { class: "spinner", "aria-hidden": "true" }), `Hledám klipy s tímto tagem… (${clipIndex.loaded} prošlo)`]),
+        el("p", { class: "count-note", role: "status" }, [el("span", { class: "spinner", "aria-hidden": "true" }), tx("tag.searching", { n: clipIndex.loaded })]),
         el("div", { class: "grid" }, Array.from({ length: 4 }, skeletonCard)),
       );
     }
@@ -275,13 +275,13 @@ function renderTagDetail() {
   const list = tagged.filter((c) => clipMatches(c, q));
   if (!tagged.length) {
     box.replaceChildren(el("div", { class: "state" }, [
-      icon("film"), el("h3", { text: "S tímto tagem zatím nejsou žádné klipy." }),
-      el("p", { text: "Tag přidáš klipu při nahrávání nebo v jeho úpravě." }),
+      icon("film"), el("h3", { text: tx("tag.empty.title") }),
+      el("p", { text: tx("tag.empty.text") }),
     ]));
   } else if (!list.length) {
     box.replaceChildren(el("div", { class: "state" }, [
-      icon("search"), el("h3", { text: `Žádný klip neodpovídá „${q}“.` }),
-      el("p", { text: "Hledá se v názvu, popisu, názvu souboru, jménu autora a tagech." }),
+      icon("search"), el("h3", { text: tx("search.noClipMatch", { q }) }),
+      el("p", { text: tx("search.scopeHint") }),
     ]));
   } else {
     box.replaceChildren(el("div", { class: "grid" }, list.map(clipCard)));

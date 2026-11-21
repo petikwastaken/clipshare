@@ -68,13 +68,13 @@ function openClipMenu(clip, anchor) {
   const card = anchor.closest(".clip-card");
   card?.classList.add("is-menu-open");
   const items = [
-    { label: "Přehrát", icon: "play", onSelect: () => openPlayer(clip, { list: siblingClips(anchor) }) },
-    { label: "Zkopírovat odkaz", icon: "link", onSelect: () => copyShareLink(clip, anchor.closest(".clip-card")?.querySelector("[data-share-btn]") || anchor) },
+    { label: tx("clip.play"), icon: "play", onSelect: () => openPlayer(clip, { list: siblingClips(anchor) }) },
+    { label: tx("clip.copyLink"), icon: "link", onSelect: () => copyShareLink(clip, anchor.closest(".clip-card")?.querySelector("[data-share-btn]") || anchor) },
   ];
   items.push(
-    { label: "Upravit a oříznout", icon: "pencil", onSelect: () => openEditClip(clip) },
+    { label: tx("clip.editTrim"), icon: "pencil", onSelect: () => openEditClip(clip) },
   );
-  if (isOwner(clip)) items.push("sep", { label: "Smazat klip", icon: "trash", danger: true, onSelect: () => deleteClipFlow(clip) });
+  if (isOwner(clip)) items.push("sep", { label: tx("clip.delete"), icon: "trash", danger: true, onSelect: () => deleteClipFlow(clip) });
   openMenu(anchor, items, { onClose: () => card?.classList.remove("is-menu-open") });
 }
 
@@ -114,7 +114,7 @@ function askChoice({ title, body, yesLabel, noLabel, cancelLabel }) {
       confirmDlg.removeEventListener("close", onClose);
       const back = () => {
         deny.hidden = true;
-        cancel.replaceChildren("Zrušit");
+        cancel.replaceChildren(tx("common.cancel"));
         if (result === "cancel" && returnFocus?.isConnected) returnFocus.focus();
       };
       if (confirmDlg.open) { confirmDlg.addEventListener("close", back, { once: true }); confirmDlg.close(); }
@@ -145,7 +145,7 @@ function askChoice({ title, body, yesLabel, noLabel, cancelLabel }) {
 
 function confirmAction({ title, body, confirmLabel, danger = true, action = null }) {
   $("confirm-deny").hidden = true;
-  $("confirm-cancel").replaceChildren("Zrušit");
+  $("confirm-cancel").replaceChildren(tx("common.cancel"));
   return new Promise((resolve) => {
     const ok = $("confirm-ok");
     const cancel = $("confirm-cancel");
@@ -180,7 +180,7 @@ function confirmAction({ title, body, confirmLabel, danger = true, action = null
       busy = true;
       ok.disabled = true;
       cancel.disabled = true;
-      ok.replaceChildren(el("span", { class: "spinner", "aria-hidden": "true" }), "Pracuji…");
+      ok.replaceChildren(el("span", { class: "spinner", "aria-hidden": "true" }), tx("common.working"));
       $("confirm-error").hidden = true;
       try {
         await action();
@@ -238,7 +238,7 @@ function openTagDialog(tag = null, defaults = {}) {
     };
     tagDlg = st;
 
-    $("tag-dialog-title").textContent = tag ? "Upravit tag" : "Nový tag";
+    $("tag-dialog-title").textContent = tag ? tx("tagdlg.editTitle") : tx("tags.new");
     const submit = $("tag-form-submit");
     const labelInput = el("input", {
       class: "input", type: "text", id: "tag-dlg-label", maxlength: String(TAG_LABEL_MAX), autocomplete: "off",
@@ -252,13 +252,13 @@ function openTagDialog(tag = null, defaults = {}) {
     const update = () => {
       const label = labelInput.value.trim();
       counter.textContent = `${Array.from(labelInput.value).length}/${TAG_LABEL_MAX}`;
-      preview.firstChild.textContent = cap(label) || "Název tagu";
+      preview.firstChild.textContent = cap(label) || tx("tagdlg.namePh");
       preview.style.background = st.color;
       preview.style.color = textColorFor(st.color);
       const dup = label && findDup(label);
       if (!st.serverError) {
         error.hidden = !dup;
-        if (dup) error.replaceChildren(icon("alert", "icon-sm"), `Tag „${tl(dup)}“ už existuje.`);
+        if (dup) error.replaceChildren(icon("alert", "icon-sm"), tx("tagdlg.dup", { tag: tl(dup) }));
       }
       submit.disabled = st.busy || !label || !!dup;
     };
@@ -271,14 +271,14 @@ function openTagDialog(tag = null, defaults = {}) {
     st.setBusy = (busy) => {
       st.busy = busy;
       submit.replaceChildren(...(busy
-        ? [el("span", { class: "spinner", "aria-hidden": "true" }), "Ukládám…"]
-        : [tag ? "Uložit tag" : "Vytvořit tag"]));
+        ? [el("span", { class: "spinner", "aria-hidden": "true" }), tx("common.saving")]
+        : [tag ? tx("tagdlg.save") : tx("tags.create")]));
       tagDialog.querySelectorAll("[data-close]").forEach((b) => { b.disabled = busy; });
       update();
     };
     labelInput.addEventListener("input", () => { st.serverError = false; update(); });
 
-    const catGroup = el("div", { class: "cat-cards", role: "radiogroup", "aria-label": "Kategorie" }, TAG_CATEGORIES.map((c) => {
+    const catGroup = el("div", { class: "cat-cards", role: "radiogroup", "aria-label": tx("tagdlg.category") }, TAG_CATEGORIES.map((c) => {
       const input = el("input", { type: "radio", class: "sr-only", name: "tag-dlg-cat", value: c.id, checked: st.category === c.id });
       input.addEventListener("change", () => {
         // Barva jde s kategorií, dokud ji uživatel sám nezměnil.
@@ -294,8 +294,8 @@ function openTagDialog(tag = null, defaults = {}) {
     }));
 
     const colors = TAG_COLORS.slice();
-    if (current && !palette.includes(current)) colors.unshift({ bg: current, name: "Současná barva" });
-    const swatches = el("div", { class: "swatches", role: "radiogroup", "aria-label": "Barva" }, colors.map((c) => {
+    if (current && !palette.includes(current)) colors.unshift({ bg: current, name: tx("tagdlg.currentColor") });
+    const swatches = el("div", { class: "swatches", role: "radiogroup", "aria-label": tx("tagdlg.color") }, colors.map((c) => {
       const input = el("input", { type: "radio", class: "sr-only", name: "tag-dlg-color", value: c.bg, checked: st.color === c.bg, "aria-label": c.name });
       input.addEventListener("change", () => { st.color = c.bg; update(); });
       return el("label", { title: c.name, style: `background:${c.bg};color:${textColorFor(c.bg)}` }, [input, icon("tick", "icon-xs")]);
@@ -303,14 +303,14 @@ function openTagDialog(tag = null, defaults = {}) {
 
     $("tag-form-body").replaceChildren(
       el("div", { class: "field" }, [
-        el("label", { for: "tag-dlg-label", text: "Název" }),
+        el("label", { for: "tag-dlg-label", text: tx("field.title") }),
         el("div", { class: "row", style: "display:flex;gap:8px;align-items:center" }, [labelInput, counter]),
         error,
       ]),
-      el("div", { class: "field" }, [el("span", { class: "label", text: "Kategorie" }), catGroup]),
-      el("div", { class: "field tag-color-field" }, [el("span", { class: "label", text: "Barva (jen vzhled)" }), swatches]),
-      el("div", { class: "tag-create-preview" }, ["Náhled:", preview]),
-      ...(tag ? [el("p", { class: "hint", text: "Změna se projeví u všech klipů s tímto tagem." })] : []),
+      el("div", { class: "field" }, [el("span", { class: "label", text: tx("tagdlg.category") }), catGroup]),
+      el("div", { class: "field tag-color-field" }, [el("span", { class: "label", text: tx("tagdlg.colorLabel") }), swatches]),
+      el("div", { class: "tag-create-preview" }, [tx("tagdlg.preview"), preview]),
+      ...(tag ? [el("p", { class: "hint", text: tx("tagdlg.editHint") })] : []),
     );
     st.setBusy(false);
     tagDialog.showModal();
@@ -324,7 +324,7 @@ $("tag-form").addEventListener("submit", async (e) => {
   const st = tagDlg;
   if (!st || st.busy) return;
   const label = st.labelInput.value.trim();
-  if (!label) { st.setError("Zadej název tagu."); st.labelInput.focus(); return; }
+  if (!label) { st.setError(tx("tagdlg.err.empty")); st.labelInput.focus(); return; }
   st.setBusy(true);
   const body = JSON.stringify({
     label, category: st.category,
@@ -342,9 +342,9 @@ $("tag-form").addEventListener("submit", async (e) => {
   } catch (err) {
     if (err.status === 401) return;
     st.setBusy(false);
-    if (err.status === 409) st.setError("Tag s tímto názvem už existuje.");
-    else if (err.status === 404 && st.tag) { st.setError("Tag mezitím někdo smazal."); loadTags(true); }
-    else st.setError(`Tag se nepodařilo uložit. ${err.message}`);
+    if (err.status === 409) st.setError(tx("tagdlg.err.exists"));
+    else if (err.status === 404 && st.tag) { st.setError(tx("tags.goneMeanwhile")); loadTags(true); }
+    else st.setError(tx("tagdlg.err.save", { msg: err.message }));
     st.labelInput.focus();
   }
 });
@@ -362,14 +362,14 @@ tagDialog.addEventListener("close", () => {
 async function deleteTagFlow(tag) {
   const n = clipIndex.clips ? (tagCounts().get(tag.id) || 0) : null;
   let body;
-  if (n == null) body = `Tag „${tl(tag)}“ se odebere ze všech klipů, které ho mají. Klipy samotné zůstanou. Tohle nejde vrátit.`;
-  else if (n === 0) body = `Tag „${tl(tag)}“ zatím není u žádného klipu. Tohle nejde vrátit.`;
-  else body = `Tag „${tl(tag)}“ se odebere u ${n === 1 ? "1 klipu" : `${n} klipů`}. Klipy samotné zůstanou. Tohle nejde vrátit.`;
+  if (n == null) body = tx("tagdel.bodyUnknown", { tag: tl(tag) });
+  else if (n === 0) body = tx("tagdel.bodyNone", { tag: tl(tag) });
+  else body = tx("tagdel.body", { tag: tl(tag), n });
 
   const ok = await confirmAction({
-    title: "Smazat tag?",
+    title: tx("tagdel.title"),
     body,
-    confirmLabel: "Smazat tag",
+    confirmLabel: tx("tagdel.confirm"),
     action: async () => {
       try {
         await api(`/api/tag?t=${encodeURIComponent(tag.id)}`, { method: "DELETE" });
@@ -386,7 +386,7 @@ async function deleteTagFlow(tag) {
     return true;
   });
   notifyTags();
-  toast(`Tag „${tl(tag)}“ smazán`);
+  toast(tx("tagdel.done", { tag: tl(tag) }));
   if (state.route?.page === "tag" && state.route.id === tag.id) location.hash = "#tags";
   return true;
 }

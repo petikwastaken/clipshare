@@ -4,10 +4,11 @@
 // proxy Discordu podle „URL Mappings“ v Developer Portalu. Tady proto absolutní
 // adresy na naše domény přepíšeme na mapované prefixy (fetch, XHR, src/poster).
 //
-// Mapování v Developer Portalu (Activities → URL Mappings) musí odpovídat:
-//   /backend → api.clipshare.tech
-//   /r2      → 4d8579a6ea7d278ac78f47154b0cedfb.r2.cloudflarestorage.com
-//   /        → clipshare.tech            (kořen vždy poslední)
+// Mapování v Developer Portalu (Activities → URL Mappings) musí odpovídat
+// hodnotám v js/config.js:
+//   /backend → host z config.apiUrl          (např. api.clipshare.tech)
+//   /r2      → config.storageHost            (host úložiště, např. R2)
+//   /        → config.domain                 (kořen vždy poslední)
 "use strict";
 
 window.CLIPSHARE_ACTIVITY = location.hostname.endsWith(".discordsays.com");
@@ -15,10 +16,11 @@ window.CLIPSHARE_ACTIVITY = location.hostname.endsWith(".discordsays.com");
 (function () {
   if (!window.CLIPSHARE_ACTIVITY) return;
 
+  const cfg = window.CLIPSHARE_CONFIG;
   const MAPPINGS = [
-    { prefix: "/backend", host: "api.clipshare.tech" },
-    { prefix: "/r2", host: "4d8579a6ea7d278ac78f47154b0cedfb.r2.cloudflarestorage.com" },
-    { prefix: "", host: "clipshare.tech" },
+    { prefix: "/backend", host: new URL(cfg.apiUrl).host },
+    { prefix: "/r2", host: cfg.storageHost },
+    { prefix: "", host: cfg.domain },
   ];
 
   function rewrite(url) {

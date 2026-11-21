@@ -58,7 +58,7 @@ const gifAbort = () => new DOMException("Aborted", "AbortError");
 // ---- Zachycení snímků ----------------------------------------------------
 function gifSeek(v, t) {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("Posun ve videu trval moc dlouho.")), 6000);
+    const timer = setTimeout(() => reject(new Error(tx("gif.err.seek"))), 6000);
     v.addEventListener("seeked", () => { clearTimeout(timer); resolve(); }, { once: true });
     v.currentTime = t;
   });
@@ -81,7 +81,7 @@ function gifCapturePlayback(v, a, b, count, grab, signal, onProgress) {
     };
     const watchdog = setInterval(() => {
       if (signal?.aborted) finish(gifAbort());
-      else if (performance.now() - lastCb > 4000) finish(new Error("Přehrávání se zaseklo."));
+      else if (performance.now() - lastCb > 4000) finish(new Error(tx("gif.err.stuck")));
     }, 250);
     const onFrame = (_now, meta) => {
       if (done) return;
@@ -123,19 +123,19 @@ async function captureGifFrames(source, { start = null, length = GIF_SEGMENT_S, 
   const cleanup = () => { v.pause(); v.removeAttribute("src"); v.load(); if (isBlob) URL.revokeObjectURL(url); };
   try {
     await new Promise((resolve, reject) => {
-      const t = setTimeout(() => reject(new Error("Video se nepodařilo načíst.")), 20000);
+      const t = setTimeout(() => reject(new Error(tx("video.err.load"))), 20000);
       v.addEventListener("loadeddata", () => { clearTimeout(t); resolve(); }, { once: true });
-      v.addEventListener("error", () => { clearTimeout(t); reject(new Error("Video se nepodařilo načíst.")); }, { once: true });
+      v.addEventListener("error", () => { clearTimeout(t); reject(new Error(tx("video.err.load"))); }, { once: true });
       v.src = url;
     });
     const dur = isFinite(v.duration) && v.duration > 0 ? v.duration : duration;
     let [a, b] = start == null ? gifSegment(dur) : [start, start + length];
     if (dur > 0) { b = Math.min(b, dur - 0.05); a = Math.max(0, Math.min(a, b - 0.5)); }
-    if (!(b > a)) throw new Error("Video je na animovaný náhled moc krátké.");
+    if (!(b > a)) throw new Error(tx("gif.err.short"));
 
     const w0 = v.videoWidth;
     const h0 = v.videoHeight;
-    if (!w0 || !h0) throw new Error("Video nemá obraz.");
+    if (!w0 || !h0) throw new Error(tx("gif.err.noVideo"));
     const scale = Math.min(1, GIF_MAX_SIDE / Math.max(w0, h0));
     const cw = Math.max(2, Math.round(w0 * scale));
     const ch = Math.max(2, Math.round(h0 * scale));

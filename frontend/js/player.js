@@ -33,7 +33,7 @@ function durationBadge(clip) {
   if (!text) return null;
   return el("span", {
     class: "badge badge-duration mono",
-    title: tr?.duration ? `Ořezáno, celé video má ${formatDuration(tr.duration)}` : tr ? "Ořezáno" : null,
+    title: tr?.duration ? tx("player.trimmedOf", { len: formatDuration(tr.duration) }) : tr ? tx("player.trimmed") : null,
   }, [tr ? icon("scissors", "icon-xs") : null, text]);
 }
 
@@ -47,9 +47,9 @@ function refreshDurationBadges(clip) {
 
 // Tag jako odkaz na stránku tagu.
 function tagLink(tag, { inPlayer = false } = {}) {
-  const a = el("a", { class: "tag tag-link", href: `#tags/${tag.id}`, text: tl(tag), title: tagTip(tag, "Klipy s tagem ") });
+  const a = el("a", { class: "tag tag-link", href: `#tags/${tag.id}`, text: tl(tag), title: tagTip(tag, tx("player.tagPrefix")) });
   tagChipColors(a, tag);
-  tagHoverTip(a, tag, "Klipy s tagem ");
+  tagHoverTip(a, tag, tx("player.tagPrefix"));
   if (inPlayer) {
     a.addEventListener("click", (e) => {
       e.preventDefault();
@@ -68,7 +68,7 @@ function renderPlayerMeta(clip, box = $("player-meta")) {
   const sep = () => el("span", { class: "dot-sep", "aria-hidden": "true", text: "·" });
   const items = [el("span", { class: "owner" }, [avatarNode(clip.owner, "avatar avatar-sm"), el("span", { text: displayName(clip.owner) })])];
   if (whenDate && !isNaN(whenDate)) items.push(el("time", { datetime: whenDate.toISOString(), text: dateTimeFmt.format(whenDate) }));
-  if (isPrivate) items.push(el("span", { style: "display:inline-flex;gap:4px;align-items:center" }, [icon("lock", "icon-sm"), "Soukromý"]));
+  if (isPrivate) items.push(el("span", { style: "display:inline-flex;gap:4px;align-items:center" }, [icon("lock", "icon-sm"), tx("vis.private")]));
   const nodes = [];
   items.forEach((n, i) => { if (i) nodes.push(sep()); nodes.push(n); });
   box.replaceChildren(...nodes);
@@ -118,7 +118,7 @@ async function openPlayer(clip, opts = {}) {
   if (opts.list?.length) playerList = opts.list;
   else if (!wasOpen) playerList = [];
   const token = ++playerToken;
-  $("player-title").textContent = clip.title?.trim() || clip.filename || "Bez názvu";
+  $("player-title").textContent = clip.title?.trim() || clip.filename || tx("clip.untitled");
   renderPlayerMeta(clip);
   const desc = clip.description?.trim();
   $("player-desc").textContent = desc || "";
@@ -130,7 +130,7 @@ async function openPlayer(clip, opts = {}) {
   $("share-input").value = opts.showShare || "";
 
   mainPlayer.clear();
-  setPlayerStatus("Načítám video…");
+  setPlayerStatus(tx("player.loading"));
 
   // Historie: Zpět přehrávač zavře, adresa s ?c= jde poslat dál.
   if (!opts.fromHistory) {
@@ -157,7 +157,7 @@ async function openPlayer(clip, opts = {}) {
     });
   } catch (err) {
     if (token !== playerToken || err.status === 401) return;
-    setPlayerStatus(err.status === 404 ? "Klip neexistuje nebo byl smazán." : `Video se nepodařilo načíst. ${err.message}`, true);
+    setPlayerStatus(err.status === 404 ? tx("clip.notFound") : tx("player.loadFailed", { msg: err.message }), true);
   }
 }
 
@@ -165,7 +165,7 @@ async function openPlayer(clip, opts = {}) {
 async function openClipById(id, opts = {}) {
   if (!UUID_RE.test(id || "")) {
     history.replaceState(history.state, "", urlWithClip(null));
-    toast("Odkaz na klip je neplatný.", "error");
+    toast(tx("player.badLink"), "error");
     return;
   }
   const known = [...state.clips, ...(clipIndex.clips || [])].find((c) => c.public_id === id);
@@ -178,7 +178,7 @@ async function openClipById(id, opts = {}) {
   } catch (err) {
     if (err.status === 401) return;
     history.replaceState(history.state, "", urlWithClip(null));
-    toast(err.status === 404 ? "Klip neexistuje nebo byl smazán." : `Klip se nepodařilo otevřít. ${err.message}`, "error");
+    toast(err.status === 404 ? tx("clip.notFound") : tx("player.openFailed", { msg: err.message }), "error");
   }
 }
 

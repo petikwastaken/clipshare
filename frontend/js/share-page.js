@@ -38,7 +38,7 @@ function shareLoginButton(cls, label) {
 
 // Nepřihlášený návštěvník: jen výzva k přihlášení (žádné odkazy do knihovny ani profil).
 function renderShareTop() {
-  $("share-top-actions").replaceChildren(shareLoginButton("btn btn-primary", "Přihlásit se"));
+  $("share-top-actions").replaceChildren(...langSwitchButtons("btn btn-ghost btn-sm"), shareLoginButton("btn btn-primary", tx("share.signIn")));
 }
 
 function renderShareSkeleton() {
@@ -48,7 +48,7 @@ function renderShareSkeleton() {
       el("div", { class: "sk share-skel-line", style: "width:60%;margin-top:8px" }),
       el("div", { class: "sk sk-line", style: "width:35%" }),
     ]),
-    el("p", { class: "sr-only", role: "status", text: "Načítám klip…" }),
+    el("p", { class: "sr-only", role: "status", text: tx("share.loading") }),
   );
 }
 
@@ -57,19 +57,19 @@ function renderShareMessage(kind, message) {
   if (kind === "notfound") {
     box.append(
       icon("link"),
-      el("h3", { text: "Tento odkaz neexistuje." }),
-      el("p", { text: "Klip mohl být smazán, nebo je odkaz neúplný. Zkontroluj, že jsi ho zkopíroval celý." }),
-      el("a", { class: "btn btn-secondary", href: "index.html" }, "Co je Clipshare?"),
+      el("h3", { text: tx("share.notFound.title") }),
+      el("p", { text: tx("share.notFound.text") }),
+      el("a", { class: "btn btn-secondary", href: "index.html" }, tx("share.whatIs")),
     );
   } else {
     box.append(
       icon("alert"),
-      el("h3", { text: "Klip se nepodařilo načíst." }),
+      el("h3", { text: tx("share.loadFailed") }),
       el("p", { text: message }),
-      el("button", { class: "btn btn-secondary", type: "button", onclick: () => loadShare() }, [icon("refresh", "icon-sm"), "Zkusit znovu"]),
+      el("button", { class: "btn btn-secondary", type: "button", onclick: () => loadShare() }, [icon("refresh", "icon-sm"), tx("common.retry")]),
     );
   }
-  document.title = "Sdílený klip · Clipshare";
+  document.title = `${tx("title.share")} · Clipshare`;
   $("share-content").replaceChildren(box);
 }
 
@@ -89,7 +89,7 @@ async function loadShare() {
 
 function renderShareClip(info) {
   const isPublic = info.is_public === true;
-  const title = (info.title || "").trim() || "Bez názvu";
+  const title = (info.title || "").trim() || tx("clip.untitled");
   const description = isPublic ? info.description?.trim() : null;
   const tags = info.tags || [];
   const duration = formatDuration(info.duration);
@@ -115,9 +115,9 @@ function renderShareClip(info) {
     }
     locked.append(el("div", { class: "share-locked-inner" }, [
       el("span", { class: "lock", "aria-hidden": "true" }, icon("lock")),
-      el("h2", { text: "Tento klip je soukromý." }),
-      el("p", { text: "Přihlas se přes Discord a přehraješ ho. Přístup mají jen pozvané účty." }),
-      shareLoginButton("btn btn-primary btn-lg", "Přihlásit přes Discord"),
+      el("h2", { text: tx("share.private.title") }),
+      el("p", { text: tx("share.private.text") }),
+      shareLoginButton("btn btn-primary btn-lg", tx("login.button")),
     ]));
     videoBox.append(locked);
   }
@@ -127,13 +127,13 @@ function renderShareClip(info) {
   const metaItems = [];
   if (whenDate && !isNaN(whenDate)) metaItems.push(el("time", { datetime: whenDate.toISOString(), text: dateTimeFmt.format(whenDate) }));
   if (duration) metaItems.push(el("span", { class: "mono", text: duration }));
-  if (!isPublic) metaItems.push(el("span", { style: "display:inline-flex;gap:4px;align-items:center" }, [icon("lock", "icon-sm"), "Soukromý"]));
+  if (!isPublic) metaItems.push(el("span", { style: "display:inline-flex;gap:4px;align-items:center" }, [icon("lock", "icon-sm"), tx("vis.private")]));
   const meta = el("div", { class: "clip-meta" });
   metaItems.forEach((n, i) => { if (i) meta.append(sep()); meta.append(n); });
 
   const shareInput = el("input", { id: "share-page-input", type: "text", readonly: true });
   const shareField = el("div", { class: "share-field", hidden: true }, [
-    el("label", { class: "sr-only", for: "share-page-input", text: "Odkaz na klip" }),
+    el("label", { class: "sr-only", for: "share-page-input", text: tx("share.linkLabel") }),
     shareInput,
   ]);
   const copyBtn = el("button", {
@@ -150,19 +150,19 @@ function renderShareClip(info) {
         shareField.hidden = false;
         shareInput.focus();
         shareInput.select();
-        toast("Odkaz se nepodařilo zkopírovat automaticky. Zkopíruj ho ručně z pole.", "error");
+        toast(tx("share.copyManualField"), "error");
       }
     },
-  }, [icon("link", "icon-sm"), "Zkopírovat odkaz"]);
+  }, [icon("link", "icon-sm"), tx("clip.copyLink")]);
 
   // CTA na login u veřejného klipu (u soukromého je přímo v přehrávači).
   const cta = isPublic
     ? el("section", { class: "share-cta", "aria-labelledby": "share-cta-title" }, [
         el("div", {}, [
-          el("h2", { id: "share-cta-title", text: "Máš přístup do Clipshare?" }),
-          el("p", { text: "Přihlas se přes Discord a uvidíš všechny klipy komunity." }),
+          el("h2", { id: "share-cta-title", text: tx("share.cta.title") }),
+          el("p", { text: tx("share.cta.text") }),
         ]),
-        shareLoginButton("btn btn-primary", "Přihlásit přes Discord"),
+        shareLoginButton("btn btn-primary", tx("login.button")),
       ])
     : null;
 
@@ -200,7 +200,7 @@ async function openSharedClipInApp(token) {
   } catch (err) {
     if (err.status === 401) return;
     clearShareToken();
-    toast(err.status === 404 ? "Tento odkaz neexistuje. Klip mohl být smazán." : `Sdílený klip se nepodařilo otevřít. ${err.message}`, "error");
+    toast(err.status === 404 ? tx("share.notFoundToast") : tx("share.openFailed", { msg: err.message }), "error");
   }
 }
 

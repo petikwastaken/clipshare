@@ -8,6 +8,7 @@
 // Data
 // ========================================================================
 // Účet přidaný adminem má do prvního přihlášení místo jména tento text (backend).
+// POZOR: nepřekládat, je to značka z backendu, se kterou se porovnává.
 const PENDING_USER_NAME = "Uživatel se ještě nepřihlásil";
 const people = { all: null, loading: false, error: null, promise: null, requestId: 0, query: "", personQuery: "", highlight: null, banMode: false };
 
@@ -17,9 +18,7 @@ const isMe = (uid) => !!state.user && String(uid) === String(state.user.id);
 const clipOwnerId = (c) => String(c?.owner_discord_uid ?? c?.owner?.discord_uid ?? "");
 
 function clenove(n) {
-  if (n === 1) return "1 člen";
-  if (n >= 2 && n <= 4) return `${n} členové`;
-  return `${n} členů`;
+  return tx("people.count", { n });
 }
 
 function loadPeople(force = false) {
@@ -63,11 +62,11 @@ function personRow(u, counts, preservedAvatar = null) {
   const pending = isPendingUser(u);
   const id = String(u.id);
   const n = counts ? counts.get(id) || 0 : null;
-  const name = pending ? "Čeká na první přihlášení" : displayName(u);
+  const name = pending ? tx("people.pendingName") : displayName(u);
   const text = el("span", { class: "person-text" }, [
     el("span", { class: "person-name" }, [
       el("span", { class: "person-name-text", text: name, title: name }),
-      isMe(id) ? el("span", { class: "pill", text: "Ty" }) : null,
+      isMe(id) ? el("span", { class: "pill", text: tx("people.you") }) : null,
     ]),
     el("span", { class: `person-handle${pending ? " mono" : ""}`, text: pending ? `ID ${id}` : `@${u.username}` }),
   ]);
@@ -79,7 +78,7 @@ function personRow(u, counts, preservedAvatar = null) {
   if (people.banMode) {
     const ban = isMe(id) ? null : el("button", {
       class: "btn btn-danger-ghost btn-sm person-ban-btn", type: "button", "data-ban-user": id,
-      "aria-label": `Zabanovat ${pending ? `uživatele s Discord ID ${id}` : name}`, title: "Zabanovat člena",
+      "aria-label": pending ? tx("people.ban.ariaPending", { id }) : tx("people.ban.aria", { name }), title: tx("people.ban.title"),
       onclick: () => banUserFlow(u),
     }, "BAN");
     return el("div", { class: cls, "data-person": id }, [avatar, text, el("span", { class: "person-ban-actions" }, [count, ban])]);
@@ -100,18 +99,18 @@ function renderPeople(preservedAvatars = null) {
   const banToggle = $("people-ban-toggle");
   banToggle.hidden = !admin;
   banToggle.setAttribute("aria-pressed", String(people.banMode));
-  const banToggleLabel = people.banMode ? "Ukončit režim banování" : "Zapnout režim banování";
+  const banToggleLabel = people.banMode ? tx("people.ban.modeOff") : tx("people.ban.modeOn");
   banToggle.setAttribute("aria-label", banToggleLabel);
   banToggle.title = banToggleLabel;
   $("people-sub").textContent = people.banMode
-    ? "Režim banování · vyber člena. Klipy a ostatní data zůstanou zachované."
-    : "Kdo má přístup do Clipshare.";
+    ? tx("people.ban.modeSub")
+    : tx("people.sub");
 
   if (!people.all) {
     if (people.error) {
       box.replaceChildren(el("div", { class: "state state-error", role: "alert" }, [
-        icon("alert"), el("h3", { text: "Seznam lidí se nepodařilo načíst." }), el("p", { text: people.error }),
-        el("button", { class: "btn btn-secondary", type: "button", onclick: () => loadPeople(true) }, [icon("refresh", "icon-sm"), "Zkusit znovu"]),
+        icon("alert"), el("h3", { text: tx("people.loadFailed") }), el("p", { text: people.error }),
+        el("button", { class: "btn btn-secondary", type: "button", onclick: () => loadPeople(true) }, [icon("refresh", "icon-sm"), tx("common.retry")]),
       ]));
     } else {
       box.replaceChildren(el("div", { class: "people-grid", "aria-hidden": "true" },
@@ -122,7 +121,7 @@ function renderPeople(preservedAvatars = null) {
 
   const joined = people.all.filter((u) => !isPendingUser(u));
   const pending = people.all.filter(isPendingUser);
-  if (!people.banMode) $("people-sub").textContent = `Kdo má přístup do Clipshare · ${clenove(joined.length)}`;
+  if (!people.banMode) $("people-sub").textContent = `${tx("people.sub").replace(/\.$/, "")} · ${clenove(joined.length)}`;
 
   const q = fold(people.query.trim());
   const match = (u) => !q || fold(`${u.global_name || ""} ${u.username || ""} ${u.id}`).includes(q);
@@ -131,22 +130,22 @@ function renderPeople(preservedAvatars = null) {
   const list = joined.filter(match).sort((a, b) =>
     (isMe(b.id) - isMe(a.id)) ||
     ((counts?.get(String(b.id)) || 0) - (counts?.get(String(a.id)) || 0)) ||
-    displayName(a).localeCompare(displayName(b), "cs"));
+    displayName(a).localeCompare(displayName(b), LOCALE));
   const waiting = pending.filter(match);
 
   const sections = [];
   if (list.length) sections.push(el("div", { class: "people-grid" }, list.map((u) => personRow(u, counts, preservedAvatars?.get(String(u.id))))));
   if (waiting.length) {
     sections.push(el("section", { class: "people-pending", "aria-labelledby": "people-pending-title" }, [
-      el("h3", { id: "people-pending-title" }, ["Pozvaní", el("span", { class: "count", text: String(waiting.length) })]),
-      el("p", { class: "hint", text: "Přístup už mají, jen se ještě nepřihlásili. Jméno a avatar se doplní po prvním přihlášení." }),
+      el("h3", { id: "people-pending-title" }, [tx("people.invited"), el("span", { class: "count", text: String(waiting.length) })]),
+      el("p", { class: "hint", text: tx("people.invitedHint") }),
       el("div", { class: "people-grid" }, waiting.map((u) => personRow(u, counts, preservedAvatars?.get(String(u.id))))),
     ]));
   }
   if (!sections.length) {
     sections.push(el("div", { class: "state" }, [
-      icon("search"), el("h3", { text: `Nikdo neodpovídá „${people.query.trim()}“.` }),
-      el("button", { class: "btn btn-secondary", type: "button", onclick: () => { people.query = ""; $("people-search").value = ""; renderPeople(); } }, "Zrušit hledání"),
+      icon("search"), el("h3", { text: tx("people.noMatch", { q: people.query.trim() }) }),
+      el("button", { class: "btn btn-secondary", type: "button", onclick: () => { people.query = ""; $("people-search").value = ""; renderPeople(); } }, tx("search.clear")),
     ]));
   }
   box.replaceChildren(...sections);
@@ -166,7 +165,7 @@ async function banUserFlow(u) {
   if (!isAdmin() || !people.banMode || isMe(id)) return;
   const pending = isPendingUser(u);
   const name = displayName(u);
-  const subject = pending ? `Pozvaný účet s Discord ID ${id}` : `Člen ${name} (@${u.username})`;
+  const subject = pending ? tx("people.ban.subjectPending", { id }) : tx("people.ban.subject", { name, username: u.username });
   const buttonsBefore = $$("#people-content [data-ban-user]");
   const buttonIndex = buttonsBefore.findIndex((b) => b.dataset.banUser === id);
   const restoreFocus = () => {
@@ -184,9 +183,9 @@ async function banUserFlow(u) {
   };
 
   const ok = await confirmAction({
-    title: "Zabanovat člena?",
-    body: `${subject} ztratí přístup do Clipshare a odhlásí se ze všech zařízení. Klipy a ostatní data zůstanou. Přístup později vrátíš přidáním stejného Discord ID.`,
-    confirmLabel: "Zabanovat",
+    title: tx("people.ban.confirmTitle"),
+    body: tx("people.ban.confirmBody", { subject }),
+    confirmLabel: tx("people.ban.confirm"),
     action: async () => {
       await api("/api/user/ban", { method: "POST", body: JSON.stringify({ discord_uid: id }) });
     },
@@ -198,8 +197,8 @@ async function banUserFlow(u) {
   if (people.highlight === id) people.highlight = null;
   renderPeople();
   toast(pending
-    ? "Pozvaný člen byl zabanován. Přístup vrátíš jeho opětovným přidáním."
-    : `Člen „${name}“ byl zabanován. Přístup vrátíš jeho opětovným přidáním.`);
+    ? tx("people.ban.donePending")
+    : tx("people.ban.done", { name }));
   restoreFocus();
 }
 
@@ -225,12 +224,12 @@ function renderPerson() {
     $("person-clips-toolbar").hidden = true;
     head.replaceChildren();
     if (people.loading || (!people.all && !people.error)) {
-      box.replaceChildren(el("p", { class: "count-note", role: "status" }, [el("span", { class: "spinner", "aria-hidden": "true" }), "Načítám profil…"]));
+      box.replaceChildren(el("p", { class: "count-note", role: "status" }, [el("span", { class: "spinner", "aria-hidden": "true" }), tx("person.loading")]));
     } else {
       box.replaceChildren(el("div", { class: "state" }, [
-        icon("user"), el("h3", { text: "Tenhle člen tu není." }),
-        el("p", { text: people.error || "Účet neexistuje nebo nemá přístup do Clipshare." }),
-        el("a", { class: "btn btn-secondary", href: "#people" }, "Všichni lidé"),
+        icon("user"), el("h3", { text: tx("person.notFound") }),
+        el("p", { text: people.error || tx("person.notFoundText") }),
+        el("a", { class: "btn btn-secondary", href: "#people" }, tx("person.allPeople")),
       ]));
     }
     return;
@@ -238,32 +237,32 @@ function renderPerson() {
 
   const name = displayName(u);
   $("page-title").textContent = name;
-  document.title = `${name} · Lidé · Clipshare`;
+  document.title = `${name} · ${tx("nav.people")} · Clipshare`;
   const theirs = clipIndex.clips ? clipIndex.clips.filter((c) => clipOwnerId(c) === uid) : null;
 
   head.replaceChildren(el("div", { class: "person-head" }, [
     avatarNode(u, "avatar avatar-lg"),
     el("div", { class: "person-head-text" }, [
-      el("h2", {}, [name, isMe(uid) ? el("span", { class: "pill", text: "Ty" }) : null]),
+      el("h2", {}, [name, isMe(uid) ? el("span", { class: "pill", text: tx("people.you") }) : null]),
       el("p", { class: "hint" }, [u.username ? `@${u.username}` : null, theirs ? ` · ${klipy(theirs.length)}` : null]),
     ]),
   ]));
 
   $("person-clips-toolbar").hidden = !theirs?.length;
-  if (!theirs) { box.replaceChildren(...indexLoadingNodes("Načítám klipy…")); return; }
+  if (!theirs) { box.replaceChildren(...indexLoadingNodes(tx("clips.loading"))); return; }
   const q = people.personQuery.trim();
   const list = theirs.filter((c) => clipMatches(c, q));
   if (!theirs.length) {
     box.replaceChildren(el("div", { class: "state" }, [
       icon("film"),
-      el("h3", { text: isMe(uid) ? "Tady bude tvoje síň slávy." : "Ticho a prázdnota…" }),
-      isMe(uid) ? el("p", { text: "Zatím je to jen prázdná stěna." }) : null,
+      el("h3", { text: isMe(uid) ? tx("person.emptyMe.title") : tx("person.empty.title") }),
+      isMe(uid) ? el("p", { text: tx("person.emptyMe.text") }) : null,
       isMe(uid)
-        ? el("button", { class: "btn btn-primary", type: "button", onclick: (e) => openUpload(e.currentTarget) }, [icon("upload", "icon-sm"), "Nahrát klip"])
-        : el("p", { text: "Až něco nahraje, objeví se to tady." }),
+        ? el("button", { class: "btn btn-primary", type: "button", onclick: (e) => openUpload(e.currentTarget) }, [icon("upload", "icon-sm"), tx("upload.title")])
+        : el("p", { text: tx("person.empty.text") }),
     ]));
   } else if (!list.length) {
-    box.replaceChildren(el("div", { class: "state" }, [icon("search"), el("h3", { text: `Žádný klip neodpovídá „${q}“.` })]));
+    box.replaceChildren(el("div", { class: "state" }, [icon("search"), el("h3", { text: tx("search.noClipMatch", { q }) })]));
   } else {
     box.replaceChildren(el("div", { class: "grid" }, list.map(clipCard)));
   }
@@ -303,21 +302,21 @@ function closeMemberDialog() {
 
 // Vložená zmínka <@123…> nebo ID s mezerami → jen číslice.
 function parseDiscordId(raw) {
-  const t = raw.trim();
-  const m = t.match(/^<@!?(\d+)>$/);
-  return (m ? m[1] : t).replace(/\s+/g, "");
+  const s = raw.trim();
+  const m = s.match(/^<@!?(\d+)>$/);
+  return (m ? m[1] : s).replace(/\s+/g, "");
 }
 
 $("member-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (memberBusy) return;
   const uid = parseDiscordId(memberInput.value);
-  if (!uid) { memberError("Vlož Discord ID člena."); memberInput.focus(); return; }
-  if (!/^\d{17,20}$/.test(uid)) { memberError("Discord ID je číslo se 17 až 20 číslicemi."); memberInput.focus(); return; }
+  if (!uid) { memberError(tx("member.err.empty")); memberInput.focus(); return; }
+  if (!/^\d{17,20}$/.test(uid)) { memberError(tx("member.err.format")); memberInput.focus(); return; }
   memberError(null);
   memberBusy = true;
   const submit = $("member-submit");
-  setBusy(submit, true, "Přidávám…");
+  setBusy(submit, true, tx("member.adding"));
   try {
     const res = await api("/api/user", { method: "POST", body: JSON.stringify({ discord_uid: uid }) });
     const u = res?.user || { id: uid, username: PENDING_USER_NAME, global_name: PENDING_USER_NAME };
@@ -328,15 +327,15 @@ $("member-form").addEventListener("submit", async (e) => {
     setBusy(submit, false);
     closeMemberDialog();
     renderPeople();
-    toast("Člen přidán. Přihlásit se může hned.");
+    toast(tx("member.added"));
     setTimeout(() => { people.highlight = null; }, 2000);
   } catch (err) {
     memberBusy = false;
     setBusy(submit, false);
     if (err.status === 401) { memberDlg.close(); return; }
     memberError(
-      err.status === 409 ? "Tenhle účet už přístup má." :
-      err.status === 403 ? "Členy může přidávat jen admin." :
+      err.status === 409 ? tx("member.err.exists") :
+      err.status === 403 ? tx("member.err.forbidden") :
       err.message,
     );
     memberInput.focus();
@@ -355,19 +354,21 @@ $("people-add-btn").addEventListener("click", openMemberDialog);
 function openAccountMenu(anchor) {
   if (menuState?.anchor === anchor) { closeMenu(true); return; }
   openMenu(anchor, [
-    { label: "Můj profil", icon: "user", onSelect: () => { location.hash = `#people/${state.user.id}`; } },
-    { label: "Odhlásit se", icon: "logout", onSelect: () => logout(null) },
+    { label: tx("account.profile"), icon: "user", onSelect: () => { location.hash = `#people/${state.user.id}`; } },
+    // Přepnutí jazyka (nabídne ostatní jazyky z js/lang/)
+    ...availableLangs().filter((l) => l.code !== LANG).map((l) => ({ label: l.name, icon: "globe", onSelect: () => setLang(l.code) })),
+    { label: tx("account.logout"), icon: "logout", onSelect: () => logout(null) },
     "sep",
-    { label: "Odhlásit ze všech zařízení", icon: "logout", danger: true, onSelect: logoutEverywhere },
+    { label: tx("account.logoutAll"), icon: "logout", danger: true, onSelect: logoutEverywhere },
   ]);
 }
 
 async function logoutEverywhere() {
   let revoked = 0;
   const ok = await confirmAction({
-    title: "Odhlásit ze všech zařízení?",
-    body: "Odhlásíš se v každém prohlížeči, v aplikaci na ploše i v Discord Activity, včetně tohoto zařízení. Pak se znovu přihlásíš přes Discord.",
-    confirmLabel: "Odhlásit všude",
+    title: tx("account.logoutAll.title"),
+    body: tx("account.logoutAll.body"),
+    confirmLabel: tx("account.logoutAll.confirm"),
     action: async () => {
       const res = await api("/api/user/logouteverywhere", { method: "POST" });
       revoked = Number(res?.revoked_sessions) || 0;
@@ -375,7 +376,7 @@ async function logoutEverywhere() {
   });
   if (!ok) return;
   endSession();
-  toast(revoked > 1 ? `Odhlášeno ze všech zařízení (${revoked}).` : "Odhlášeno ze všech zařízení.");
+  toast(revoked > 1 ? tx("account.logoutAll.doneN", { n: revoked }) : tx("account.logoutAll.done"));
 }
 
 $$("[data-account-menu]").forEach((b) => b.addEventListener("click", (e) => openAccountMenu(e.currentTarget)));

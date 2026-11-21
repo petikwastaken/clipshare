@@ -36,12 +36,12 @@ function formatBytes(bytes) {
   let i = 0;
   let n = bytes;
   while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
-  return `${n.toLocaleString("cs-CZ", { maximumFractionDigits: i === 0 ? 0 : 1 })} ${units[i]}`;
+  return `${n.toLocaleString(LOCALE, { maximumFractionDigits: i === 0 ? 0 : 1 })} ${units[i]}`;
 }
 
 function formatMbit(bytesPerSec) {
   const v = (bytesPerSec * 8) / 1e6;
-  return `${v.toLocaleString("cs-CZ", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} Mbit/s`;
+  return `${v.toLocaleString(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} Mbit/s`;
 }
 
 function formatEta(sec) {
@@ -74,8 +74,8 @@ function probeVideo(file) {
       URL.revokeObjectURL(url);
       fn(value);
     };
-    const timer = setTimeout(() => finish(reject, new Error("Video se nepodařilo načíst. Zkontroluj, že soubor není poškozený.")), 20000);
-    v.addEventListener("error", () => finish(reject, new Error("Tenhle soubor prohlížeč neumí přečíst. Zkus MP4 (H.264) nebo WebM.")), { once: true });
+    const timer = setTimeout(() => finish(reject, new Error(tx("up.err.load"))), 20000);
+    v.addEventListener("error", () => finish(reject, new Error(tx("up.err.codec"))), { once: true });
     v.addEventListener("loadedmetadata", async () => {
       let duration = v.duration;
       if (!isFinite(duration)) {
@@ -88,7 +88,7 @@ function probeVideo(file) {
           v.currentTime = 1e101;
         });
       }
-      if (!(duration > 0)) return finish(reject, new Error("Nepodařilo se zjistit délku videa."));
+      if (!(duration > 0)) return finish(reject, new Error(tx("up.err.duration")));
       let frame = null;
       try { frame = await captureFrame(v, Math.min(1, duration / 2)); } catch { frame = null; }
       finish(resolve, { duration, frame });
@@ -134,12 +134,12 @@ function putPart(url, blob, onProgress, signal) {
       if (xhr.status >= 200 && xhr.status < 300) {
         const etag = xhr.getResponseHeader("ETag");
         if (etag) resolve(etag);
-        else reject(Object.assign(new ApiError("Úložiště nevrátilo ETag. V CORS nastavení R2 bucketu chybí ETag v ExposeHeaders.", xhr.status), { fatal: true }));
+        else reject(Object.assign(new ApiError(tx("up.err.etag"), xhr.status), { fatal: true }));
       } else {
-        reject(new ApiError(`Nahrání části do úložiště selhalo (HTTP ${xhr.status}).`, xhr.status));
+        reject(new ApiError(tx("up.err.part", { status: xhr.status }), xhr.status));
       }
     };
-    xhr.onerror = () => reject(new ApiError("Spojení s úložištěm selhalo. Zkontroluj připojení (případně CORS nastavení R2 bucketu).", 0));
+    xhr.onerror = () => reject(new ApiError(tx("up.err.storage"), 0));
     xhr.onabort = () => reject(abortError());
     signal.addEventListener("abort", () => xhr.abort(), { once: true });
     xhr.send(blob);
@@ -168,7 +168,7 @@ const isGifRejected = (err) => err.status === 400 && /form[aá]t|gif/i.test(err.
 function rejectGifThumbs() {
   if (gifThumbsRejected) return;
   gifThumbsRejected = true;
-  toast("Server zatím nepřijímá animované náhledy (GIF) – použil se snímek z videa.", "error");
+  toast(tx("gif.rejected.upload"), "error");
   up.items.forEach((i) => { if (!i.thumbDone) i.gifBlob = null; });
   const item = activeItem();
   if (item) renderUploadThumb(item);
@@ -194,7 +194,7 @@ function makeItem(file) {
     title: "", description: "", isPublic: true, tags: [],
     duration: null, frameBlob: null, customThumb: null, previewUrl: null, probed: false,
     gifBlob: null, gifPromise: null, gifBusy: false,
-    state: "queued", phase: "Ve frontě", progress: 0, speed: 0, described: false,
+    state: "queued", phase: tx("up.phase.queued"), progress: 0, speed: 0, described: false,
     multipart: null, clipId: null, thumbDone: false, savedTags: "", savedSnap: null,
     error: null, warning: null, abort: null, tab: null,
     trim: null, // { start, end } v sekundách, jakmile uživatel sáhl na ořez
@@ -206,7 +206,7 @@ function addFiles(fileList) {
   const good = files.filter((f) => VIDEO_EXT.test(f.name) && f.size > 0);
   const bad = files.length - good.length;
   if (bad) {
-    const msg = bad === 1 && files.length === 1 ? "Podporujeme jen videa MP4 a WebM." : `${bad === 1 ? "1 soubor není" : `${bad} souborů není`} MP4 ani WebM, přeskočeno.`;
+    const msg = bad === 1 && files.length === 1 ? tx("up.err.onlyFormats") : tx("up.err.skipped", { n: bad });
     if (!up.items.length && !good.length) {
       $("up-pick-error").replaceChildren(icon("alert", "icon-sm"), msg);
       $("up-pick-error").hidden = false;
@@ -218,7 +218,7 @@ function addFiles(fileList) {
   up.items.push(...added);
   if (!activeItem()) setActive(added[0].id, { focusTitle: true });
   else { renderUploadTabs(); renderUploadFooter(); }
-  if (added.length > 1 || up.items.length > 1) toast(`${klipy(added.length)} ${added.length === 1 ? "přidán" : "přidány"} do nahrávání.`);
+  if (added.length > 1 || up.items.length > 1) toast(tx("up.added", { n: added.length }));
   pump();
 }
 
@@ -239,7 +239,7 @@ async function runItem(item) {
   touch(item);
   try {
     if (!item.probed) {
-      item.phase = "Čtu video…";
+      item.phase = tx("up.phase.reading");
       touch(item);
       const info = await probeVideo(item.file);
       if (signal.aborted) throw abortError();
@@ -248,7 +248,7 @@ async function runItem(item) {
       if (item.id === up.activeId) { renderUploadFile(item); renderUploadThumb(item); }
     }
     if (!item.multipart) {
-      item.phase = "Připravuji nahrávání…";
+      item.phase = tx("up.phase.preparing");
       touch(item);
       const start = await api("/api/upload/start", {
         method: "POST", signal,
@@ -257,10 +257,10 @@ async function runItem(item) {
       item.multipart = { uploadId: start.uploadId, key: start.key, parts: buildParts(item.file) };
       if (item.id === up.activeId) renderPartsList(item);
     }
-    item.phase = "Nahrávám video…";
+    item.phase = tx("up.phase.uploading");
     await uploadParts(item, signal);
 
-    item.phase = "Spojuji části videa…";
+    item.phase = tx("up.phase.joining");
     item.progress = 1;
     item.speed = 0;
     touch(item);
@@ -269,20 +269,20 @@ async function runItem(item) {
       method: "POST", signal,
       body: JSON.stringify({ uploadId: mp.uploadId, key: mp.key, parts: mp.parts.map((p) => ({ PartNumber: p.n, ETag: p.etag })) }),
     });
-    if (!done?.clip_id) throw new ApiError("Server nevrátil ID nového klipu.", 500);
+    if (!done?.clip_id) throw new ApiError(tx("up.err.noId"), 500);
     item.clipId = done.clip_id;
     item.abort = null;
     if (item.described) await saveItem(item);
     else {
       item.state = "uploaded";
-      item.phase = "Nahráno – doplň název a ulož";
+      item.phase = tx("up.phase.uploaded");
       touch(item);
     }
   } catch (err) {
     item.abort = null;
     if (signal.aborted || err.name === "AbortError" || err.status === 401) return;
     item.state = "error";
-    item.error = item.clipId ? `Údaje se nepodařilo uložit. ${err.message}` : `${err.message}`;
+    item.error = item.clipId ? tx("up.err.save", { msg: err.message }) : `${err.message}`;
     touch(item);
   } finally {
     pump();
@@ -300,7 +300,7 @@ function clippedAtFromFile(file) {
 async function saveItem(item) {
   if (!item.clipId) return;
   item.state = "saving";
-  item.phase = "Ukládám údaje…";
+  item.phase = tx("up.phase.saving");
   item.error = null;
   item.warning = null;
   touch(item);
@@ -326,7 +326,7 @@ async function saveItem(item) {
     }
     // Animovaný náhled se ještě dodělává → počkat (jinak by se nahrál jen snímek).
     if (!item.customThumb && !item.thumbDone && item.gifBusy) {
-      item.phase = "Připravuji animovaný náhled…";
+      item.phase = tx("up.phase.gif");
       touch(item);
       await item.gifPromise;
     }
@@ -346,22 +346,22 @@ async function saveItem(item) {
             item.thumbDone = true;
           } catch (err2) {
             if (err2.status === 401) throw err2;
-            warnings.push(`náhled (${err2.message})`);
+            warnings.push(tx("up.warn.thumb", { msg: err2.message }));
           }
-        } else warnings.push(`náhled (${err.message})`);
+        } else warnings.push(tx("up.warn.thumb", { msg: err.message }));
       }
     }
     item.state = "done";
     item.savedSnap = itemSnap(item);
-    item.warning = warnings.length ? `Klip je uložený, ale nepovedlo se: ${warnings.join(", ")}.` : null;
-    item.phase = "Uloženo";
+    item.warning = warnings.length ? tx("up.warn.partial", { list: warnings.join(", ") }) : null;
+    item.phase = tx("up.phase.saved");
     touch(item);
     scheduleClipsChanged();
     queueCelebration();
   } catch (err) {
     if (err.status === 401) return;
     item.state = "error";
-    item.error = `Údaje se nepodařilo uložit. ${err.message}`;
+    item.error = tx("up.err.save", { msg: err.message });
     touch(item);
   }
 }
@@ -469,19 +469,19 @@ function updatePartRow(p) {
   let status;
   switch (p.state) {
     case "active":
-      status = p.speed > 0 ? `${pct} % · ${formatMbit(p.speed)}` : `${pct} % · začíná…`;
-      if (p.attempt > 1) status += ` · pokus ${p.attempt}/${PART_RETRIES}`;
+      status = p.speed > 0 ? `${pct} % · ${formatMbit(p.speed)}` : `${pct} % · ${tx("up.part.starting")}`;
+      if (p.attempt > 1) status += ` · ${tx("up.part.attempt", { n: p.attempt, max: PART_RETRIES })}`;
       break;
     case "done": {
       const secs = (p.finishedAt - p.startedAt) / 1000;
-      status = secs > 0 ? `hotovo · ${formatMbit(size / secs)}` : "hotovo";
+      status = secs > 0 ? `${tx("up.part.done")} · ${formatMbit(size / secs)}` : tx("up.part.done");
       break;
     }
-    case "retry": status = "chyba, zkouším znovu…"; break;
-    case "error": status = "selhalo"; break;
-    default: status = `čeká · ${formatBytes(size)}`;
+    case "retry": status = tx("up.part.retry"); break;
+    case "error": status = tx("up.part.failed"); break;
+    default: status = `${tx("up.part.waiting")} · ${formatBytes(size)}`;
   }
-  p.row.title = `Část ${p.n}: ${status}`;
+  p.row.title = tx("up.part.title", { n: p.n, status });
 }
 
 // ---- Překreslování (max. jednou za snímek) -------------------------------
@@ -536,12 +536,12 @@ function tabState(i) {
 function tabStatusNodes(i) {
   const pct = Math.floor(i.progress * 100);
   switch (i.state) {
-    case "queued": return [i.described ? icon("tick", "icon-xs") : null, "Ve frontě"];
-    case "uploading": return [`${pct} %`, i.described ? " · popis hotov" : ""];
-    case "uploaded": return [icon("pencil", "icon-xs"), "Čeká na popis"];
-    case "saving": return ["Ukládám…"];
-    case "done": return [icon("tick", "icon-xs"), "Hotovo"];
-    case "error": return [icon("alert", "icon-xs"), "Chyba"];
+    case "queued": return [i.described ? icon("tick", "icon-xs") : null, tx("up.phase.queued")];
+    case "uploading": return [`${pct} %`, i.described ? ` · ${tx("up.tab.described")}` : ""];
+    case "uploaded": return [icon("pencil", "icon-xs"), tx("up.tab.waiting")];
+    case "saving": return [tx("common.saving")];
+    case "done": return [icon("tick", "icon-xs"), tx("common.done")];
+    case "error": return [icon("alert", "icon-xs"), tx("up.tab.error")];
     default: return [""];
   }
 }
@@ -579,7 +579,7 @@ function renderUploadTabs() {
   list.replaceChildren(...nodes);
   const done = up.items.filter((i) => i.state === "done").length;
   $("up-tabs-count").textContent = `${done}/${up.items.length}`;
-  $("upload-title").textContent = multi ? `Nahrát klipy (${up.items.length})` : "Nahrát klip";
+  $("upload-title").textContent = multi ? tx("upload.titleMulti", { n: up.items.length }) : tx("upload.title");
 }
 
 $("up-tab-list").addEventListener("keydown", (e) => {
@@ -667,10 +667,10 @@ function trimIsPartial(item) {
 }
 
 function renderMoreHints(item) {
-  $("up-more-hint").textContent = item.customThumb ? "vlastní obrázek" : "nepovinné";
+  $("up-more-hint").textContent = item.customThumb ? tx("up.more.custom") : tx("field.optionalShort");
   $("up-trim-hint").textContent = trimIsPartial(item)
-    ? `Ořez ${formatDuration(item.trim.start)} – ${formatDuration(item.trim.end)} (${formatDuration(item.trim.end - item.trim.start)}). Celé video zůstane k dispozici.`
-    : "Chceš klip zkrátit? Táhni úchyty na časové ose.";
+    ? tx("up.trim.set", { a: formatDuration(item.trim.start), b: formatDuration(item.trim.end), len: formatDuration(item.trim.end - item.trim.start) })
+    : tx("up.trim.hintShort");
 }
 
 $("up-desc").addEventListener("input", () => { const i = activeItem(); if (i) { syncFormToItem(i); renderMoreHints(i); } });
@@ -690,13 +690,13 @@ function renderUploadThumb(item) {
   const img = item.previewUrl ? el("img", isGif ? { alt: "" } : { src: item.previewUrl, alt: "" }) : null;
   $("up-preview").replaceChildren(img || icon("video"));
   if (isGif) setupGifThumb(img, item.previewUrl, $("up-preview")); // animace jen při najetí myší
-  $("up-thumb-note").textContent = item.customThumb ? `Vlastní obrázek: ${item.customThumb.name}`
-    : gif ? `Animovaný náhled z videa (GIF ${gif.gifInfo ? `${gif.gifInfo.width}×${gif.gifInfo.height}, ` : ""}${formatBytes(gif.size)}).`
-    : item.gifBusy && item.frameBlob ? "Snímek z videa. Připravuji animovaný náhled…"
-    : item.frameBlob ? "Použijeme snímek z videa."
-    : item.probed ? "Bez náhledu se zobrazí výchozí obrázek." : "Snímek z videa se připravuje…";
+  $("up-thumb-note").textContent = item.customThumb ? tx("up.thumb.custom", { name: item.customThumb.name })
+    : gif ? tx("up.thumb.gif", { info: `${gif.gifInfo ? `${gif.gifInfo.width}×${gif.gifInfo.height}, ` : ""}${formatBytes(gif.size)}` })
+    : item.gifBusy && item.frameBlob ? tx("up.thumb.frameGifBusy")
+    : item.frameBlob ? tx("up.thumb.frame")
+    : item.probed ? tx("up.thumb.none") : tx("up.thumb.preparing");
   $("up-thumb-reset").hidden = !(item.customThumb && (gif || item.frameBlob));
-  $("up-thumb-reset").textContent = gif ? "Použít animovaný náhled" : "Použít snímek z videa";
+  $("up-thumb-reset").textContent = gif ? tx("up.thumb.useGif") : tx("up.thumb.useFrame");
   renderMoreHints(item);
 }
 
@@ -705,30 +705,30 @@ function renderUploadStatus(item) {
   const st = tabState(item);
   bar.dataset.state = st;
   const pct = Math.floor(item.progress * 100);
-  const indeterminate = (item.state === "uploading" && !item.multipart) || item.state === "saving" || item.phase === "Spojuji části videa…";
+  const indeterminate = (item.state === "uploading" && !item.multipart) || item.state === "saving" || item.phase === tx("up.phase.joining");
   bar.classList.toggle("is-indeterminate", indeterminate);
   bar.querySelector(".bar-fill").style.width = indeterminate ? "" : `${st === "queued" ? 0 : (st === "uploading" ? pct : 100)}%`;
   bar.classList.toggle("has-parts", item.state === "uploading" && !indeterminate && (item.multipart?.parts.length || 0) > 1);
   if (!indeterminate) bar.setAttribute("aria-valuenow", String(st === "uploading" ? pct : st === "queued" ? 0 : 100)); else bar.removeAttribute("aria-valuenow");
 
   let phase = item.phase;
-  if (item.state === "uploading" && item.described) phase = `${phase} Údaje se uloží, až se video nahraje.`;
-  if (item.state === "queued") phase = item.described ? "Ve frontě – údaje se uloží po nahrání" : "Ve frontě, čeká na nahrání";
+  if (item.state === "uploading" && item.described) phase = `${phase} ${tx("up.phase.savesAfter")}`;
+  if (item.state === "queued") phase = item.described ? tx("up.phase.queuedDescribed") : tx("up.phase.queuedWaiting");
   $("up-phase").textContent = phase;
 
   const bytes = [];
   if (item.state === "uploading" && item.multipart && !indeterminate) {
-    bytes.push(`${pct} %`, `${formatBytes(item.progress * item.size)} z ${formatBytes(item.size)}`);
+    bytes.push(`${pct} %`, tx("up.bytesOf", { a: formatBytes(item.progress * item.size), b: formatBytes(item.size) }));
     if (item.speed > 0) {
       bytes.push(formatMbit(item.speed));
       const eta = formatEta(((1 - item.progress) * item.size) / item.speed);
-      if (eta) bytes.push(`zbývá ${eta}`);
+      if (eta) bytes.push(tx("up.eta", { eta }));
     }
   }
   $("up-bytes").textContent = bytes.join(" · ");
 
   $("up-item-error").hidden = item.state !== "error";
-  if (item.state === "error") $("up-item-error-text").textContent = item.error || "Něco se nepovedlo.";
+  if (item.state === "error") $("up-item-error-text").textContent = item.error || tx("common.somethingWrong");
   $("up-warning").hidden = !item.warning;
   if (item.warning) $("up-warning-text").textContent = item.warning;
   $("up-done-note").hidden = item.state !== "done";
@@ -743,7 +743,7 @@ function renderUploadFooter() {
   const btn = (label, cls, onclick, type = "button", extra = []) =>
     el("button", { class: `btn ${cls}`, type, onclick }, [label, ...extra]);
   if (!item) {
-    if (lastFootKey !== "pick") foot.replaceChildren(btn("Zrušit", "btn-ghost", () => closeUpload()));
+    if (lastFootKey !== "pick") foot.replaceChildren(btn(tx("common.cancel"), "btn-ghost", () => closeUpload()));
     lastFootKey = "pick";
     return;
   }
@@ -753,18 +753,18 @@ function renderUploadFooter() {
   const allDone = done === total;
   const dirtyDone = item.state === "done" && itemSnap(item) !== item.savedSnap;
   let primaryLabel;
-  if (item.state === "done" && !dirtyDone) primaryLabel = allDone ? "Hotovo" : "Další klip";
-  else if (item.state === "done") primaryLabel = "Uložit změny";
-  else if (item.described && !item.clipId) primaryLabel = "Uloženo, čeká na nahrání";
-  else primaryLabel = total > 1 ? "Uložit a další" : "Uložit klip";
+  if (item.state === "done" && !dirtyDone) primaryLabel = allDone ? tx("common.done") : tx("up.btn.next");
+  else if (item.state === "done") primaryLabel = tx("edit.save");
+  else if (item.described && !item.clipId) primaryLabel = tx("up.btn.savedWaiting");
+  else primaryLabel = total > 1 ? tx("up.btn.saveNext") : tx("up.btn.save");
   // Překreslit jen při změně (jinak by tlačítkům během nahrávání utíkal fokus).
   const key = [primaryLabel, total, done, uploadsRunning()].join("|");
   if (key === lastFootKey) return;
   lastFootKey = key;
-  const summary = total > 1 ? el("span", { class: "hint up-foot-summary", text: `${done} z ${total} hotovo` }) : null;
+  const summary = total > 1 ? el("span", { class: "hint up-foot-summary", text: tx("up.summary", { done, total }) }) : null;
   const secondary = uploadsRunning()
-    ? btn("Skrýt na pozadí", "btn-secondary", () => minimizeUpload())
-    : btn("Zavřít", "btn-ghost", () => closeUpload());
+    ? btn(tx("up.btn.minimize"), "btn-secondary", () => minimizeUpload())
+    : btn(tx("common.close"), "btn-ghost", () => closeUpload());
   const primary = btn(primaryLabel, "btn-primary", null, "submit", [kbd("Ctrl"), kbd("Enter")]);
   primary.querySelectorAll(".kbd").forEach((k) => k.classList.add("kbd-on-primary"));
   foot.replaceChildren(...[summary, secondary, primary].filter(Boolean));
@@ -816,7 +816,7 @@ $("up-retry").addEventListener("click", () => {
   const item = activeItem();
   if (!item || item.state !== "error") return;
   if (item.clipId) { syncFormToItem(item); item.described = true; saveItem(item); }
-  else { item.state = "queued"; item.phase = "Ve frontě"; touch(item); pump(); }
+  else { item.state = "queued"; item.phase = tx("up.phase.queued"); touch(item); pump(); }
 });
 
 $("up-remove").addEventListener("click", async () => {
@@ -824,9 +824,9 @@ $("up-remove").addEventListener("click", async () => {
   if (!item) return;
   if (item.clipId && item.state !== "done") {
     const ok = await confirmAction({
-      title: "Odebrat klip?",
-      body: `„${item.name}“ je už nahraný. Odebráním se z Clipshare smaže.`,
-      confirmLabel: "Smazat klip",
+      title: tx("up.remove.title"),
+      body: tx("up.remove.body", { name: item.name }),
+      confirmLabel: tx("clip.delete"),
       action: async () => {
         try { await api(`/api/clip/delete?c=${encodeURIComponent(item.clipId)}`, { method: "DELETE" }); }
         catch (err) { if (err.status !== 404) throw err; }
@@ -859,8 +859,8 @@ $("up-thumb-file").addEventListener("change", (e) => {
   const errBox = $("up-thumb-error");
   errBox.hidden = true;
   if (!f || !item) return;
-  if (!THUMB_TYPES.includes(f.type)) { errBox.replaceChildren(icon("alert", "icon-sm"), "Náhled musí být JPG, PNG, WebP nebo GIF."); errBox.hidden = false; return; }
-  if (f.size > THUMB_MAX_BYTES) { errBox.replaceChildren(icon("alert", "icon-sm"), `Obrázek má ${formatBytes(f.size)}, limit je 1 MB.`); errBox.hidden = false; return; }
+  if (!THUMB_TYPES.includes(f.type)) { errBox.replaceChildren(icon("alert", "icon-sm"), tx("thumb.err.type")); errBox.hidden = false; return; }
+  if (f.size > THUMB_MAX_BYTES) { errBox.replaceChildren(icon("alert", "icon-sm"), tx("thumb.err.size", { size: formatBytes(f.size) })); errBox.hidden = false; return; }
   item.customThumb = f;
   item.thumbDone = false;
   renderUploadThumb(item);
@@ -937,17 +937,15 @@ async function closeUpload(force = false) {
   const pending = up.items.filter((i) => i.clipId && i.state !== "done");
   if (pending.length) {
     const choice = await askChoice({
-      title: `Uložit ${klipy(pending.length)}?`,
-      body: pending.length === 1
-        ? "Video je nahrané, ale údaje ještě nejsou uložené. Uložím ho s tím, co je vyplněné."
-        : "Videa jsou nahraná, ale údaje ještě nejsou uložené. Uložím je s tím, co je vyplněné.",
-      yesLabel: "Ano, uložit", noLabel: "Ne, smazat", cancelLabel: "Zpět",
+      title: tx("up.close.title", { count: klipy(pending.length) }),
+      body: tx("up.close.body", { n: pending.length }),
+      yesLabel: tx("common.yesSave"), noLabel: tx("up.close.delete"), cancelLabel: tx("common.back"),
     });
     if (choice === "cancel") return;
     if (choice === "yes") {
       for (const i of pending) { i.described = true; if (!i.title.trim()) i.title = i.name.replace(/\.[^.]+$/, ""); }
       await Promise.all(pending.map(saveItem));
-      if (up.items.some((i) => i.state === "error")) { toast("Některé klipy se nepodařilo uložit.", "error"); return; }
+      if (up.items.some((i) => i.state === "error")) { toast(tx("up.close.someFailed"), "error"); return; }
     } else {
       await Promise.all(pending.map((i) => api(`/api/clip/delete?c=${encodeURIComponent(i.clipId)}`, { method: "DELETE" }).catch(() => {})));
     }
@@ -970,7 +968,7 @@ function minimizeUpload() {
     pill.classList.remove("is-landing");
     void pill.offsetWidth;
     pill.classList.add("is-landing");
-    toast("Nahrávání běží na pozadí. Průběh najdeš vlevo dole.");
+    toast(tx("up.minimized"));
   };
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (reduce || pill.hidden || typeof uploadDialog.animate !== "function") { finish(); return; }
@@ -1032,14 +1030,14 @@ function updatePill() {
   let sub;
   if (running.length) {
     st = "progress";
-    title = n === 1 ? `Nahrávám ${up.items[0].name}` : `Nahrávám ${n - running.length + 1}. z ${n} klipů`;
+    title = n === 1 ? tx("pill.uploadingOne", { name: up.items[0].name }) : tx("pill.uploadingN", { i: n - running.length + 1, n });
     sub = `${Math.floor((loaded / totalSize) * 100)} %${speed > 0 ? ` · ${formatMbit(speed)}` : ""}`;
   } else if (errors.length) {
-    st = "error"; title = "Nahrávání se zastavilo"; sub = "Klikni pro podrobnosti a nový pokus";
+    st = "error"; title = tx("pill.error"); sub = tx("pill.errorSub");
   } else if (waiting.length) {
-    st = "waiting"; title = `${klipy(waiting.length)} ${waiting.length === 1 ? "čeká" : "čekají"} na popis`; sub = "Klikni a doplň název";
+    st = "waiting"; title = tx("pill.waiting", { n: waiting.length }); sub = tx("pill.waitingSub");
   } else {
-    st = "done"; title = n === 1 ? "Klip je nahraný" : `${klipy(n)} nahráno`; sub = "Zobrazit";
+    st = "done"; title = tx("pill.done", { n }); sub = tx("pill.show");
   }
   pill.hidden = false;
   document.body.classList.add("has-upload-pill");
@@ -1053,7 +1051,7 @@ function updatePill() {
   $("upload-pill-title").textContent = title;
   $("upload-pill-sub").textContent = sub;
   $("upload-pill-fill").style.width = `${st === "progress" ? Math.floor((loaded / totalSize) * 100) : 100}%`;
-  pill.setAttribute("aria-label", `${title}. ${sub}. Otevřít nahrávání.`);
+  pill.setAttribute("aria-label", `${title}. ${sub}. ${tx("pill.open")}`);
   clearTimeout(pillDoneTimer);
   // Hotovo a skryto na pozadí → po chvíli pilulku schovat (nic nečeká na uživatele).
   if (st === "done") pillDoneTimer = setTimeout(() => { if (up.minimized && up.items.every((i) => i.state === "done")) resetUpload(); }, 4000);

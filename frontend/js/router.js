@@ -6,7 +6,7 @@
 // ========================================================================
 // Router (#latest, #tags, #tags/<id>)
 // ========================================================================
-const PAGE_TITLES = { latest: "Nejnovější klipy", mine: "Moje klipy", tags: "Tagy", tag: "Tag", search: "Hledání", people: "Lidé", person: "Profil" };
+const PAGE_TITLES = { latest: tx("nav.latest"), mine: tx("nav.mine"), tags: tx("nav.tags"), tag: tx("title.tag"), search: tx("title.search"), people: tx("nav.people"), person: tx("title.person") };
 const INDEX_PAGES = ["mine", "tags", "tag", "search", "people", "person"];
 
 function renderIndexPages() {

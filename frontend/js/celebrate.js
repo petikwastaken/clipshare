@@ -2,7 +2,7 @@
 // Klasický skript (globální obor). Volá se z upload.js přes queueCelebration().
 // 1 klip = žlutá s bílou a kouskem fialové, 2 = víc fialové, 3+ = pastelová duha.
 
-const CELEBRATE_LINES = ["Díky, že se dělíš.", "Ostatní už se těší.", "Tohle někomu udělá den.", "Dobrá práce."];
+const CELEBRATE_LINES = [tx("celebrate.line1"), tx("celebrate.line2"), tx("celebrate.line3"), tx("celebrate.line4")];
 let celebrateCount = 0, celebrateTimer = 0, celebrateCtx = null;
 
 function queueCelebration() {
@@ -13,7 +13,7 @@ function queueCelebration() {
 }
 
 function celebrateUpload(n = 1) {
-  const head = n === 1 ? "Klip je venku!" : `${n} ${n < 5 ? "klipy" : "klipů"} venku!`;
+  const head = tx("celebrate.head", { n });
   toast(`${head} ${CELEBRATE_LINES[Math.random() * CELEBRATE_LINES.length | 0]}`);
   celebrateChime();
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;

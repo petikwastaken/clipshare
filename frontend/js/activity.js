@@ -9,16 +9,16 @@
 "use strict";
 
 (async function () {
-  // Veřejné Client ID aplikace (stejné jako DISCORD_CLIENT_ID v .env).
-  const CLIENT_ID = "1554062256290009128";
+  // Veřejné Client ID aplikace (stejné jako DISCORD_CLIENT_ID v .env), nastavuje se v js/config.js.
+  const CLIENT_ID = window.CLIPSHARE_CONFIG.discordClientId;
   const READY_TIMEOUT_MS = 10000;
   const PARAMS_KEY = "clipshare.activityParams";
 
   const LOGIN_ERRORS = {
-    not_allowed: "Tento Discord účet nemá přístup do Clipshare.",
-    token_exchange: "Přihlášení přes Discord selhalo. Zkus to znovu.",
-    missing_code: "Discord nevrátil přihlašovací kód. Zkus to znovu.",
-    profile: "Nepodařilo se načíst tvůj Discord profil. Zkus to znovu.",
+    not_allowed: tx("login.err.notAllowed"),
+    token_exchange: tx("login.err.tokenExchange"),
+    missing_code: tx("login.err.missingCode"),
+    profile: tx("login.err.profile"),
   };
 
   const $ = (id) => document.getElementById(id);
@@ -31,7 +31,7 @@
 
   // Otevřeno mimo Discord (běžný prohlížeč) – SDK by čekalo donekonečna.
   if (!params.has("frame_id")) {
-    setStatus("idle", "Tahle stránka je určená pro spuštění uvnitř Discordu jako Activity.");
+    setStatus("idle", tx("act.outsideDiscord"));
     $("web-link").hidden = false;
     return;
   }
@@ -39,7 +39,7 @@
   try { sessionStorage.setItem(PARAMS_KEY, location.search); } catch { /* nevadí */ }
 
   if (!window.DiscordSDK) {
-    setStatus("error", "Discord SDK se nepodařilo načíst.");
+    setStatus("error", tx("act.sdkMissing"));
     return;
   }
 
@@ -47,31 +47,31 @@
   try {
     sdk = new window.DiscordSDK(CLIENT_ID);
   } catch (err) {
-    setStatus("error", `SDK se nepodařilo spustit: ${err.message}`);
+    setStatus("error", tx("act.sdkFailed", { msg: err.message }));
     return;
   }
 
-  const timer = setTimeout(() => setStatus("error", "Discord neodpověděl. Zkus Activity zavřít a spustit znovu."), READY_TIMEOUT_MS);
+  const timer = setTimeout(() => setStatus("error", tx("act.timeout")), READY_TIMEOUT_MS);
   try {
     await sdk.ready();
   } catch (err) {
     clearTimeout(timer);
-    setStatus("error", `Spojení s Discordem selhalo: ${err.message}`);
+    setStatus("error", tx("act.readyFailed", { msg: err.message }));
     return;
   }
   clearTimeout(timer);
 
   // Údaje pro diagnostiku (zobrazí se jen když se nepodaří pokračovat).
-  const platformName = { desktop: "Počítač", mobile: "Mobil" }[sdk.platform] || sdk.platform || "neznámá";
+  const platformName = { desktop: tx("act.platform.desktop"), mobile: tx("act.platform.mobile") }[sdk.platform] || sdk.platform || tx("act.platform.unknown");
   $("fact-platform").textContent = platformName;
-  $("fact-guild").textContent = sdk.guildId || "soukromá zpráva";
+  $("fact-guild").textContent = sdk.guildId || tx("act.dm");
   $("fact-channel").textContent = sdk.channelId || "–";
   $("fact-instance").textContent = sdk.instanceId || "–";
 
   const openBtn = $("open-web");
   openBtn.addEventListener("click", async () => {
-    try { await sdk.commands.openExternalLink({ url: "https://clipshare.tech/spa.html" }); }
-    catch (err) { setStatus("error", `Odkaz se nepodařilo otevřít: ${err.message}`); }
+    try { await sdk.commands.openExternalLink({ url: `https://${window.CLIPSHARE_CONFIG.domain}/spa.html` }); }
+    catch (err) { setStatus("error", tx("act.linkFailed", { msg: err.message })); }
   });
 
   const loginBtn = $("login-again");
@@ -94,13 +94,13 @@
   }
 
   function openClipshare() {
-    setStatus("ok", "Přihlášeno – otevírám Clipshare…");
+    setStatus("ok", tx("act.opening"));
     location.replace("spa.html");
   }
 
   async function login() {
     loginBtn.hidden = true;
-    setStatus("loading", "Čekám na autorizaci v Discordu…");
+    setStatus("loading", tx("act.waitingAuth"));
     let code;
     try {
       ({ code } = await sdk.commands.authorize({
@@ -111,11 +111,11 @@
         scope: ["identify"],
       }));
     } catch (err) {
-      stop("idle", "Autorizace byla zrušena. Bez ní se do Clipshare nepřihlásíš.");
+      stop("idle", tx("act.authCancelled"));
       return;
     }
 
-    setStatus("loading", "Přihlašuji…");
+    setStatus("loading", tx("act.signingIn"));
     let res;
     let data = null;
     try {
@@ -127,23 +127,23 @@
       });
       data = await res.json().catch(() => null);
     } catch {
-      stop("error", "Nepodařilo se spojit se serverem Clipshare. Zkontroluj URL mapování /backend.");
+      stop("error", tx("act.serverUnreachable"));
       return;
     }
     if (!res.ok) {
-      stop("error", LOGIN_ERRORS[data?.error] || `Přihlášení selhalo (HTTP ${res.status}).`);
+      stop("error", LOGIN_ERRORS[data?.error] || tx("act.loginHttp", { status: res.status }));
       return;
     }
 
     // Ověřit, že prohlížeč cookie opravdu uložil a posílá.
     if (!(await isLoggedIn())) {
-      stop("error", "Přihlášení proběhlo, ale Discord nepodržel přihlašovací cookie. Backend ji musí nastavit jako SameSite=None; Secure; Partitioned.");
+      stop("error", tx("act.cookieLost"));
       return;
     }
     openClipshare();
   }
 
-  setStatus("loading", "Ověřuji přihlášení…");
+  setStatus("loading", tx("act.checking"));
   if (await isLoggedIn()) openClipshare();
   else login();
 })();

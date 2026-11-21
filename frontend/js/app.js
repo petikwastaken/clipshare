@@ -58,10 +58,10 @@ document.addEventListener("keydown", (e) => {
   e.preventDefault();
   openUpload();
 });
-$$("[data-open-upload]").forEach((b) => { b.title = "Nahrát klip (klávesa U)"; b.setAttribute("aria-keyshortcuts", "u"); });
+$$("[data-open-upload]").forEach((b) => { b.title = tx("upload.titleKey"); b.setAttribute("aria-keyshortcuts", "u"); });
 
-window.addEventListener("offline", () => toast("Jsi offline. Zkontroluj připojení k internetu.", "error"));
-window.addEventListener("online", () => toast("Připojení je zpátky."));
+window.addEventListener("offline", () => toast(tx("net.offline"), "error"));
+window.addEventListener("online", () => toast(tx("net.online")));
 
 const PENDING_CLIP_KEY = "clipshare.pendingClip";
 $("login-btn").addEventListener("click", () => {
@@ -136,7 +136,7 @@ async function boot() {
   } catch (err) {
     state.user = null;
     if (err.status !== 401) {
-      serverDown = `Server je teď nedostupný. ${err.status === 0 ? "" : err.message}`.trim();
+      serverDown = `${tx("net.serverDown")} ${err.status === 0 ? "" : err.message}`.trim();
       $("login-error-text").textContent = serverDown;
       $("login-error").hidden = false;
     }

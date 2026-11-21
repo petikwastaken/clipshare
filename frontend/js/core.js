@@ -36,8 +36,9 @@ const isShown = (dlg) => dlg.open && !dlg._closing;
 // ========================================================================
 // Konfigurace
 // ========================================================================
-// Produkce (clipshare.tech) → api.clipshare.tech.
-// Lokálně → stejný protokol a hostname jako frontend, port 5000 (cookie
+// Adresy se nastavují v js/config.js (CLIPSHARE_CONFIG).
+// Produkce (config.domain) → config.apiUrl.
+// Lokálně → stejný protokol a hostname jako frontend, port config.localApiPort (cookie
 // `relace` musí být same-site, takže 127.0.0.1 vs localhost se nesmí míchat).
 // Backend lokálně běží na čistém HTTP; když FE běží na http://, volá http://.
 // Ruční přepsání: localStorage.setItem("clipshare.apiServer", "http://…")
@@ -48,18 +49,20 @@ const API_BASE_URL = (() => {
     const stored = localStorage.getItem("clipshare.apiServer");
     if (stored && /^https?:\/\//.test(stored)) return stored.replace(/\/$/, "");
   } catch { /* localStorage nedostupné */ }
-  if (location.hostname.endsWith("clipshare.tech")) return "https://api.clipshare.tech";
+  const cfg = window.CLIPSHARE_CONFIG;
+  const host = location.hostname;
+  if (host === cfg.domain || host.endsWith(`.${cfg.domain}`)) return cfg.apiUrl.replace(/\/$/, "");
   const proto = location.protocol === "https:" ? "https:" : "http:";
-  return `${proto}//${location.hostname || "127.0.0.1"}:5000`;
+  return `${proto}//${host || "127.0.0.1"}:${cfg.localApiPort}`;
 })();
 
 const PAGE_SIZE = 24; // backend povoluje 1–32
 
 const CALLBACK_ERRORS = {
-  not_allowed: "Tento Discord účet nemá přístup do Clipshare.",
-  token_exchange: "Přihlášení přes Discord selhalo. Zkus to znovu.",
-  missing_code: "Discord nevrátil přihlašovací kód. Zkus to znovu.",
-  profile: "Nepodařilo se načíst tvůj Discord profil. Zkus to znovu.",
+  not_allowed: tx("login.err.notAllowed"),
+  token_exchange: tx("login.err.tokenExchange"),
+  missing_code: tx("login.err.missingCode"),
+  profile: tx("login.err.profile"),
 };
 
 // ========================================================================
@@ -96,7 +99,7 @@ async function api(path, options = {}) {
     });
   } catch (err) {
     if (err?.name === "AbortError") throw err;
-    throw new ApiError("Nepodařilo se spojit se serverem. Zkontroluj připojení a zkus to znovu.", 0, null);
+    throw new ApiError(tx("api.offline"), 0, null);
   }
 
   const text = await res.text();
@@ -105,10 +108,10 @@ async function api(path, options = {}) {
 
   if (res.status === 401) {
     handleUnauthorized();
-    throw new ApiError("Nejsi přihlášený.", 401, data);
+    throw new ApiError(tx("api.unauthorized"), 401, data);
   }
   if (!res.ok) {
-    throw new ApiError(data?.error || `Server odpověděl chybou (${res.status}).`, res.status, data);
+    throw new ApiError(data?.error || tx("api.httpError", { status: res.status }), res.status, data);
   }
   return data;
 }
@@ -134,9 +137,9 @@ function handleUnauthorized() {
 // ========================================================================
 // Pomocné formátování
 // ========================================================================
-const rtf = new Intl.RelativeTimeFormat("cs", { numeric: "auto" });
-const dateFmt = new Intl.DateTimeFormat("cs-CZ", { day: "numeric", month: "numeric", year: "numeric" });
-const dateTimeFmt = new Intl.DateTimeFormat("cs-CZ", { dateStyle: "long", timeStyle: "short" });
+const rtf = new Intl.RelativeTimeFormat(LOCALE, { numeric: "auto" });
+const dateFmt = new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "numeric", year: "numeric" });
+const dateTimeFmt = new Intl.DateTimeFormat(LOCALE, { dateStyle: "long", timeStyle: "short" });
 
 function formatDuration(sec) {
   if (typeof sec !== "number" || !isFinite(sec) || sec < 0) return null;
@@ -153,7 +156,7 @@ function formatRelative(iso) {
   if (isNaN(d)) return null;
   const diff = (d.getTime() - Date.now()) / 1000;
   const abs = Math.abs(diff);
-  if (abs < 60) return "právě teď";
+  if (abs < 60) return tx("time.justNow");
   if (abs < 3600) return rtf.format(Math.round(diff / 60), "minute");
   if (abs < 86400) return rtf.format(Math.round(diff / 3600), "hour");
   if (abs < 86400 * 7) return rtf.format(Math.round(diff / 86400), "day");
@@ -161,7 +164,7 @@ function formatRelative(iso) {
 }
 
 function displayName(u) {
-  return u?.global_name || u?.username || "Neznámý uživatel";
+  return u?.global_name || u?.username || tx("user.unknown");
 }
 
 function initials(name) {
@@ -259,8 +262,8 @@ function closeOnBackdrop(dialog, onBackdrop) {
 
 // Nápověda pod přepínačem viditelnosti.
 const VIS_HINTS = {
-  public: "Kdo má odkaz, přehraje klip i bez přihlášení.",
-  private: "Přehrát ho jde jen po přihlášení do Clipshare.",
+  public: tx("vis.hint.public"),
+  private: tx("vis.hint.private"),
 };
 function syncVisHint(scope) {
   scope.querySelectorAll(".vis-field").forEach((fs) => {
@@ -280,7 +283,7 @@ function showView(name) {
   $("view-login").hidden = name !== "login";
   $("view-app").hidden = name !== "app";
   $("view-share").hidden = name !== "share";
-  if (name === "login") document.title = "Přihlášení · Clipshare";
-  else if (name === "app") document.title = "Nejnovější klipy · Clipshare";
-  else if (name === "share") document.title = "Sdílený klip · Clipshare";
+  if (name === "login") document.title = `${tx("title.login")} · Clipshare`;
+  else if (name === "app") document.title = `${tx("nav.latest")} · Clipshare`;
+  else if (name === "share") document.title = `${tx("title.share")} · Clipshare`;
 }

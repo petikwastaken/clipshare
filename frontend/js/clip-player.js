@@ -52,7 +52,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
   const video = el("video", { playsinline: true, preload: "auto" });
   const status = el("div", { class: "cp-status", role: "status", hidden: true });
   const spin = el("span", { class: "spinner cp-buffering", "aria-hidden": "true" });
-  const bigPlay = el("button", { class: "cp-big-play", type: "button", "aria-label": "Přehrát" }, icon("play"));
+  const bigPlay = el("button", { class: "cp-big-play", type: "button", "aria-label": tx("clip.play") }, icon("play"));
   const osd = el("div", { class: "cp-osd", "aria-live": "polite" });
   const stage = el("div", { class: "cp-stage" }, [video, spin, bigPlay, osd, status]);
 
@@ -65,15 +65,15 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
   const thumb = el("span", { class: "cp-thumb" });
   const track = el("div", { class: "cp-track" }, [bufBox, progress, outL, outR, markS, markE, thumb]);
   const timeline = el("div", {
-    class: "cp-timeline", role: "slider", tabindex: "0", "aria-label": "Časová osa",
-    title: editable ? null : "Tažením za okraj osy zobrazíš celé video",
+    class: "cp-timeline", role: "slider", tabindex: "0", "aria-label": tx("cp.timeline"),
+    title: editable ? null : tx("cp.timelineHint"),
   }, track);
 
   let hS = null;
   let hE = null;
   if (editable) {
-    hS = el("span", { class: "cp-handle cp-handle-start", role: "slider", tabindex: "0", "aria-label": "Začátek ořezu" });
-    hE = el("span", { class: "cp-handle cp-handle-end", role: "slider", tabindex: "0", "aria-label": "Konec ořezu" });
+    hS = el("span", { class: "cp-handle cp-handle-start", role: "slider", tabindex: "0", "aria-label": tx("cp.trimStart") });
+    hE = el("span", { class: "cp-handle cp-handle-end", role: "slider", tabindex: "0", "aria-label": tx("cp.trimEnd") });
     track.append(hS, hE);
   }
 
@@ -83,20 +83,20 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
   // Rychlost: čip s hodnotou otevře panel (posuvník + rychlé volby), jako u běžných přehrávačů.
   const PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 2];
   const speedBtn = el("button", {
-    class: "cp-chip cp-speed", type: "button", title: "Rychlost přehrávání (< a >)",
+    class: "cp-chip cp-speed", type: "button", title: tx("cp.speedKeys"),
     "aria-haspopup": "true", "aria-expanded": "false",
   });
   const speedValue = el("strong", { class: "cp-pop-value" });
-  const speedSlider = el("input", { class: "cp-speed-range", type: "range", min: "0.25", max: "2", step: "0.05", "aria-label": "Rychlost přehrávání" });
+  const speedSlider = el("input", { class: "cp-speed-range", type: "range", min: "0.25", max: "2", step: "0.05", "aria-label": tx("cp.speed") });
   const presetBtns = PRESETS.map((v) => el("button", { class: "cp-preset", type: "button", "data-v": String(v), text: `${v}×` }));
-  const speedPop = el("div", { class: "cp-pop", role: "group", "aria-label": "Rychlost přehrávání", hidden: true }, [
-    el("div", { class: "cp-pop-head" }, [el("span", { text: "Rychlost" }), speedValue]),
+  const speedPop = el("div", { class: "cp-pop", role: "group", "aria-label": tx("cp.speed"), hidden: true }, [
+    el("div", { class: "cp-pop-head" }, [el("span", { text: tx("cp.speedShort") }), speedValue]),
     speedSlider,
     el("div", { class: "cp-presets" }, presetBtns),
   ]);
   const speedBox = el("span", { class: "cp-speed-box" }, [speedBtn, speedPop]);
   const muteBtn = el("button", { class: "cp-btn", type: "button" });
-  const vol = el("input", { class: "cp-volume", type: "range", min: "0", max: "1", step: "0.05", "aria-label": "Hlasitost" });
+  const vol = el("input", { class: "cp-volume", type: "range", min: "0", max: "1", step: "0.05", "aria-label": tx("cp.volume") });
   const fsBtn = el("button", { class: "cp-btn", type: "button" });
   const canFullscreen = !!(document.fullscreenEnabled || video.webkitEnterFullscreen);
   fsBtn.hidden = !canFullscreen;
@@ -213,22 +213,22 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
     setAttr(timeline, "aria-valuenow", String(Math.round(cur)));
     const rel = limited() ? cur - s.start : cur;
     const total = limited() ? s.end - s.start : d;
-    setAttr(timeline, "aria-valuetext", `${clock(rel)} z ${clock(total)}`);
+    setAttr(timeline, "aria-valuetext", tx("cp.timeOf", { cur: clock(rel), total: clock(total) }));
     const timeText = d ? `${clock(rel)} / ${clock(total)}` : "0:00 / 0:00";
     if (timeEl.textContent !== timeText) timeEl.textContent = timeText;
 
     const playing = !video.paused && !video.ended;
     wrap.classList.toggle("is-playing", playing);
     setBtn(playBtn, playing ? "pause" : "play", () => [icon(playing ? "pause" : "play")]);
-    playBtn.setAttribute("aria-label", playing ? "Pozastavit (K)" : "Přehrát (K)");
+    playBtn.setAttribute("aria-label", playing ? tx("cp.pauseK") : tx("cp.playK"));
     const silent = video.muted || video.volume === 0;
     setBtn(muteBtn, silent ? "off" : "on", () => [icon(silent ? "volume-x" : "volume")]);
-    muteBtn.setAttribute("aria-label", video.muted ? "Zapnout zvuk (M)" : "Ztlumit (M)");
+    muteBtn.setAttribute("aria-label", video.muted ? tx("cp.unmuteM") : tx("cp.muteM"));
     const volStr = String(video.muted ? 0 : video.volume);
     if (vol.value !== volStr) vol.value = volStr;
     const rate = video.playbackRate || 1;
     setBtn(speedBtn, String(rate), () => [`${rate}×`]);
-    speedBtn.setAttribute("aria-label", `Rychlost přehrávání ${rate}×`);
+    speedBtn.setAttribute("aria-label", tx("cp.speedNamed", { rate }));
     speedBtn.classList.toggle("is-changed", rate !== 1);
     if (!speedPop.hidden) {
       speedValue.textContent = `${rate}×`;
@@ -239,16 +239,16 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
     const isFs = document.fullscreenElement === fsEl();
     wrap.classList.toggle("is-fs", isFs);
     setBtn(fsBtn, isFs ? "min" : "max", () => [icon(isFs ? "minimize" : "maximize")]);
-    fsBtn.setAttribute("aria-label", isFs ? "Ukončit celou obrazovku (F)" : "Celá obrazovka (F)");
+    fsBtn.setAttribute("aria-label", isFs ? tx("cp.exitFsF") : tx("cp.fsF"));
 
     modeBtn.hidden = editable || !s.trimmed;
     if (!modeBtn.hidden) {
       modeBtn.setAttribute("aria-pressed", String(fullView));
-      const modeText = fullView ? "Celé video · zpět na ořez" : `Ořez ${clock(s.end - s.start)} · celé video`;
+      const modeText = fullView ? tx("cp.mode.full") : tx("cp.mode.trim", { len: clock(s.end - s.start) });
       setBtn(modeBtn, modeText, () => [icon("scissors", "icon-xs"), modeText]);
       modeBtn.title = fullView
-        ? `Přehrávat jen ořezaný úsek ${formatTime(s.start)}–${formatTime(s.end)}`
-        : `Ořezáno ${formatTime(s.start)}–${formatTime(s.end)} z ${formatTime(d)}. Kliknutím zobrazíš celé video.`;
+        ? tx("cp.mode.fullTitle", { a: formatTime(s.start), b: formatTime(s.end) })
+        : tx("cp.mode.trimTitle", { a: formatTime(s.start), b: formatTime(s.end), d: formatTime(d) });
     }
 
     if (editable) {
@@ -306,7 +306,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
     const v = clamp(Math.round(((video.muted ? 0 : video.volume) + delta) * 100) / 100, 0, 1);
     video.volume = v;
     video.muted = v === 0;
-    showOsd(v === 0 ? "Ztlumeno" : `Hlasitost ${Math.round(v * 100)} %`);
+    showOsd(v === 0 ? tx("cp.muted") : tx("cp.volumePct", { n: Math.round(v * 100) }));
   }
 
   function toggle() {
@@ -340,7 +340,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
     v = clamp(Math.round(v * 20) / 20, SPEED_MIN, SPEED_MAX);
     if (Math.abs(v - 1) < 0.04) v = 1; // kolem 1× to „drží“
     video.playbackRate = video.defaultPlaybackRate = v;
-    if (osd) showOsd(`Rychlost ${v}×`);
+    if (osd) showOsd(tx("cp.speedOsd", { v }));
     render();
   }
   const changeSpeed = (dir) => setSpeed(video.playbackRate + dir * 0.25);
@@ -387,7 +387,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
   });
   video.addEventListener("waiting", () => { if (!isLocalSrc()) wrap.classList.add("is-buffering"); });
   for (const ev of ["playing", "canplay", "seeked", "pause", "emptied"]) video.addEventListener(ev, () => wrap.classList.remove("is-buffering"));
-  video.addEventListener("error", () => { if (video.getAttribute("src")) setStatus("Video se nepodařilo přehrát. Zkus ho otevřít znovu.", true); });
+  video.addEventListener("error", () => { if (video.getAttribute("src")) setStatus(tx("cp.playFailed"), true); });
   document.addEventListener("fullscreenchange", render);
 
   // ---- ovládání ----
@@ -415,8 +415,8 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
   bigPlay.addEventListener("click", (e) => { e.stopPropagation(); toggle(); });
   playBtn.addEventListener("click", toggle);
   muteBtn.addEventListener("click", () => {
-    if (video.muted || video.volume === 0) { video.muted = false; if (video.volume === 0) video.volume = 0.6; showOsd(`Hlasitost ${Math.round(video.volume * 100)} %`); }
-    else { video.muted = true; showOsd("Ztlumeno"); }
+    if (video.muted || video.volume === 0) { video.muted = false; if (video.volume === 0) video.volume = 0.6; showOsd(tx("cp.volumePct", { n: Math.round(video.volume * 100) })); }
+    else { video.muted = true; showOsd(tx("cp.muted")); }
   });
   vol.addEventListener("input", () => { video.volume = Number(vol.value); video.muted = video.volume === 0; });
   fsBtn.addEventListener("click", toggleFullscreen);

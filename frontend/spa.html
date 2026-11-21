@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/app.css?v=202611151348">
+  <link rel="stylesheet" href="css/app.css?v=202611211457">
 </head>
 <body>
 
@@ -63,7 +63,7 @@
 
   <!-- ===================== Boot (ověřuji přihlášení) ===================== -->
   <div id="view-boot" class="boot" role="status">
-    <div class="boot-inner"><span class="spinner" aria-hidden="true"></span> Načítám Clipshare…</div>
+    <div class="boot-inner" data-i18n="boot.loading"><span class="spinner" aria-hidden="true"></span> Načítám Clipshare…</div>
   </div>
 
   <!-- ===================== Login ===================== -->
@@ -71,8 +71,8 @@
     <div class="login-card">
       <img class="login-logo" src="SVG/Logotyp without bg.svg" alt="Clipshare" width="160" height="33">
       <div>
-        <h1>Přihlas se a sdílej klipy</h1>
-        <p class="lead">Klipy celé komunity na jednom místě. Stačí tvůj Discord účet.</p>
+        <h1 data-i18n="login.title">Přihlas se a sdílej klipy</h1>
+        <p class="lead" data-i18n="login.lead">Klipy celé komunity na jednom místě. Stačí tvůj Discord účet.</p>
       </div>
 
       <div id="login-error" class="alert alert-error" role="alert" hidden>
@@ -80,40 +80,41 @@
         <span id="login-error-text"></span>
       </div>
 
-      <a id="login-btn" class="btn btn-primary btn-lg" href="#">
+      <a id="login-btn" class="btn btn-primary btn-lg" href="#" data-i18n="login.button">
         <svg class="icon" aria-hidden="true"><use href="#i-discord-login"/></svg>
         Přihlásit přes Discord
       </a>
-      <p class="login-note">Přístup mají jen pozvané Discord účty. Registrace zatím není otevřená.</p>
+      <p class="login-note" data-i18n="login.note">Přístup mají jen pozvané Discord účty. Registrace zatím není otevřená.</p>
     </div>
-    <p class="login-back"><a href="index.html">Zpět na úvod</a></p>
+    <p class="login-back"><a href="index.html" data-i18n="login.back">Zpět na úvod</a></p>
+    <p class="login-lang" id="login-lang"></p>
   </main>
 
   <!-- ===================== App ===================== -->
   <div id="view-app" class="app" hidden>
-    <aside class="sidebar" id="sidebar" aria-label="Postranní panel">
-      <a class="sidebar-brand" href="index.html" aria-label="Clipshare – úvodní stránka">
+    <aside class="sidebar" id="sidebar" aria-label="Postranní panel" data-i18n-attr="aria-label:a11y.sidebar">
+      <a class="sidebar-brand" href="index.html" aria-label="Clipshare – úvodní stránka" data-i18n-attr="aria-label:a11y.home">
         <img class="brand-full" src="SVG/Logotyp without bg.svg" alt="Clipshare" width="136" height="28">
         <img class="brand-mark" src="SVG/Kreslicí plátno 3.svg" alt="" width="28" height="28">
       </a>
 
-      <nav class="nav" aria-label="Hlavní navigace">
-        <div class="nav-label">Knihovna</div>
+      <nav class="nav" aria-label="Hlavní navigace" data-i18n-attr="aria-label:a11y.mainNav">
+        <div class="nav-label" data-i18n="nav.library">Knihovna</div>
         <a class="nav-item" href="#latest" data-route="latest" aria-current="page">
           <svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>
-          <span class="nav-text">Nejnovější klipy</span>
+          <span class="nav-text" data-i18n="nav.latest">Nejnovější klipy</span>
         </a>
         <a class="nav-item" href="#mine" data-route="mine">
           <svg class="icon" aria-hidden="true"><use href="#i-user"/></svg>
-          <span class="nav-text">Moje klipy</span>
+          <span class="nav-text" data-i18n="nav.mine">Moje klipy</span>
         </a>
         <a class="nav-item" href="#tags" data-route="tags">
           <svg class="icon" aria-hidden="true"><use href="#i-tag"/></svg>
-          <span class="nav-text">Tagy</span>
+          <span class="nav-text" data-i18n="nav.tags">Tagy</span>
         </a>
         <a class="nav-item" href="#people" data-route="people">
           <svg class="icon" aria-hidden="true"><use href="#i-users"/></svg>
-          <span class="nav-text">Lidé</span>
+          <span class="nav-text" data-i18n="nav.people">Lidé</span>
         </a>
       </nav>
 
@@ -126,62 +127,62 @@
     <span class="upload-pill-bar" aria-hidden="true"><span id="upload-pill-fill"></span></span>
   </button>
       <div class="sidebar-user">
-        <button class="user-btn" type="button" data-account-menu aria-haspopup="menu" aria-expanded="false" title="Účet">
+        <button class="user-btn" type="button" data-account-menu aria-haspopup="menu" aria-expanded="false" title="Účet" data-i18n-attr="title:account.title">
           <span class="avatar" data-user-avatar></span>
           <span class="user-meta">
             <span class="user-name" data-user-name></span>
             <span class="user-handle" data-user-handle></span>
           </span>
         </button>
-        <button class="icon-btn" type="button" data-logout aria-label="Odhlásit se" title="Odhlásit se">
+        <button class="icon-btn" type="button" data-logout aria-label="Odhlásit se" title="Odhlásit se" data-i18n-attr="aria-label:account.logout;title:account.logout">
           <svg class="icon" aria-hidden="true"><use href="#i-logout"/></svg>
         </button>
       </div>
       <div class="sidebar-resizer" id="sidebar-resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="sidebar"
-        aria-label="Šířka postranního panelu" title="Táhni pro změnu šířky · dvojklik = plný / jen ikony"></div>
+        aria-label="Šířka postranního panelu" title="Táhni pro změnu šířky · dvojklik = plný / jen ikony" data-i18n-attr="aria-label:sidebar.resize;title:sidebar.resizeHint"></div>
     </aside>
     <div class="sidebar-edge" id="sidebar-edge" aria-hidden="true"></div>
 
     <div class="main">
       <header class="topbar">
-        <a class="topbar-logo" href="index.html" aria-label="Clipshare – úvodní stránka">
+        <a class="topbar-logo" href="index.html" aria-label="Clipshare – úvodní stránka" data-i18n-attr="aria-label:a11y.home">
           <img src="SVG/Kreslicí plátno 3.svg" alt="" width="28" height="28">
         </a>
-        <h1 id="page-title" class="sr-only">Nejnovější klipy</h1>
+        <h1 id="page-title" class="sr-only" data-i18n="nav.latest">Nejnovější klipy</h1>
         <div class="tag-search topbar-search" role="search">
           <svg class="icon-sm" aria-hidden="true"><use href="#i-search"/></svg>
-          <label class="sr-only" for="global-search">Hledat klipy</label>
-          <input class="input" type="search" id="global-search" placeholder="Hledat klipy…" autocomplete="off" spellcheck="false" aria-keyshortcuts="/">
+          <label class="sr-only" for="global-search" data-i18n="search.label">Hledat klipy</label>
+          <input class="input" type="search" id="global-search" placeholder="Hledat klipy…" data-i18n-attr="placeholder:search.placeholder" autocomplete="off" spellcheck="false" aria-keyshortcuts="/">
           <kbd aria-hidden="true">/</kbd>
         </div>
         <div class="topbar-actions">
-          <button class="icon-btn" type="button" id="refresh-btn" aria-label="Obnovit" title="Obnovit">
+          <button class="icon-btn" type="button" id="refresh-btn" aria-label="Obnovit" title="Obnovit" data-i18n-attr="aria-label:common.refresh;title:common.refresh">
             <svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>
           </button>
           <div class="topbar-user">
-            <button class="user-btn user-btn-compact" type="button" data-account-menu aria-haspopup="menu" aria-expanded="false" aria-label="Účet" title="Účet">
+            <button class="user-btn user-btn-compact" type="button" data-account-menu aria-haspopup="menu" aria-expanded="false" aria-label="Účet" title="Účet" data-i18n-attr="aria-label:account.title;title:account.title">
               <span class="avatar" data-user-avatar></span>
             </button>
-            <button class="icon-btn" type="button" data-logout aria-label="Odhlásit se" title="Odhlásit se">
+            <button class="icon-btn" type="button" data-logout aria-label="Odhlásit se" title="Odhlásit se" data-i18n-attr="aria-label:account.logout;title:account.logout">
               <svg class="icon" aria-hidden="true"><use href="#i-logout"/></svg>
             </button>
           </div>
         </div>
       </header>
-      <nav class="mobile-nav" aria-label="Hlavní navigace">
-        <a class="nav-item" href="#latest" data-route="latest" aria-current="page">
+      <nav class="mobile-nav" aria-label="Hlavní navigace" data-i18n-attr="aria-label:a11y.mainNav">
+        <a class="nav-item" href="#latest" data-route="latest" aria-current="page" data-i18n="nav.latest">
           <svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>
           Nejnovější klipy
         </a>
-        <a class="nav-item" href="#mine" data-route="mine">
+        <a class="nav-item" href="#mine" data-route="mine" data-i18n="nav.mine">
           <svg class="icon" aria-hidden="true"><use href="#i-user"/></svg>
           Moje klipy
         </a>
-        <a class="nav-item" href="#tags" data-route="tags">
+        <a class="nav-item" href="#tags" data-route="tags" data-i18n="nav.tags">
           <svg class="icon" aria-hidden="true"><use href="#i-tag"/></svg>
           Tagy
         </a>
-        <a class="nav-item" href="#people" data-route="people">
+        <a class="nav-item" href="#people" data-route="people" data-i18n="nav.people">
           <svg class="icon" aria-hidden="true"><use href="#i-users"/></svg>
           Lidé
         </a>
@@ -192,9 +193,9 @@
         <div class="page-head">
           <div>
             <h2 id="greeting">Ahoj</h2>
-            <p>Co nového komunita nahrála.</p>
+            <p data-i18n="latest.sub">Co nového komunita nahrála.</p>
           </div>
-          <button class="btn btn-primary btn-lg" type="button" data-open-upload>
+          <button class="btn btn-primary btn-lg" type="button" data-open-upload data-i18n="upload.title">
             <svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>
             Nahrát klip
             <kbd class="kbd kbd-on-primary">U</kbd>
@@ -205,9 +206,9 @@
           <div id="clips-grid" class="grid"></div>
           <div id="clips-state" hidden></div>
           <div id="load-more-wrap" class="load-more" hidden>
-            <button id="load-more-btn" class="btn btn-secondary" type="button">Načíst další</button>
+            <button id="load-more-btn" class="btn btn-secondary" type="button" data-i18n="latest.loadMore">Načíst další</button>
           </div>
-          <p id="list-end" class="list-end" hidden>To je všechno. Starší klipy tu nejsou.</p>
+          <p id="list-end" class="list-end" hidden data-i18n="latest.end">To je všechno. Starší klipy tu nejsou.</p>
         </section>
         </section>
 
@@ -215,10 +216,10 @@
         <section id="page-mine" aria-labelledby="mine-title" hidden>
           <div class="page-head">
             <div>
-              <h2 id="mine-title">Moje klipy</h2>
-              <p id="mine-sub">Tvoje nahrané klipy.</p>
+              <h2 id="mine-title" data-i18n="nav.mine">Moje klipy</h2>
+              <p id="mine-sub" data-i18n="mine.sub">Tvoje nahrané klipy.</p>
             </div>
-            <button class="btn btn-primary btn-lg" type="button" data-open-upload>
+            <button class="btn btn-primary btn-lg" type="button" data-open-upload data-i18n="upload.title">
               <svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>
               Nahrát klip
               <kbd class="kbd kbd-on-primary">U</kbd>
@@ -227,16 +228,16 @@
           <div class="toolbar">
             <div class="tag-search">
               <svg class="icon-sm" aria-hidden="true"><use href="#i-search"/></svg>
-              <label class="sr-only" for="mine-search">Hledat v mých klipech</label>
-              <input class="input" type="search" id="mine-search" placeholder="Hledat v mých klipech…" autocomplete="off">
+              <label class="sr-only" for="mine-search" data-i18n="mine.searchLabel">Hledat v mých klipech</label>
+              <input class="input" type="search" id="mine-search" placeholder="Hledat v mých klipech…" data-i18n-attr="placeholder:mine.searchPh" autocomplete="off">
             </div>
-            <div class="seg" id="mine-vis" role="group" aria-label="Filtrovat podle viditelnosti"></div>
+            <div class="seg" id="mine-vis" role="group" aria-label="Filtrovat podle viditelnosti" data-i18n-attr="aria-label:mine.visFilter"></div>
             <label class="select-wrap">
-              <span class="sr-only">Řazení</span>
+              <span class="sr-only" data-i18n="mine.sort">Řazení</span>
               <select id="mine-sort" class="input select">
-                <option value="new">Nejnovější</option>
-                <option value="old">Nejstarší</option>
-                <option value="title">Podle názvu</option>
+                <option value="new" data-i18n="mine.sort.new">Nejnovější</option>
+                <option value="old" data-i18n="mine.sort.old">Nejstarší</option>
+                <option value="title" data-i18n="mine.sort.title">Podle názvu</option>
               </select>
             </label>
           </div>
@@ -247,7 +248,7 @@
         <section id="page-search" aria-labelledby="search-title" hidden>
           <div class="page-head">
             <div>
-              <h2 id="search-title">Hledání</h2>
+              <h2 id="search-title" data-i18n="title.search">Hledání</h2>
               <p id="search-sub"></p>
             </div>
           </div>
@@ -258,10 +259,10 @@
         <section id="page-tags" aria-labelledby="tags-title" hidden>
           <div class="page-head">
             <div>
-              <h2 id="tags-title">Tagy</h2>
-              <p>Štítky pro třídění klipů podle lidí, her a událostí.</p>
+              <h2 id="tags-title" data-i18n="nav.tags">Tagy</h2>
+              <p data-i18n="tags.sub">Štítky pro třídění klipů podle lidí, her a událostí.</p>
             </div>
-            <button class="btn btn-primary btn-lg" type="button" id="tags-new-btn">
+            <button class="btn btn-primary btn-lg" type="button" id="tags-new-btn" data-i18n="tags.new">
               <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>
               Nový tag
             </button>
@@ -269,10 +270,10 @@
           <div class="toolbar">
             <div class="tag-search">
               <svg class="icon-sm" aria-hidden="true"><use href="#i-search"/></svg>
-              <label class="sr-only" for="tags-search">Hledat tagy</label>
-              <input class="input" type="search" id="tags-search" placeholder="Hledat tag…" autocomplete="off" spellcheck="false">
+              <label class="sr-only" for="tags-search" data-i18n="tags.searchLabel">Hledat tagy</label>
+              <input class="input" type="search" id="tags-search" placeholder="Hledat tag…" data-i18n-attr="placeholder:tags.searchPh" autocomplete="off" spellcheck="false">
             </div>
-            <div class="seg" id="tags-seg" role="group" aria-label="Filtrovat podle kategorie"></div>
+            <div class="seg" id="tags-seg" role="group" aria-label="Filtrovat podle kategorie" data-i18n-attr="aria-label:tags.catFilter"></div>
           </div>
           <p class="count-note" id="tags-count-note" role="status" hidden></p>
           <div id="tags-content"></div>
@@ -282,14 +283,14 @@
         <section id="page-people" aria-labelledby="people-title" hidden>
           <div class="page-head">
             <div>
-              <h2 id="people-title">Lidé</h2>
-              <p id="people-sub">Kdo má přístup do Clipshare.</p>
+              <h2 id="people-title" data-i18n="nav.people">Lidé</h2>
+              <p id="people-sub" data-i18n="people.sub">Kdo má přístup do Clipshare.</p>
             </div>
             <div class="people-head-actions">
               <button class="icon-btn icon-btn-danger people-ban-toggle" type="button" id="people-ban-toggle" aria-label="Zapnout režim banování" aria-controls="people-content" aria-pressed="false" title="Zapnout režim banování" hidden>
                 <svg class="icon" aria-hidden="true"><use href="#i-gavel"/></svg>
               </button>
-              <button class="btn btn-primary btn-lg" type="button" id="people-add-btn" hidden>
+              <button class="btn btn-primary btn-lg" type="button" id="people-add-btn" hidden data-i18n="member.title">
                 <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>
                 Přidat člena
               </button>
@@ -298,8 +299,8 @@
           <div class="toolbar">
             <div class="tag-search">
               <svg class="icon-sm" aria-hidden="true"><use href="#i-search"/></svg>
-              <label class="sr-only" for="people-search">Hledat lidi</label>
-              <input class="input" type="search" id="people-search" placeholder="Hledat podle jména…" autocomplete="off" spellcheck="false">
+              <label class="sr-only" for="people-search" data-i18n="people.searchLabel">Hledat lidi</label>
+              <input class="input" type="search" id="people-search" placeholder="Hledat podle jména…" data-i18n-attr="placeholder:people.searchPh" autocomplete="off" spellcheck="false">
             </div>
           </div>
           <div id="people-content" aria-live="polite"></div>
@@ -307,7 +308,7 @@
 
         <!-- Profil člena -->
         <section id="page-person" hidden>
-          <a class="back-link" href="#people">
+          <a class="back-link" href="#people" data-i18n="person.allPeople">
             <svg class="icon-sm" aria-hidden="true"><use href="#i-arrow-left"/></svg>
             Všichni lidé
           </a>
@@ -315,8 +316,8 @@
           <div class="toolbar" id="person-clips-toolbar" hidden>
             <div class="tag-search">
               <svg class="icon-sm" aria-hidden="true"><use href="#i-search"/></svg>
-              <label class="sr-only" for="person-clips-search">Hledat v klipech člena</label>
-              <input class="input" type="search" id="person-clips-search" placeholder="Hledat v klipech…" autocomplete="off">
+              <label class="sr-only" for="person-clips-search" data-i18n="person.searchLabel">Hledat v klipech člena</label>
+              <input class="input" type="search" id="person-clips-search" placeholder="Hledat v klipech…" data-i18n-attr="placeholder:person.searchPh" autocomplete="off">
             </div>
           </div>
           <div id="person-clips" aria-live="polite"></div>
@@ -324,7 +325,7 @@
 
         <!-- Detail tagu -->
         <section id="page-tag" hidden>
-          <a class="back-link" href="#tags">
+          <a class="back-link" href="#tags" data-i18n="tag.allTags">
             <svg class="icon-sm" aria-hidden="true"><use href="#i-arrow-left"/></svg>
             Všechny tagy
           </a>
@@ -332,8 +333,8 @@
           <div class="toolbar" id="tag-clips-toolbar">
             <div class="tag-search">
               <svg class="icon-sm" aria-hidden="true"><use href="#i-search"/></svg>
-              <label class="sr-only" for="tag-clips-search">Hledat v klipech s tímto tagem</label>
-              <input class="input" type="search" id="tag-clips-search" placeholder="Hledat v klipech s tímto tagem…" autocomplete="off">
+              <label class="sr-only" for="tag-clips-search" data-i18n="tag.searchLabel">Hledat v klipech s tímto tagem</label>
+              <input class="input" type="search" id="tag-clips-search" placeholder="Hledat v klipech s tímto tagem…" data-i18n-attr="placeholder:tag.searchPh" autocomplete="off">
             </div>
           </div>
           <div id="tag-clips" aria-live="polite"></div>
@@ -345,7 +346,7 @@
   <!-- ===================== Sdílený klip ===================== -->
   <div id="view-share" class="share-page" hidden>
     <header class="share-top">
-      <a class="share-brand" href="index.html" aria-label="Clipshare – úvodní stránka">
+      <a class="share-brand" href="index.html" aria-label="Clipshare – úvodní stránka" data-i18n-attr="aria-label:a11y.home">
         <img src="SVG/Logotyp without bg.svg" alt="Clipshare" width="124" height="26">
       </a>
       <div class="share-top-actions" id="share-top-actions"></div>
@@ -362,9 +363,9 @@
   <!-- ===================== Upload ===================== -->
   <dialog id="upload" class="modal upload-dialog" aria-labelledby="upload-title">
     <div class="up-layout">
-      <nav class="up-tabs" id="up-tabs" aria-label="Nahrávané klipy" aria-hidden="true">
+      <nav class="up-tabs" id="up-tabs" aria-label="Nahrávané klipy" data-i18n-attr="aria-label:up.tabsLabel" aria-hidden="true">
         <div class="up-tabs-head">
-          <span class="label">Klipy</span>
+          <span class="label" data-i18n="up.tabsHead">Klipy</span>
           <span class="mono" id="up-tabs-count"></span>
         </div>
         <div class="up-tab-list" id="up-tab-list" role="tablist" aria-orientation="vertical"></div>
@@ -372,8 +373,8 @@
 
       <form id="upload-form" class="up-main" novalidate>
         <header class="modal-head">
-          <h2 id="upload-title">Nahrát klip</h2>
-          <button class="icon-btn" type="button" id="upload-close" aria-label="Zavřít">
+          <h2 id="upload-title" data-i18n="upload.title">Nahrát klip</h2>
+          <button class="icon-btn" type="button" id="upload-close" aria-label="Zavřít" data-i18n-attr="aria-label:common.close">
             <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
           </button>
         </header>
@@ -384,10 +385,10 @@
             <label class="dropzone" id="up-drop">
               <input type="file" id="up-file" class="sr-only" accept=".mp4,.webm,video/mp4,video/webm" multiple>
               <svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>
-              <strong>Přetáhni sem videa</strong>
-              <span class="or">nebo</span>
-              <span class="btn btn-secondary">Vybrat soubory</span>
-              <span class="hint">MP4 nebo WebM · můžeš vybrat víc najednou</span>
+              <strong data-i18n="up.drop.title">Přetáhni sem videa</strong>
+              <span class="or" data-i18n="up.drop.or">nebo</span>
+              <span class="btn btn-secondary" data-i18n="up.drop.pick">Vybrat soubory</span>
+              <span class="hint" data-i18n="up.drop.hint">MP4 nebo WebM · můžeš vybrat víc najednou</span>
             </label>
             <p class="field-error" id="up-pick-error" role="alert" hidden></p>
           </div>
@@ -397,7 +398,7 @@
             <!-- Přehrávač s ořezem: video jde přehrát a oříznout hned, i když se ještě nahrává -->
             <div class="up-player">
               <div class="trim" id="up-trim"></div>
-              <p class="hint up-trim-hint" id="up-trim-hint">Chceš klip zkrátit? Táhni úchyty na časové ose. Video se nestříhá, ořez se jen uloží.</p>
+              <p class="hint up-trim-hint" id="up-trim-hint" data-i18n="up.trim.hint">Chceš klip zkrátit? Táhni úchyty na časové ose. Video se nestříhá, ořez se jen uloží.</p>
             </div>
 
             <div class="up-status">
@@ -406,11 +407,11 @@
                   <div class="file-name" id="up-file-name"></div>
                   <div class="file-meta mono" id="up-file-meta"></div>
                 </div>
-                <button type="button" class="icon-btn icon-btn-danger" id="up-remove" aria-label="Odebrat klip z nahrávání" title="Odebrat z nahrávání">
+                <button type="button" class="icon-btn icon-btn-danger" id="up-remove" aria-label="Odebrat klip z nahrávání" title="Odebrat z nahrávání" data-i18n-attr="aria-label:up.removeAria;title:up.removeTitle">
                   <svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>
                 </button>
               </div>
-              <div class="progress up-bar" id="up-bar" role="progressbar" aria-label="Průběh nahrávání" aria-valuemin="0" aria-valuemax="100">
+              <div class="progress up-bar" id="up-bar" role="progressbar" aria-label="Průběh nahrávání" data-i18n-attr="aria-label:up.progress" aria-valuemin="0" aria-valuemax="100">
                 <span class="bar-fill"></span>
                 <div class="bar-parts" id="up-bar-parts" aria-hidden="true"></div>
               </div>
@@ -422,7 +423,7 @@
                 <svg class="icon-sm" aria-hidden="true"><use href="#i-alert"/></svg>
                 <div class="alert-body">
                   <span id="up-item-error-text"></span>
-                  <div class="alert-actions"><button type="button" class="btn btn-secondary btn-sm" id="up-retry">Zkusit znovu</button></div>
+                  <div class="alert-actions"><button type="button" class="btn btn-secondary btn-sm" id="up-retry" data-i18n="common.retry">Zkusit znovu</button></div>
                 </div>
               </div>
               <div id="up-warning" class="alert alert-warning" role="status" hidden>
@@ -432,9 +433,9 @@
               <div id="up-done-note" class="alert alert-success" role="status" hidden>
                 <svg class="icon-sm" aria-hidden="true"><use href="#i-check"/></svg>
                 <div class="alert-body">
-                  <span>Klip je uložený.</span>
+                  <span data-i18n="up.doneNote">Klip je uložený.</span>
                   <div class="alert-actions">
-                    <button type="button" class="btn btn-accent btn-sm" id="up-copy">
+                    <button type="button" class="btn btn-accent btn-sm" id="up-copy" data-i18n="clip.copyLink">
                       <svg class="icon-sm" aria-hidden="true"><use href="#i-link"/></svg>
                       Zkopírovat odkaz
                     </button>
@@ -444,38 +445,38 @@
             </div>
 
             <div class="field">
-              <label for="up-title">Název</label>
-              <input id="up-title" class="input up-title-input" type="text" maxlength="200" autocomplete="off" placeholder="Co se stalo? Např. „Ace v poslední rundě“ nebo hláška z klipu" aria-describedby="up-title-error">
-              <p class="field-error" id="up-title-error" hidden>
+              <label for="up-title" data-i18n="field.title">Název</label>
+              <input id="up-title" class="input up-title-input" type="text" maxlength="200" autocomplete="off" placeholder="Co se stalo? Např. „Ace v poslední rundě“ nebo hláška z klipu" data-i18n-attr="placeholder:up.titlePh" aria-describedby="up-title-error">
+              <p class="field-error" id="up-title-error" hidden data-i18n="field.titleRequired">
                 <svg class="icon-sm" aria-hidden="true"><use href="#i-alert"/></svg>
                 Vyplň název klipu.
               </p>
             </div>
 
             <div class="field">
-              <label for="up-tags-search">Tagy <span class="optional">(nepovinné)</span></label>
+              <label for="up-tags-search" data-i18n="field.tags">Tagy <span class="optional" data-i18n="field.optional">(nepovinné)</span></label>
               <div class="tag-picker" id="up-tags"></div>
             </div>
 
             <div class="field">
-              <label for="up-desc">Popis <span class="optional">(nepovinné)</span></label>
-              <textarea id="up-desc" class="textarea textarea-sm" rows="2" maxlength="2000" placeholder="Kontext klipu: kdo hrál, co tomu předcházelo, proč je to dobré…"></textarea>
+              <label for="up-desc" data-i18n="field.desc">Popis <span class="optional" data-i18n="field.optional">(nepovinné)</span></label>
+              <textarea id="up-desc" class="textarea textarea-sm" rows="2" maxlength="2000" placeholder="Kontext klipu: kdo hrál, co tomu předcházelo, proč je to dobré…" data-i18n-attr="placeholder:field.descPh"></textarea>
             </div>
 
             <fieldset class="field vis-field">
-              <legend>Viditelnost</legend>
+              <legend data-i18n="field.visibility">Viditelnost</legend>
               <div class="pill-radios">
-                <label><input type="radio" class="sr-only" name="up-visibility" value="public" data-vis checked><svg class="icon-sm" aria-hidden="true"><use href="#i-globe"/></svg>Veřejný</label>
-                <label><input type="radio" class="sr-only" name="up-visibility" value="private" data-vis><svg class="icon-sm" aria-hidden="true"><use href="#i-lock"/></svg>Soukromý</label>
+                <label><input type="radio" class="sr-only" name="up-visibility" value="public" data-vis checked><svg class="icon-sm" aria-hidden="true"><use href="#i-globe"/></svg><span data-i18n="vis.public">Veřejný</span></label>
+                <label><input type="radio" class="sr-only" name="up-visibility" value="private" data-vis><svg class="icon-sm" aria-hidden="true"><use href="#i-lock"/></svg><span data-i18n="vis.private">Soukromý</span></label>
               </div>
-              <p class="hint" data-vis-hint>Kdo má odkaz, přehraje klip i bez přihlášení.</p>
+              <p class="hint" data-vis-hint data-i18n="vis.hint.public">Kdo má odkaz, přehraje klip i bez přihlášení.</p>
             </fieldset>
 
             <details class="edit-advanced up-more" id="up-more">
               <summary>
                 <svg class="icon-sm chev" aria-hidden="true"><use href="#i-chevron-right"/></svg>
-                Vlastní náhled
-                <span class="hint" id="up-more-hint">nepovinné</span>
+                <span data-i18n="up.more.title">Vlastní náhled</span>
+                <span class="hint" id="up-more-hint" data-i18n="field.optionalShort">nepovinné</span>
               </summary>
               <div class="edit-advanced-body">
                 <div class="thumb-row">
@@ -483,12 +484,12 @@
                   <span class="hint" id="up-thumb-note"></span>
                   <label class="btn btn-secondary btn-sm btn-file">
                     <svg class="icon-sm" aria-hidden="true"><use href="#i-image"/></svg>
-                    Vybrat obrázek
+                    <span data-i18n="up.thumb.pick">Vybrat obrázek</span>
                     <input type="file" id="up-thumb-file" class="sr-only" accept="image/jpeg,image/png,image/webp,image/gif">
                   </label>
-                  <button type="button" class="btn btn-ghost btn-sm" id="up-thumb-reset" hidden>Použít snímek z videa</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="up-thumb-reset" hidden data-i18n="up.thumb.useFrame">Použít snímek z videa</button>
                 </div>
-                <p class="hint">JPG, PNG, WebP nebo GIF, nejvýš 1 MB.</p>
+                <p class="hint" data-i18n="thumb.limits">JPG, PNG, WebP nebo GIF, nejvýš 1 MB.</p>
                 <p class="field-error" id="up-thumb-error" role="alert" hidden></p>
               </div>
             </details>
@@ -496,9 +497,9 @@
         </div>
 
         <footer class="modal-foot" id="up-foot">
-          <label class="btn btn-ghost btn-sm btn-file up-add-more" id="up-add-more" title="Přidat další klip do fronty" hidden>
+          <label class="btn btn-ghost btn-sm btn-file up-add-more" id="up-add-more" title="Přidat další klip do fronty" data-i18n-attr="title:up.addMoreTitle" hidden>
             <svg class="icon-sm" aria-hidden="true"><use href="#i-plus"/></svg>
-            <span class="up-add-text">Přidat klip</span>
+            <span class="up-add-text" data-i18n="up.addMore">Přidat klip</span>
             <input type="file" id="up-file-more" class="sr-only" accept=".mp4,.webm,video/mp4,video/webm" multiple>
           </label>
           <div class="up-foot-dyn" id="up-foot-dyn"></div>
@@ -512,74 +513,74 @@
     <form id="edit-form" class="clip-layout" novalidate>
       <div class="clip-media">
         <div class="trim" id="edit-trim"></div>
-        <p class="clip-media-hint">
+        <p class="clip-media-hint" data-i18n="edit.trimHint">
           <svg class="icon-sm" aria-hidden="true"><use href="#i-scissors"/></svg>
           Táhni úchyty na časové ose. Po puštění se výběr sám přehraje i se zvukem. Video se nestříhá, celé jde pořád zobrazit.
         </p>
       </div>
       <aside class="clip-side">
         <div class="clip-side-head">
-          <span class="edit-badge" id="edit-heading">
+          <span class="edit-badge" id="edit-heading" data-i18n="edit.badge">
             <svg class="icon-xs" aria-hidden="true"><use href="#i-pencil"/></svg>
             Upravuješ klip
           </span>
           <span class="spacer"></span>
-          <button class="icon-btn" type="button" id="edit-close" aria-label="Zavřít">
+          <button class="icon-btn" type="button" id="edit-close" aria-label="Zavřít" data-i18n-attr="aria-label:common.close">
             <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
           </button>
         </div>
         <div class="clip-side-body">
-          <label class="sr-only" for="edit-title-input">Název klipu</label>
-          <input id="edit-title-input" class="inline-input clip-title-lg" type="text" maxlength="200" autocomplete="off" placeholder="Co se stalo? Např. „Ace v poslední rundě“" aria-describedby="edit-title-error">
-          <p class="field-error" id="edit-title-error" hidden>
+          <label class="sr-only" for="edit-title-input" data-i18n="edit.titleLabel">Název klipu</label>
+          <input id="edit-title-input" class="inline-input clip-title-lg" type="text" maxlength="200" autocomplete="off" placeholder="Co se stalo? Např. „Ace v poslední rundě“" data-i18n-attr="placeholder:edit.titlePh" aria-describedby="edit-title-error">
+          <p class="field-error" id="edit-title-error" hidden data-i18n="field.titleRequired">
             <svg class="icon-sm" aria-hidden="true"><use href="#i-alert"/></svg>
             Vyplň název klipu.
           </p>
-          <label class="sr-only" for="edit-tags-search">Hledat tagy</label>
+          <label class="sr-only" for="edit-tags-search" data-i18n="tags.searchLabel">Hledat tagy</label>
           <div class="tag-picker" id="edit-tags"></div>
           <div class="clip-meta" id="edit-meta"></div>
-          <label class="sr-only" for="edit-desc">Popis</label>
-          <textarea id="edit-desc" class="inline-input inline-desc" rows="2" maxlength="2000" placeholder="Kontext klipu: kdo hrál, co tomu předcházelo, proč je to dobré…"></textarea>
+          <label class="sr-only" for="edit-desc" data-i18n="field.descShort">Popis</label>
+          <textarea id="edit-desc" class="inline-input inline-desc" rows="2" maxlength="2000" placeholder="Kontext klipu: kdo hrál, co tomu předcházelo, proč je to dobré…" data-i18n-attr="placeholder:field.descPh"></textarea>
 
           <fieldset class="field vis-field edit-vis">
-            <legend>Viditelnost</legend>
+            <legend data-i18n="field.visibility">Viditelnost</legend>
             <div class="pill-radios">
-              <label><input type="radio" class="sr-only" name="edit-visibility" value="public" data-vis checked><svg class="icon-sm" aria-hidden="true"><use href="#i-globe"/></svg>Veřejný</label>
-              <label><input type="radio" class="sr-only" name="edit-visibility" value="private" data-vis><svg class="icon-sm" aria-hidden="true"><use href="#i-lock"/></svg>Soukromý</label>
+              <label><input type="radio" class="sr-only" name="edit-visibility" value="public" data-vis checked><svg class="icon-sm" aria-hidden="true"><use href="#i-globe"/></svg><span data-i18n="vis.public">Veřejný</span></label>
+              <label><input type="radio" class="sr-only" name="edit-visibility" value="private" data-vis><svg class="icon-sm" aria-hidden="true"><use href="#i-lock"/></svg><span data-i18n="vis.private">Soukromý</span></label>
             </div>
-            <p class="hint" data-vis-hint>Kdo má odkaz, přehraje klip i bez přihlášení.</p>
+            <p class="hint" data-vis-hint data-i18n="vis.hint.public">Kdo má odkaz, přehraje klip i bez přihlášení.</p>
           </fieldset>
 
           <details class="edit-advanced" id="edit-advanced">
             <summary>
               <svg class="icon-sm chev" aria-hidden="true"><use href="#i-chevron-right"/></svg>
-              Pokročilé
-              <span class="hint">datum, náhled</span>
+              <span data-i18n="edit.advanced">Pokročilé</span>
+              <span class="hint" data-i18n="edit.advancedHint">datum, náhled</span>
             </summary>
             <div class="edit-advanced-body">
               <div class="field">
-                <label for="edit-clipped">Datum klipu</label>
+                <label for="edit-clipped" data-i18n="edit.date">Datum klipu</label>
                 <input id="edit-clipped" class="input input-date" type="datetime-local" step="1">
-                <p class="hint">Zobrazuje se na sdílené stránce a v náhledu na Discordu.</p>
+                <p class="hint" data-i18n="edit.dateHint">Zobrazuje se na sdílené stránce a v náhledu na Discordu.</p>
               </div>
               <div class="field">
-                <span class="label">Náhled</span>
+                <span class="label" data-i18n="edit.thumb">Náhled</span>
                 <div class="thumb-edit">
                   <div class="file-thumb" id="edit-thumb-preview"></div>
                   <div class="thumb-edit-actions">
                     <span class="hint" id="edit-thumb-note"></span>
                     <div class="thumb-row">
-                      <button type="button" class="btn btn-secondary btn-sm" id="edit-thumb-frame">
+                      <button type="button" class="btn btn-secondary btn-sm" id="edit-thumb-frame" data-i18n="edit.thumb.frame">
                         <svg class="icon-sm" aria-hidden="true"><use href="#i-film"/></svg>
                         Snímek z videa
                       </button>
                       <label class="btn btn-secondary btn-sm btn-file">
                         <svg class="icon-sm" aria-hidden="true"><use href="#i-image"/></svg>
-                        Nahrát obrázek
+                        <span data-i18n="edit.thumb.upload">Nahrát obrázek</span>
                         <input type="file" id="edit-thumb-file" class="sr-only" accept="image/jpeg,image/png,image/webp,image/gif">
                       </label>
-                      <button type="button" class="btn btn-ghost btn-sm" id="edit-thumb-remove">Odebrat</button>
-                      <button type="button" class="btn btn-ghost btn-sm" id="edit-thumb-undo" hidden>Vrátit původní</button>
+                      <button type="button" class="btn btn-ghost btn-sm" id="edit-thumb-remove" data-i18n="common.remove">Odebrat</button>
+                      <button type="button" class="btn btn-ghost btn-sm" id="edit-thumb-undo" hidden data-i18n="edit.thumb.undo">Vrátit původní</button>
                     </div>
                   </div>
                 </div>
@@ -589,36 +590,36 @@
                     <p class="frame-status" id="edit-frame-status" role="status" hidden></p>
                   </div>
                   <div class="frame-scrub">
-                    <label class="sr-only" for="edit-frame-range">Čas snímku</label>
+                    <label class="sr-only" for="edit-frame-range" data-i18n="edit.frameTime">Čas snímku</label>
                     <input type="range" id="edit-frame-range" class="frame-range" min="0" max="0" step="0.1" value="0">
                     <span class="mono frame-time" id="edit-frame-time">0:00,0</span>
                   </div>
                   <div class="frame-row">
-                    <button type="button" class="btn btn-ghost btn-sm" id="edit-frame-cancel">Zrušit</button>
+                    <button type="button" class="btn btn-ghost btn-sm" id="edit-frame-cancel" data-i18n="common.cancel">Zrušit</button>
                     <span class="spacer"></span>
-                    <button type="button" class="btn btn-secondary btn-sm" id="edit-frame-gif" disabled title="Animovaný náhled: 5 s od zvoleného místa (max 500 kB)">GIF 5 s odsud</button>
-                    <button type="button" class="btn btn-primary btn-sm" id="edit-frame-use" disabled>Použít snímek</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="edit-frame-gif" disabled title="Animovaný náhled: 5 s od zvoleného místa (max 500 kB)" data-i18n="edit.gifBtn" data-i18n-attr="title:edit.gifBtnTitle">GIF 5 s odsud</button>
+                    <button type="button" class="btn btn-primary btn-sm" id="edit-frame-use" disabled data-i18n="edit.useFrame">Použít snímek</button>
                   </div>
                 </div>
-                <p class="hint">JPG, PNG, WebP nebo GIF, nejvýš 1 MB.</p>
+                <p class="hint" data-i18n="thumb.limits">JPG, PNG, WebP nebo GIF, nejvýš 1 MB.</p>
                 <p class="field-error" id="edit-thumb-error" role="alert" hidden></p>
               </div>
               <div class="field">
-                <span class="label">Sdílený odkaz</span>
-                <p class="hint">Zrušením přestanou fungovat všechny dřív rozeslané odkazy na tento klip, včetně náhledů na Discordu. Při dalším kopírování vznikne nový odkaz.</p>
+                <span class="label" data-i18n="edit.shareLink">Sdílený odkaz</span>
+                <p class="hint" data-i18n="edit.revokeHint">Zrušením přestanou fungovat všechny dřív rozeslané odkazy na tento klip, včetně náhledů na Discordu. Při dalším kopírování vznikne nový odkaz.</p>
                 <div class="thumb-row" id="edit-revoke-row">
-                  <button type="button" class="btn btn-danger-ghost btn-sm" id="edit-revoke">
+                  <button type="button" class="btn btn-danger-ghost btn-sm" id="edit-revoke" data-i18n="edit.revokeBtn">
                     <svg class="icon-sm" aria-hidden="true"><use href="#i-link"/></svg>
                     Zrušit sdílené odkazy
                   </button>
-                  <span class="hint" id="edit-revoke-note" hidden>Zrušit odkazy může jen majitel klipu.</span>
+                  <span class="hint" id="edit-revoke-note" hidden data-i18n="revoke.ownerOnly">Zrušit odkazy může jen majitel klipu.</span>
                 </div>
                 <div class="alert alert-success" id="edit-revoke-done" role="status" hidden>
                   <svg class="icon-sm" aria-hidden="true"><use href="#i-check"/></svg>
                   <div class="alert-body">
                     <span id="edit-revoke-done-text"></span>
                     <div class="alert-actions">
-                      <button type="button" class="btn btn-accent btn-sm" id="edit-revoke-copy">
+                      <button type="button" class="btn btn-accent btn-sm" id="edit-revoke-copy" data-i18n="edit.copyNew">
                         <svg class="icon-sm" aria-hidden="true"><use href="#i-link"/></svg>
                         Zkopírovat nový odkaz
                       </button>
@@ -636,17 +637,17 @@
         </div>
         <footer class="clip-side-actions">
           <div class="action-row">
-            <button type="button" class="btn btn-ghost" id="edit-cancel">Zrušit</button>
-            <button type="submit" class="btn btn-primary" id="edit-save">Uložit změny</button>
+            <button type="button" class="btn btn-ghost" id="edit-cancel" data-i18n="common.cancel">Zrušit</button>
+            <button type="submit" class="btn btn-primary" id="edit-save" data-i18n="edit.save">Uložit změny</button>
           </div>
-          <button type="button" class="btn btn-danger-ghost btn-sm" id="edit-delete">
+          <button type="button" class="btn btn-danger-ghost btn-sm" id="edit-delete" data-i18n="clip.delete">
             <svg class="icon-sm" aria-hidden="true"><use href="#i-trash"/></svg>
             Smazat klip
           </button>
-          <span class="hint" id="edit-delete-note" hidden>Smazat klip může jen jeho majitel.</span>
+          <span class="hint" id="edit-delete-note" hidden data-i18n="clipdel.err.403">Smazat klip může jen jeho majitel.</span>
           <p class="kbd-hints">
-            <span><kbd class="kbd">Ctrl</kbd>+<kbd class="kbd">Enter</kbd> uložit</span>
-            <span><kbd class="kbd">Esc</kbd> zavřít</span>
+            <span data-i18n="kbd.save"><kbd class="kbd">Ctrl</kbd>+<kbd class="kbd">Enter</kbd> uložit</span>
+            <span data-i18n="kbd.close"><kbd class="kbd">Esc</kbd> zavřít</span>
           </p>
         </footer>
       </aside>
@@ -657,15 +658,15 @@
   <dialog id="tag-dialog" class="modal modal-sm" aria-labelledby="tag-dialog-title">
     <form id="tag-form" novalidate>
       <header class="modal-head">
-        <h2 id="tag-dialog-title">Nový tag</h2>
-        <button class="icon-btn" type="button" data-close aria-label="Zavřít">
+        <h2 id="tag-dialog-title" data-i18n="tags.new">Nový tag</h2>
+        <button class="icon-btn" type="button" data-close aria-label="Zavřít" data-i18n-attr="aria-label:common.close">
           <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
         </button>
       </header>
       <div class="modal-body" id="tag-form-body"></div>
       <footer class="modal-foot">
-        <button type="button" class="btn btn-ghost" data-close>Zrušit</button>
-        <button type="submit" class="btn btn-primary" id="tag-form-submit">Vytvořit tag</button>
+        <button type="button" class="btn btn-ghost" data-close data-i18n="common.cancel">Zrušit</button>
+        <button type="submit" class="btn btn-primary" id="tag-form-submit" data-i18n="tags.create">Vytvořit tag</button>
       </footer>
     </form>
   </dialog>
@@ -674,16 +675,16 @@
   <dialog id="member-dialog" class="modal modal-sm" aria-labelledby="member-dialog-title">
     <form id="member-form" novalidate>
       <header class="modal-head">
-        <h2 id="member-dialog-title">Přidat člena</h2>
-        <button class="icon-btn" type="button" data-close aria-label="Zavřít">
+        <h2 id="member-dialog-title" data-i18n="member.title">Přidat člena</h2>
+        <button class="icon-btn" type="button" data-close aria-label="Zavřít" data-i18n-attr="aria-label:common.close">
           <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
         </button>
       </header>
       <div class="modal-body">
         <div class="field">
           <label for="member-uid">Discord ID</label>
-          <input class="input mono" type="text" id="member-uid" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="např. 123456789012345678" aria-describedby="member-uid-hint member-uid-error">
-          <p class="hint" id="member-uid-hint">V Discordu zapni Nastavení → Pokročilé → Režim vývojáře. Pak klikni pravým tlačítkem na člověka a zvol „Kopírovat ID uživatele“.</p>
+          <input class="input mono" type="text" id="member-uid" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="např. 123456789012345678" data-i18n-attr="placeholder:member.ph" aria-describedby="member-uid-hint member-uid-error">
+          <p class="hint" id="member-uid-hint" data-i18n="member.hint">V Discordu zapni Nastavení → Pokročilé → Režim vývojáře. Pak klikni pravým tlačítkem na člověka a zvol „Kopírovat ID uživatele“.</p>
           <p class="field-error" id="member-uid-error" role="alert" hidden>
             <svg class="icon-sm" aria-hidden="true"><use href="#i-alert"/></svg>
             <span id="member-uid-error-text"></span>
@@ -691,8 +692,8 @@
         </div>
       </div>
       <footer class="modal-foot">
-        <button type="button" class="btn btn-ghost" data-close>Zrušit</button>
-        <button type="submit" class="btn btn-primary" id="member-submit">Přidat</button>
+        <button type="button" class="btn btn-ghost" data-close data-i18n="common.cancel">Zrušit</button>
+        <button type="submit" class="btn btn-primary" id="member-submit" data-i18n="install.add">Přidat</button>
       </footer>
     </form>
   </dialog>
@@ -708,7 +709,7 @@
       </div>
     </div>
     <div class="modal-foot">
-      <button type="button" class="btn btn-ghost" id="confirm-cancel">Zrušit</button>
+      <button type="button" class="btn btn-ghost" id="confirm-cancel" data-i18n="common.cancel">Zrušit</button>
       <button type="button" class="btn btn-secondary" id="confirm-deny" hidden></button>
       <button type="button" class="btn btn-danger" id="confirm-ok"></button>
     </div>
@@ -724,15 +725,15 @@
       <aside class="clip-side">
         <div class="clip-side-head">
           <div class="player-nav" id="player-nav" hidden>
-            <button class="icon-btn" type="button" id="player-prev" aria-label="Předchozí klip" title="Předchozí klip (←)">
+            <button class="icon-btn" type="button" id="player-prev" aria-label="Předchozí klip" title="Předchozí klip (←)" data-i18n-attr="aria-label:player.prev;title:player.prevKey">
               <svg class="icon" aria-hidden="true"><use href="#i-chevron-left"/></svg>
             </button>
-            <button class="icon-btn" type="button" id="player-next" aria-label="Další klip" title="Další klip (→)">
+            <button class="icon-btn" type="button" id="player-next" aria-label="Další klip" title="Další klip (→)" data-i18n-attr="aria-label:player.next;title:player.nextKey">
               <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg>
             </button>
           </div>
           <span class="spacer"></span>
-          <button class="icon-btn" type="button" id="player-close" aria-label="Zavřít">
+          <button class="icon-btn" type="button" id="player-close" aria-label="Zavřít" data-i18n-attr="aria-label:common.close">
             <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
           </button>
         </div>
@@ -743,39 +744,39 @@
           <p class="player-desc" id="player-desc" hidden></p>
         </div>
         <div class="clip-side-actions">
-          <button class="btn btn-secondary" type="button" id="player-edit">
+          <button class="btn btn-secondary" type="button" id="player-edit" data-i18n="clip.editTrim">
             <svg class="icon-sm" aria-hidden="true"><use href="#i-pencil"/></svg>
             Upravit a oříznout
           </button>
           <div class="action-row">
-            <button class="btn btn-accent" type="button" id="player-share">
+            <button class="btn btn-accent" type="button" id="player-share" data-i18n="clip.copyLink">
               <svg class="icon-sm" aria-hidden="true"><use href="#i-link"/></svg>
               Zkopírovat odkaz
             </button>
           </div>
           <div class="share-field" id="share-field" hidden>
-            <label class="sr-only" for="share-input">Odkaz na klip</label>
+            <label class="sr-only" for="share-input" data-i18n="share.linkLabel">Odkaz na klip</label>
             <input id="share-input" type="text" readonly>
           </div>
         </div>
       </aside>
     </div>
     <div class="kbd-hud" aria-hidden="true">
-      <span><kbd class="kbd">K</kbd> přehrát / pauza</span>
+      <span data-i18n="kbd.playPause"><kbd class="kbd">K</kbd> přehrát / pauza</span>
       <span><kbd class="kbd">J</kbd><kbd class="kbd">L</kbd> −10 / +10 s</span>
-      <span><kbd class="kbd">←</kbd><kbd class="kbd">→</kbd> předchozí / další klip</span>
-      <span><kbd class="kbd">↑</kbd><kbd class="kbd">↓</kbd> hlasitost</span>
-      <span><kbd class="kbd">M</kbd> ztlumit</span>
-      <span><kbd class="kbd">F</kbd> celá obrazovka</span>
-      <span><kbd class="kbd">Esc</kbd> zavřít</span>
+      <span data-i18n="kbd.prevNext"><kbd class="kbd">←</kbd><kbd class="kbd">→</kbd> předchozí / další klip</span>
+      <span data-i18n="kbd.volume"><kbd class="kbd">↑</kbd><kbd class="kbd">↓</kbd> hlasitost</span>
+      <span data-i18n="kbd.mute"><kbd class="kbd">M</kbd> ztlumit</span>
+      <span data-i18n="kbd.fullscreen"><kbd class="kbd">F</kbd> celá obrazovka</span>
+      <span data-i18n="kbd.close"><kbd class="kbd">Esc</kbd> zavřít</span>
     </div>
   </dialog>
 
   <div class="drop-overlay" id="drop-overlay" hidden>
     <div class="drop-overlay-inner">
       <svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>
-      <strong>Pusť video a nahraj ho</strong>
-      <span>MP4 nebo WebM</span>
+      <strong data-i18n="drop.title">Pusť video a nahraj ho</strong>
+      <span data-i18n="drop.formats">MP4 nebo WebM</span>
     </div>
   </div>
 
@@ -784,26 +785,30 @@
   <div class="sr-only" id="sr-status" role="status" aria-live="polite"></div>
 
   <!-- Aplikace: pořadí souborů je důležité (sdílený obor, žádný build) -->
-  <script src="js/activity-env.js?v=202611151348"></script>
-  <script src="js/core.js?v=202611151348"></script>
-  <script src="js/celebrate.js?v=202611151348"></script>
-  <script src="js/gif-thumb.js?v=202611151348"></script>
-  <script src="js/clip-player.js?v=202611151348"></script>
-  <script src="js/views.js?v=202611151348"></script>
-  <script src="js/player.js?v=202611151348"></script>
-  <script src="js/share-page.js?v=202611151348"></script>
-  <script src="js/tags.js?v=202611151348"></script>
-  <script src="js/gif.js?v=202611151348"></script>
-  <script src="js/upload.js?v=202611151348"></script>
-  <script src="js/clip-index.js?v=202611151348"></script>
-  <script src="js/dialogs.js?v=202611151348"></script>
-  <script src="js/tags-page.js?v=202611151348"></script>
-  <script src="js/router.js?v=202611151348"></script>
-  <script src="js/edit-clip.js?v=202611151348"></script>
-  <script src="js/search.js?v=202611151348"></script>
-  <script src="js/people.js?v=202611151348"></script>
-  <script src="js/sidebar.js?v=202611151348"></script>
-  <script src="js/install.js?v=202611151348"></script>
-  <script src="js/app.js?v=202611151348"></script>
+  <script src="js/config.js?v=202611211457"></script>
+  <script src="js/lang/cs.js?v=202611211457"></script>
+  <script src="js/lang/en.js?v=202611211457"></script>
+  <script src="js/i18n.js?v=202611211457"></script>
+  <script src="js/activity-env.js?v=202611211457"></script>
+  <script src="js/core.js?v=202611211457"></script>
+  <script src="js/celebrate.js?v=202611211457"></script>
+  <script src="js/gif-thumb.js?v=202611211457"></script>
+  <script src="js/clip-player.js?v=202611211457"></script>
+  <script src="js/views.js?v=202611211457"></script>
+  <script src="js/player.js?v=202611211457"></script>
+  <script src="js/share-page.js?v=202611211457"></script>
+  <script src="js/tags.js?v=202611211457"></script>
+  <script src="js/gif.js?v=202611211457"></script>
+  <script src="js/upload.js?v=202611211457"></script>
+  <script src="js/clip-index.js?v=202611211457"></script>
+  <script src="js/dialogs.js?v=202611211457"></script>
+  <script src="js/tags-page.js?v=202611211457"></script>
+  <script src="js/router.js?v=202611211457"></script>
+  <script src="js/edit-clip.js?v=202611211457"></script>
+  <script src="js/search.js?v=202611211457"></script>
+  <script src="js/people.js?v=202611211457"></script>
+  <script src="js/sidebar.js?v=202611211457"></script>
+  <script src="js/install.js?v=202611211457"></script>
+  <script src="js/app.js?v=202611211457"></script>
 </body>
 </html>

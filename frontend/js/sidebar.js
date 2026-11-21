@@ -41,7 +41,7 @@
       if (sb.mode === "icons") a.title = a.querySelector(".nav-text")?.textContent || ""; else a.removeAttribute("title");
     });
     handle.setAttribute("aria-valuenow", String(sb.mode === "full" ? sb.width : sb.mode === "icons" ? ICONS_W : 0));
-    handle.setAttribute("aria-valuetext", sb.mode === "full" ? `Plný panel, ${sb.width} px` : sb.mode === "icons" ? "Jen ikony" : "Skrytý");
+    handle.setAttribute("aria-valuetext", sb.mode === "full" ? tx("sidebar.full", { w: sb.width }) : sb.mode === "icons" ? tx("sidebar.icons") : tx("sidebar.hidden"));
   }
   handle.setAttribute("aria-valuemin", "0");
   handle.setAttribute("aria-valuemax", String(MAX_W));

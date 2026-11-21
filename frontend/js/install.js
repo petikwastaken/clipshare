@@ -34,7 +34,7 @@
     deferred = e;
     schedule();
   });
-  window.addEventListener("appinstalled", () => { deferred = null; hide(); remember(); toast("Clipshare je na ploše"); });
+  window.addEventListener("appinstalled", () => { deferred = null; hide(); remember(); toast(tx("install.done")); });
 
   function hide() {
     if (!banner) return;
@@ -46,13 +46,13 @@
 
   function show(kind) {
     const text = kind === "ios"
-      ? el("p", { class: "install-sub" }, ["Klepni dole na ", el("strong", { text: "Sdílet" }), " a pak na ", el("strong", { text: "Přidat na plochu" }), "."])
-      : el("p", { class: "install-sub", text: "Otevře se jako aplikace, bez lišty prohlížeče." });
-    const main = el("button", { class: "btn btn-primary btn-sm", type: "button", "data-install-main": true, text: kind === "ios" ? "Rozumím" : "Přidat" });
-    const close = el("button", { class: "icon-btn", type: "button", "aria-label": "Zavřít nabídku", title: "Zavřít" }, icon("x", "icon-sm"));
-    banner = el("section", { class: "install-banner", "aria-label": "Přidat Clipshare na plochu" }, [
+      ? el("p", { class: "install-sub" }, [tx("install.ios.a"), el("strong", { text: tx("install.ios.share") }), tx("install.ios.b"), el("strong", { text: tx("install.ios.add") }), tx("install.ios.c")])
+      : el("p", { class: "install-sub", text: tx("install.sub") });
+    const main = el("button", { class: "btn btn-primary btn-sm", type: "button", "data-install-main": true, text: kind === "ios" ? tx("install.gotIt") : tx("install.add") });
+    const close = el("button", { class: "icon-btn", type: "button", "aria-label": tx("install.dismiss"), title: tx("common.close") }, icon("x", "icon-sm"));
+    banner = el("section", { class: "install-banner", "aria-label": tx("install.aria") }, [
       el("img", { class: "install-icon", src: "icons/icon-192.png", alt: "", width: "44", height: "44" }),
-      el("div", { class: "install-text" }, [el("p", { class: "install-title", text: "Přidej si Clipshare na plochu" }), text]),
+      el("div", { class: "install-text" }, [el("p", { class: "install-title", text: tx("install.title") }), text]),
       el("div", { class: "install-actions" }, [main, close]),
     ]);
     document.body.append(banner);

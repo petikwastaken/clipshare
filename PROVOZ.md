@@ -6,7 +6,7 @@
 | **Lokální vývoj** | `127.0.0.1:5000` (https, `cert.pem`) | `https://127.0.0.1:8080` (`dev-server.py`) |
 | **Veřejný (tunel / Docker)** | `8080` | Cloudflare Pages (`clipshare.tech`) |
 
-`frontend/js/core.js` volá lokálně API na `:5000`. Backend má port napevno v `backend.py` (8080), takže pro lokální vývoj ho musíš dočasně přepnout na 5000.
+`frontend/js/core.js` volá lokálně API na `:5000` (`localApiPort` v `frontend/js/config.js`). Backend má port napevno v `backend.py` (8080), takže pro lokální vývoj ho musíš dočasně přepnout na 5000.
 
 ## Tři režimy
 | Režim | Co spustit | `.env` |
@@ -33,4 +33,9 @@ Pak přidej aspoň jednoho uživatele: `INSERT INTO users (discord_uid) VALUES (
 Docker ho sám nepoužívá, DB je externí (Azure Postgres).
 
 ## Discord Activity
-URL Mappings v Developer Portalu: `/backend` → `api.clipshare.tech`, `/r2` → R2 host, `/` → `clipshare.tech` (kořen vždy poslední). Při změně úložiště uprav i `frontend/js/activity-env.js`.
+URL Mappings v Developer Portalu: `/backend` → `api.clipshare.tech`, `/r2` → R2 host, `/` → `clipshare.tech` (kořen vždy poslední). Při změně úložiště uprav i `frontend/js/config.js` (`storageHost`).
+
+## Vlastní nasazení (jiná doména)
+Frontend: uprav jen `frontend/js/config.js` (`domain`, `apiUrl`, `storageHost`, `discordClientId`, `defaultLanguage`).
+Backend: `.env` (FRONTEND_URL, SPA_REDIRECT_URL, PUBLIC_BASE_URL, REDIRECT_URI, DISCORD_CLIENT_ID).
+Úvodní stránka (`index.html`) a `404.html` mají odkazy a texty zatím napevno.
