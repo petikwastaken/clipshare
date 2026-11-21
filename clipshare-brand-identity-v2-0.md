@@ -400,7 +400,7 @@ Nevytvářet navigační položky, které nemají reálný význam nebo obrazovk
 
 ### Tlačítka
 
-- **Primary (hlavní akce):** průhledné pozadí, `1.5px` žlutý obrys `--color-cta`, žlutý text, weight 600, tvar pilulky (`--radius-full`). Hover: jemný žlutý podklad a lehké natočení a zvětšení (`rotate(-1.5deg) scale(1.03)`) s pružným návratem. Stisk: `scale(.97)`. Na obrazovce jen jedno hlavní tlačítko.
+- **Primary (hlavní akce):** průhledné pozadí, `1.5px` žlutý obrys `--color-cta`, žlutý text, weight 600, tvar pilulky (`--radius-full`). Hover: jemný žlutý podklad, posun o `1px` nahoru a slabá žlutá záře (`box-shadow: 0 4px 14px rgba(239, 229, 33, .16)`). Bez natáčení. Stisk: `scale(.97)`. Na obrazovce jen jedno hlavní tlačítko.
 - **Secondary:** neutrální surface, světlý text, jemná hranice.
 - **Ghost:** bez trvalého pozadí; zvýraznit na hoveru.
 - **Danger:** použít sémantickou error barvu pro destruktivní akce; destruktivní akce musí mít jasný popisek.

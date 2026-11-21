@@ -1,8 +1,8 @@
 {
   "name": "Clipshare",
   "short_name": "Clipshare",
-  "description": "Nahraj klip, pošli odkaz.",
-  "lang": "cs",
+  "description": "The best way to share clips with your crew.",
+  "lang": "en",
   "start_url": "/spa.html",
   "scope": "/",
   "display": "standalone",

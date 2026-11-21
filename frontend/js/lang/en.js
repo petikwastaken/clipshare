@@ -32,7 +32,7 @@
     "act.fact.instance": "Instance",
     "act.fact.platform": "Platform",
     "act.goToApp": "Go to Clipshare",
-    "act.lead": "Upload a clip, send the link. Soon right here in the voice channel too.",
+    "act.lead": "The best way to share clips with your crew.",
     "act.linkFailed": "Couldn't open the link: {msg}",
     "act.loginHttp": "Sign-in failed (HTTP {status}).",
     "act.note": "Clipshare signs you in with your Discord account. Only invited accounts have access.",
