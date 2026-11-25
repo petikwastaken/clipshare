@@ -703,6 +703,19 @@ dialog.modal.modal-sm { width: min(480px, calc(100% - 32px)); }
 .tag-row-link .tag { height: 26px; font-size: var(--text-small); }
 .tag-row-count { margin-left: auto; margin-right: var(--space-1); white-space: nowrap; color: var(--color-text-secondary); }
 .tag-row .icon-btn { width: 36px; height: 36px; }
+/* Akce u tagu (přesunout, upravit, smazat) jen při najetí nebo fokusu; překryjí počet klipů.
+   Na dotykových zařízeních (bez hoveru) jsou vidět vždy. */
+.tag-row { position: relative; }
+.tag-row-actions {
+  position: absolute; top: 0; bottom: 0; right: var(--space-2);
+  display: flex; align-items: center; gap: var(--space-1);
+  padding-left: var(--space-6);
+  background: linear-gradient(to right, transparent, var(--color-surface) var(--space-6));
+  opacity: 0; pointer-events: none;
+  transition: opacity var(--motion-fast) var(--ease-standard);
+}
+.tag-row:hover .tag-row-actions, .tag-row:focus-within .tag-row-actions { opacity: 1; pointer-events: auto; }
+@media (hover: none) { .tag-row-actions { opacity: 1; pointer-events: auto; } }
 .tag-row[draggable="true"] { cursor: grab; }
 .tag-row[draggable="true"]:active { cursor: grabbing; }
 .tag-row-grip { display: grid; place-items: center; width: 14px; margin-left: -6px; color: var(--color-text-muted); opacity: .45; transition: opacity var(--motion-fast) var(--ease-standard); }
@@ -1350,15 +1363,28 @@ dialog:not(.is-multi) .up-tabs { border-right-width: 0; }
 
 /* ---- Přesun klipů do jiného tagu (js/tag-migrate.js) ---- */
 #migrate-form-body { display: flex; flex-direction: column; gap: var(--space-4); }
-.migrate-from { display: flex; align-items: center; gap: var(--space-3); }
-.migrate-from .label, #migrate-form-body .field .label { font-size: var(--text-label); font-weight: 600; }
-.migrate-target { display: flex; flex-direction: column; gap: var(--space-2); }
+.migrate-flow { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: stretch; gap: var(--space-3); }
+.migrate-side {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); min-width: 0;
+  padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-lg);
+  background: var(--color-surface); text-align: center;
+}
+.migrate-side .label { font-size: var(--text-caption); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--color-text-muted); }
+.migrate-slot { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); min-height: 34px; justify-content: center; max-width: 100%; }
+.migrate-slot .tag-big { max-width: 100%; }
+.migrate-placeholder {
+  display: inline-flex; align-items: center; height: 34px; padding: 0 var(--space-4);
+  border: 1px dashed var(--color-border-hover); border-radius: var(--radius-full);
+  color: var(--color-text-muted); font-size: var(--text-small);
+}
+.migrate-change { height: 24px; font-size: var(--text-caption); }
+.migrate-count { min-height: 20px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--text-small); color: var(--color-text-secondary); }
+.migrate-count .spinner { vertical-align: -2px; }
+.migrate-arrow { display: grid; place-items: center; align-self: center; color: var(--color-text-muted); }
+.migrate-picker { display: flex; flex-direction: column; gap: var(--space-2); }
 .migrate-options { display: flex; flex-wrap: wrap; gap: var(--space-2); max-height: 196px; overflow-y: auto; padding: 4px; }
 .migrate-options > .hint { margin: 0; }
-.migrate-picked { display: flex; align-items: center; gap: var(--space-3); }
-.migrate-preview { margin: 0; color: var(--color-text-secondary); }
-.migrate-preview:empty { display: none; }
-.migrate-preview .spinner { vertical-align: -2px; margin-right: var(--space-2); }
+.migrate-note { margin: 0; }
 .check-row { display: flex; align-items: flex-start; gap: var(--space-2); cursor: pointer; font-size: var(--text-small); }
 .check-row input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--color-primary); cursor: pointer; }
 

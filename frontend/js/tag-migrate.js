@@ -10,6 +10,13 @@
 const migrateDialog = $("migrate-dialog");
 let migrateDlg = null;
 
+// Velký štítek tagu (stejný jako v hlavičce detailu tagu).
+function migrateChip(tag) {
+  const chip = el("span", { class: "tag tag-big", text: tl(tag), title: tl(tag) });
+  tagChipColors(chip, tag);
+  return chip;
+}
+
 function openMigrateDialog(source) {
   if (isShown(migrateDialog)) return;
   const st = {
@@ -19,11 +26,28 @@ function openMigrateDialog(source) {
   };
   migrateDlg = st;
 
-  const sourceChip = el("span", { class: "tag", text: tl(source) });
-  tagChipColors(sourceChip, source);
-
-  const targetBox = el("div", { class: "migrate-target" });
-  const previewBox = el("p", { class: "migrate-preview", role: "status" });
+  // Rozložení:   [ Z tagu ]   →   [ Do tagu ]
+  //               2 klipy          6 → 8 klipů
+  const sourceCount = el("span", { class: "migrate-count" });
+  const targetSlot = el("div", { class: "migrate-slot" });
+  const targetCount = el("span", { class: "migrate-count" });
+  const flow = el("div", { class: "migrate-flow" }, [
+    el("div", { class: "migrate-side" }, [
+      el("span", { class: "label", text: tx("migrate.from") }),
+      el("div", { class: "migrate-slot" }, migrateChip(source)),
+      sourceCount,
+    ]),
+    el("span", { class: "migrate-arrow", "aria-hidden": "true" }, icon("arrow-right")),
+    el("div", { class: "migrate-side" }, [
+      el("span", { class: "label", id: "migrate-to-label", text: tx("migrate.to") }),
+      targetSlot,
+      targetCount,
+    ]),
+  ]);
+  const picker = el("div", { class: "migrate-picker" });
+  const linksNote = (source.links || []).length
+    ? el("p", { class: "hint migrate-note", text: tx("migrate.links") })
+    : null;
   const error = el("p", { class: "field-error", role: "alert", hidden: true });
   const deleteInput = el("input", { type: "checkbox", id: "migrate-delete" });
   const submit = $("migrate-submit");
@@ -42,51 +66,72 @@ function openMigrateDialog(source) {
     error.hidden = !msg;
   };
 
-  // ---- Náhled počtů ----
+  // ---- Počty klipů ----
+  // Před výběrem cíle bereme počet ze seznamu klipů (když je načtený),
+  // po výběru přesná čísla z backendu.
+  function renderCounts() {
+    if (st.preview) {
+      sourceCount.textContent = klipy(st.preview.source_clips);
+      targetCount.textContent = `${st.preview.target_clips} → ${klipy(st.preview.target_clips_after)}`;
+      return;
+    }
+    const known = clipIndex.clips ? tagCounts().get(source.id) || 0 : null;
+    sourceCount.textContent = known == null ? "" : klipy(known);
+    targetCount.replaceChildren(...(st.target ? [el("span", { class: "spinner", "aria-hidden": "true" })] : []));
+  }
+
   async function loadPreview() {
     const request = ++st.previewRequest;
     st.preview = null;
-    previewBox.replaceChildren(el("span", { class: "spinner", "aria-hidden": "true" }), tx("migrate.counting"));
+    renderCounts();
     update();
     try {
       const data = await api(`/api/tag/migrate?from=${encodeURIComponent(source.id)}&to=${encodeURIComponent(st.target.id)}`);
       if (request !== st.previewRequest) return;
       st.preview = data;
-      const hasLinks = (source.links || []).length > 0;
-      previewBox.replaceChildren(
-        tx("migrate.preview", {
-          from: tl(source), to: tl(st.target),
-          clips: klipy(data.source_clips), after: klipy(data.target_clips_after),
-        }),
-        hasLinks ? el("span", { class: "hint", text: ` ${tx("migrate.links")}` }) : null,
-      );
     } catch (err) {
       if (request !== st.previewRequest || err.status === 401) return;
-      previewBox.replaceChildren();
       st.setError(err.status === 404 ? tx("tags.goneMeanwhile") : err.message);
       if (err.status === 404) loadTags(true);
     }
+    renderCounts();
     update();
   }
 
   // ---- Výběr cílového tagu ----
+  function pickTarget(tag) {
+    st.target = tag;
+    st.setError("");
+    renderTarget();
+    loadPreview();
+    submit.focus();
+  }
+
   function renderTarget() {
     if (st.target) {
-      const chip = el("span", { class: "tag", text: tl(st.target) });
-      tagChipColors(chip, st.target);
-      targetBox.replaceChildren(el("div", { class: "migrate-picked" }, [
-        chip,
+      targetSlot.replaceChildren(
+        migrateChip(st.target),
         el("button", {
-          type: "button", class: "btn btn-ghost btn-sm", text: tx("migrate.change"),
-          onclick: () => { st.target = null; st.preview = null; st.previewRequest++; previewBox.replaceChildren(); renderTarget(); update(); },
+          type: "button", class: "btn btn-ghost btn-sm migrate-change", text: tx("migrate.change"),
+          onclick: () => {
+            st.target = null;
+            st.preview = null;
+            st.previewRequest++;
+            renderTarget();
+            renderCounts();
+            update();
+          },
         }),
-      ]));
+      );
+      picker.replaceChildren();
+      picker.hidden = true;
       return;
     }
 
+    targetSlot.replaceChildren(el("span", { class: "migrate-placeholder", text: tx("migrate.pick") }));
     const input = el("input", {
       class: "input", type: "search", autocomplete: "off", id: "migrate-search",
-      placeholder: tx("migrate.searchPh"),
+      placeholder: tx("migrate.searchPh"), "aria-labelledby": "migrate-to-label",
     });
     const results = el("div", { class: "migrate-options" });
     const others = sortTags((tagStore.all || []).filter((t) => t.id !== source.id));
@@ -97,13 +142,7 @@ function openMigrateDialog(source) {
       results.replaceChildren(...found.map((t) => {
         const chip = el("button", { type: "button", class: "tag tag-option", text: tl(t), title: tagTip(t) });
         tagChipColors(chip, t);
-        chip.addEventListener("click", () => {
-          st.target = t;
-          st.setError("");
-          renderTarget();
-          loadPreview();
-          submit.focus();
-        });
+        chip.addEventListener("click", () => pickTarget(t));
         return chip;
       }));
     };
@@ -114,18 +153,20 @@ function openMigrateDialog(source) {
       results.querySelector("button")?.click();
     });
     fill();
-    targetBox.replaceChildren(input, results);
+    picker.replaceChildren(el("div", { class: "tag-search" }, [icon("search", "icon-sm"), input]), results);
+    picker.hidden = false;
     requestAnimationFrame(() => input.focus());
   }
 
-  $("migrate-form-body").replaceChildren(
-    el("div", { class: "migrate-from" }, [el("span", { class: "label", text: tx("migrate.from") }), sourceChip]),
-    el("div", { class: "field" }, [el("label", { for: "migrate-search", class: "label", text: tx("migrate.to") }), targetBox]),
-    previewBox,
+  $("migrate-form-body").replaceChildren(...[
+    flow,
+    picker,
+    linksNote,
     el("label", { class: "check-row" }, [deleteInput, el("span", { text: tx("migrate.delete", { tag: tl(source) }) })]),
     error,
-  );
+  ].filter(Boolean));
   renderTarget();
+  renderCounts();
   update();
   migrateDialog.showModal();
 }

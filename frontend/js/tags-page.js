@@ -45,18 +45,21 @@ function tagRow(t, counts, q) {
       class: "tag-row-link", href: `#tags/${t.id}`, "data-focus-key": `link-${t.id}`, draggable: "false",
       title: tx("tags.showClips", { tag: tl(t) }),
     }, [chip, el("span", { class: "tag-row-count", text: counts ? klipy(n) : "…" })]),
-    el("button", {
-      class: "icon-btn", type: "button", "data-focus-key": `edit-${t.id}`,
-      "aria-label": tx("tags.editNamed", { tag: tl(t) }), title: tx("common.edit"), onclick: () => editTagWithToast(t),
-    }, icon("pencil", "icon-sm")),
-    el("button", {
-      class: "icon-btn", type: "button", "data-focus-key": `migrate-${t.id}`,
-      "aria-label": tx("migrate.named", { tag: tl(t) }), title: tx("migrate.short"), onclick: () => openMigrateDialog(t),
-    }, icon("merge", "icon-sm")),
-    el("button", {
-      class: "icon-btn icon-btn-danger", type: "button", "data-focus-key": `del-${t.id}`,
-      "aria-label": tx("tags.deleteNamed", { tag: tl(t) }), title: tx("common.delete"), onclick: () => deleteTagFlow(t),
-    }, icon("trash", "icon-sm")),
+    // Akce se ukážou až při najetí myší (viz .tag-row-actions v app.css).
+    el("span", { class: "tag-row-actions" }, [
+      el("button", {
+        class: "icon-btn", type: "button", "data-focus-key": `migrate-${t.id}`,
+        "aria-label": tx("migrate.named", { tag: tl(t) }), title: tx("migrate.short"), onclick: () => openMigrateDialog(t),
+      }, icon("merge", "icon-sm")),
+      el("button", {
+        class: "icon-btn", type: "button", "data-focus-key": `edit-${t.id}`,
+        "aria-label": tx("tags.editNamed", { tag: tl(t) }), title: tx("common.edit"), onclick: () => editTagWithToast(t),
+      }, icon("pencil", "icon-sm")),
+      el("button", {
+        class: "icon-btn icon-btn-danger", type: "button", "data-focus-key": `del-${t.id}`,
+        "aria-label": tx("tags.deleteNamed", { tag: tl(t) }), title: tx("common.delete"), onclick: () => deleteTagFlow(t),
+      }, icon("trash", "icon-sm")),
+    ]),
   ]);
 }
 

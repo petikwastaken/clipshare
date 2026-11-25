@@ -13,7 +13,6 @@ bp = Blueprint("tags", __name__)
 @bp.route("/api/tags", methods=["GET"])
 @login_required
 def tags_get():
-    """Vrátí seznam všech tagů."""
     """Vrátí seznam všech tagů i s jejich propojeními (`links`, prázdné = žádné)."""
     with config.pool.connection() as c:
         tags = c.execute("""

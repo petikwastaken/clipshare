@@ -13,6 +13,7 @@ Endpointy:
 Popis JSONu je v bot/README.md.
 """
 
+from curses.ascii import isascii
 from flask import Blueprint, jsonify, request
 from psycopg.types.json import Jsonb
 
@@ -35,7 +36,7 @@ AVATAR_URL_PREFIX = "https://cdn.discordapp.com/"
 
 def is_discord_id(value) -> bool:
     """Discord ID je číslo posílané jako text, např. "123456789012345678"."""
-    return isinstance(value, str) and value.isdigit() and len(value) <= 20
+    return isinstance(value, str) and value.isdigit() and len(value) <= 20 and isascii(value)
 
 
 def is_short_text(value) -> bool:

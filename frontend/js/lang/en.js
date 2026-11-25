@@ -267,6 +267,7 @@
     "migrate.links": "Discord links move too (if they fit the target tag).",
     "migrate.named": "Move clips from tag {tag} to another",
     "migrate.noMatch": "No such tag.",
+    "migrate.pick": "Pick a tag below",
     "migrate.preview": "“{from}” has {clips}. After the move, “{to}” will have {after}.",
     "migrate.searchPh": "Search tags",
     "migrate.short": "Move clips",

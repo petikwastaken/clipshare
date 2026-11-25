@@ -269,6 +269,7 @@
     "migrate.links": "Propojení s Discordem se přesunou taky (pokud k cílovému tagu pasují).",
     "migrate.named": "Přesunout klipy z tagu {tag} do jiného",
     "migrate.noMatch": "Žádný takový tag.",
+    "migrate.pick": "Vyber tag níže",
     "migrate.preview": "„{from}“ má {clips}. Po přesunu bude mít „{to}“ {after}.",
     "migrate.searchPh": "Hledat tag",
     "migrate.short": "Přesunout klipy",
