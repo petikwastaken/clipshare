@@ -7,7 +7,8 @@
 // Soubory se načítají v pevném pořadí (viz spa.html) a sdílejí jeden globální obor.
 "use strict";
 
-const LINK_RESULTS_MAX = 8;
+const LINK_RESULTS_MAX = 30;
+const LINKABLE_CATEGORIES = ["members", "games"];
 
 // Seznam her Discordu (~25 000 her) stahujeme jen jednou za načtení stránky
 // a jen když je opravdu potřeba (otevřený games tag). Adresa je v config.js.
@@ -22,13 +23,28 @@ function loadDiscordGames() {
       })
       .then((data) => (Array.isArray(data) ? data : [])
         .filter((g) => typeof g?.id === "string" && typeof g?.name === "string")
-        .map((g) => ({ id: g.id, name: g.name, folded: fold(g.name) })))
+        .map((g) => ({
+          id: g.id,
+          name: g.name,
+          iconHash: typeof g.icon_hash === "string" ? g.icon_hash : null,
+          // Hledá se v názvu i v alternativních názvech („CS2“, „LoL“…).
+          folded: [g.name, ...(Array.isArray(g.aliases) ? g.aliases : [])].map(fold),
+        })))
       .catch((err) => {
         discordGamesPromise = null; // příště to zkusíme znovu
         throw err;
       });
   }
   return discordGamesPromise;
+}
+
+// Ikona hry z CDN Discordu (nebo null, když ji hra nemá).
+function gameIconUrl(game) {
+  return game?.iconHash ? `https://cdn.discordapp.com/app-icons/${game.id}/${game.iconHash}.png?size=64` : null;
+}
+
+function gameIconNode(game, small = false) {
+  return avatarNode({ avatar_url: gameIconUrl(game), global_name: game.name }, `avatar avatar-game${small ? " avatar-sm" : ""}`);
 }
 
 // Kterému tagu (kromě `exceptTagId`) patří propojení kind + externalId?
@@ -52,13 +68,92 @@ function searchByName(items, query, getNames) {
   return starts.concat(contains).slice(0, LINK_RESULTS_MAX);
 }
 
-// Enter ve vyhledávání vybere první výsledek (a neodešle formulář tagu).
-function pickFirstOnEnter(input, box) {
-  input.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter") return;
-    e.preventDefault();
-    box.querySelector(".link-option")?.click();
+// ========================================================================
+// Vyhledávací pole se seznamem výsledků (combobox)
+// ========================================================================
+// search(query) vrací položky:
+//   { key, lead, label, sub, badge, plain, onPick }
+//   lead  = obrázek vlevo (profilovka / ikona hry)
+//   sub   = šedý text pod názvem (@username)
+//   badge = upozornění vpravo (např. „u tagu Petík“)
+//   plain = vedlejší volba (např. „Přidat jen podle názvu“)
+// Šipky nahoru/dolů vybírají, Enter potvrdí, Esc smaže hledaný text.
+function createLinkSearch({ placeholder, search, emptyText }) {
+  const listId = `link-list-${Math.random().toString(36).slice(2, 8)}`;
+  const input = el("input", {
+    class: "link-search-input", type: "text", autocomplete: "off", spellcheck: "false",
+    placeholder, "aria-label": placeholder,
+    role: "combobox", "aria-expanded": "true", "aria-controls": listId, "aria-autocomplete": "list",
   });
+  const clear = el("button", {
+    type: "button", class: "link-search-clear", "aria-label": tx("taglink.clear"), hidden: true,
+    onclick: () => { input.value = ""; refresh(); input.focus(); },
+  }, icon("x", "icon-sm"));
+  const list = el("div", { class: "link-search-list", id: listId, role: "listbox" });
+  const node = el("div", { class: "link-search" }, [
+    el("div", { class: "link-search-bar" }, [icon("search", "icon-sm"), input, clear]),
+    list,
+  ]);
+
+  let items = [];
+  let active = 0;
+
+  function setActive(i) {
+    const options = list.querySelectorAll(".link-option");
+    if (!options.length) return;
+    active = (i + options.length) % options.length;
+    options.forEach((o, k) => o.setAttribute("aria-selected", String(k === active)));
+    const current = options[active];
+    input.setAttribute("aria-activedescendant", current.id);
+    current.scrollIntoView({ block: "nearest" });
+  }
+
+  function refresh() {
+    const q = input.value.trim();
+    clear.hidden = !input.value;
+    items = search(q);
+    active = 0;
+    if (!items.length) {
+      input.removeAttribute("aria-activedescendant");
+      list.replaceChildren(el("div", { class: "link-search-empty" }, typeof emptyText === "function" ? emptyText(q) : emptyText));
+      return;
+    }
+    list.replaceChildren(...items.map((item, i) => el("div", {
+      class: `link-option${item.plain ? " is-plain" : ""}`, id: `${listId}-${i}`,
+      role: "option", "aria-selected": String(i === 0),
+      onmousedown: (e) => e.preventDefault(), // fokus zůstane v poli
+      onclick: () => item.onPick(),
+      onmousemove: () => { if (active !== i) setActive(i); },
+    }, [
+      item.lead || null,
+      el("span", { class: "link-option-text" }, [
+        el("span", { class: "link-option-name" }, item.plain ? item.label : highlightMatch(item.label, q)),
+        item.sub ? el("span", { class: "link-option-sub", text: item.sub }) : null,
+      ]),
+      item.badge ? el("span", { class: "link-option-badge", text: item.badge }) : null,
+    ])));
+    setActive(0);
+    // Tělo dialogu roluje: výsledky posunout do zorného pole, ať nejsou schované pod okrajem.
+    if (document.activeElement === input) node.scrollIntoView({ block: "nearest" });
+  }
+
+  input.addEventListener("input", refresh);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); setActive(active + 1); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setActive(active - 1); }
+    else if (e.key === "Enter") {
+      e.preventDefault(); // neodeslat formulář tagu
+      items[active]?.onPick();
+    } else if (e.key === "Escape" && input.value) {
+      e.preventDefault(); // nezavírat dialog, jen smazat hledání
+      e.stopPropagation();
+      input.value = "";
+      refresh();
+    }
+  });
+
+  refresh();
+  return { node, input, refresh };
 }
 
 // ========================================================================
@@ -70,7 +165,7 @@ function createTagLinksEditor(tag, category) {
 
   // Požadovaný stav (co se uloží):
   //   person: Discord ID člena, nebo null
-  //   games:  [{ id, name }] (id je null u hry přidané jen podle názvu)
+  //   games:  [{ id, name, iconHash }] (id je null u hry přidané jen podle názvu)
   const originalUser = original.find((l) => l.kind === "user") || null;
   const st = {
     category,
@@ -80,14 +175,16 @@ function createTagLinksEditor(tag, category) {
     membersError: null,
     gamesList: null,      // seznam her Discordu
     gamesError: false,
+    wantOpen: original.length > 0, // otevřenost si pamatujeme i přes přepnutí kategorie
   };
 
   const summaryHint = el("span", { class: "hint" });
   const body = el("div", { class: "edit-advanced-body tag-links-body" });
-  const node = el("details", { class: "edit-advanced tag-links", open: original.length > 0 }, [
+  const node = el("details", { class: "edit-advanced tag-links", open: st.wantOpen }, [
     el("summary", {}, [icon("chevron-right", "icon-sm chev"), el("span", { text: tx("taglink.title") }), summaryHint]),
     body,
   ]);
+  const linkable = () => LINKABLE_CATEGORIES.includes(st.category);
 
   // ---- Lidé ----
   async function ensureMembers() {
@@ -102,61 +199,62 @@ function createTagLinksEditor(tag, category) {
   }
 
   const memberById = (uid) => st.members?.find((m) => m.discord_uid === uid) || null;
+  const memberAvatar = (m, cls) => avatarNode({ avatar_url: m.avatar_url, global_name: m.nickname }, cls);
+  const tagById = (id) => (tagStore.all || []).find((t) => t.id === id) || null;
 
   function personRow(member, uid) {
-    const name = member ? member.nickname : tx("taglink.unknownMember", { id: uid });
-    const ownerTag = member?.tag_id != null && member.tag_id !== tagId
-      ? (tagStore.all || []).find((t) => t.id === member.tag_id) : null;
-    return el("div", { class: "link-person" }, [
-      avatarNode(member ? { avatar_url: member.avatar_url, global_name: member.nickname } : null, "avatar"),
-      el("span", { class: "person-text" }, [
-        el("span", { class: "person-name-text", text: name }),
-        member ? el("span", { class: "person-handle", text: `@${member.username}` }) : null,
+    const ownerTag = member?.tag_id != null && member.tag_id !== tagId ? tagById(member.tag_id) : null;
+    return el("div", { class: "link-card" }, [
+      member ? memberAvatar(member, "avatar") : el("span", { class: "avatar" }, icon("user", "icon-sm")),
+      el("span", { class: "link-card-text" }, [
+        el("span", { class: "link-card-name", text: member ? member.nickname : tx("taglink.unknownMember", { id: uid }) }),
+        member ? el("span", { class: "link-option-sub", text: `@${member.username}` }) : null,
         ownerTag ? el("span", { class: "link-warning", text: tx("taglink.ownedBy", { tag: tl(ownerTag) }) }) : null,
       ]),
       el("button", {
-        type: "button", class: "btn btn-ghost btn-sm", text: tx("taglink.unlink"),
-        onclick: () => { st.person = null; render(); body.querySelector(".input")?.focus(); },
-      }),
+        type: "button", class: "icon-btn", "aria-label": tx("taglink.unlink"), title: tx("taglink.unlink"),
+        onclick: () => { st.person = null; render(); body.querySelector(".link-search-input")?.focus(); },
+      }, icon("x", "icon-sm")),
     ]);
+  }
+
+  function memberItems(q) {
+    let found;
+    if (/^\d{15,20}$/.test(q)) {
+      // Vložené Discord ID: musí patřit někomu na serveru.
+      const m = memberById(q);
+      found = m ? [m] : [];
+    } else if (!q) {
+      found = st.members; // bez hledání ukážeme všechny (seznam je malý)
+    } else {
+      found = searchByName(st.members, q, (m) => [fold(m.nickname), fold(m.username)]);
+    }
+    return found.map((m) => {
+      const owner = m.tag_id != null && m.tag_id !== tagId ? tagById(m.tag_id) : null;
+      return {
+        key: m.discord_uid,
+        lead: memberAvatar(m, "avatar avatar-sm"),
+        label: m.nickname,
+        sub: `@${m.username}`,
+        badge: owner ? tx("taglink.badge", { tag: tl(owner) }) : null,
+        onPick: () => { st.person = m.discord_uid; render(); },
+      };
+    });
   }
 
   function renderMembers() {
     const hint = el("p", { class: "hint", text: tx("taglink.hint.members") });
     if (st.membersError) return [hint, el("p", { class: "field-error", text: tx("taglink.membersErr", { msg: st.membersError }) })];
-    if (!st.members) return [hint, el("p", { class: "hint" }, [el("span", { class: "spinner", "aria-hidden": "true" }), " ", tx("taglink.membersLoading")])];
+    if (!st.members) return [hint, loadingLine(tx("taglink.membersLoading"))];
     if (st.person) return [hint, personRow(memberById(st.person), st.person)];
     if (st.members.length === 0) return [hint, el("p", { class: "hint", text: tx("taglink.membersEmpty") })];
 
-    const input = el("input", {
-      class: "input", type: "search", autocomplete: "off",
-      placeholder: tx("taglink.memberPh"), "aria-label": tx("taglink.memberPh"),
+    const search = createLinkSearch({
+      placeholder: tx("taglink.memberPh"),
+      search: memberItems,
+      emptyText: (q) => (/^\d{15,20}$/.test(q) ? tx("taglink.uidUnknown", { id: q }) : tx("taglink.noMatch")),
     });
-    const results = el("div", { class: "link-results" });
-    const update = () => {
-      const q = input.value.trim();
-      let found;
-      if (/^\d{15,20}$/.test(q)) {
-        // Vložené Discord ID: musí patřit někomu na serveru.
-        const m = memberById(q);
-        found = m ? [m] : [];
-        if (!m) { results.replaceChildren(el("p", { class: "hint", text: tx("taglink.uidUnknown", { id: q }) })); return; }
-      } else {
-        found = searchByName(st.members, q, (m) => [fold(m.nickname), fold(m.username)]);
-      }
-      if (q && found.length === 0) { results.replaceChildren(el("p", { class: "hint", text: tx("taglink.noMatch") })); return; }
-      results.replaceChildren(...found.map((m) => el("button", {
-        type: "button", class: "link-option",
-        onclick: () => { st.person = m.discord_uid; render(); },
-      }, [
-        avatarNode({ avatar_url: m.avatar_url, global_name: m.nickname }, "avatar avatar-sm"),
-        el("span", { class: "link-option-name", text: m.nickname }),
-        el("span", { class: "person-handle", text: `@${m.username}` }),
-      ])));
-    };
-    input.addEventListener("input", update);
-    pickFirstOnEnter(input, results);
-    return [hint, el("div", { class: "tag-search" }, [icon("search", "icon-sm"), input]), results];
+    return [hint, search.node];
   }
 
   // ---- Hry ----
@@ -178,11 +276,10 @@ function createTagLinksEditor(tag, category) {
     for (const l of original) {
       if (l.kind !== "game") continue;
       const known = st.gamesList?.find((g) => g.id === l.external_id);
-      const name = known?.name || tx("taglink.gameId", { id: l.external_id });
       if (known) names.delete(known.name.toLowerCase());
-      games.push({ id: l.external_id, name });
+      games.push({ id: l.external_id, name: known?.name || tx("taglink.gameId", { id: l.external_id }), iconHash: known?.iconHash || null });
     }
-    for (const n of names) games.push({ id: null, name: n });
+    for (const n of names) games.push({ id: null, name: n, iconHash: null });
     return games;
   }
 
@@ -190,73 +287,90 @@ function createTagLinksEditor(tag, category) {
     return (game.id && linkOwner("game", game.id, tagId)) || linkOwner("game_name", game.name.toLowerCase(), tagId);
   }
 
+  const isChosen = (game) => st.games.some((g) => (game.id && g.id === game.id) || g.name.toLowerCase() === game.name.toLowerCase());
+
   function addGame(game) {
-    const dup = st.games.some((g) => (game.id && g.id === game.id) || g.name.toLowerCase() === game.name.toLowerCase());
-    if (!dup) st.games.push(game);
+    if (!isChosen(game)) st.games.push(game);
     render();
-    body.querySelector(".input")?.focus();
+    body.querySelector(".link-search-input")?.focus();
+  }
+
+  function gameItems(q) {
+    if (!q) return [];
+    const found = st.gamesList ? searchByName(st.gamesList, q, (g) => g.folded) : [];
+    const items = found.filter((g) => !isChosen(g)).map((g) => {
+      const owner = gameOwner(g);
+      return {
+        key: g.id,
+        lead: gameIconNode(g, true),
+        label: g.name,
+        badge: owner ? tx("taglink.badge", { tag: tl(owner) }) : null,
+        onPick: () => addGame({ id: g.id, name: g.name, iconHash: g.iconHash }),
+      };
+    });
+    // Hra, kterou Discord nezná (nebo seznam nejde načíst): jen podle názvu.
+    const exact = found.some((g) => g.name.toLowerCase() === q.toLowerCase());
+    if (!exact && !isChosen({ id: null, name: q })) {
+      items.push({
+        key: "name-only", plain: true,
+        lead: el("span", { class: "avatar avatar-sm avatar-game" }, icon("plus", "icon-sm")),
+        label: tx("taglink.nameOnly", { name: q }),
+        onPick: () => addGame({ id: null, name: q, iconHash: null }),
+      });
+    }
+    return items;
   }
 
   function renderGames() {
     const hint = el("p", { class: "hint", text: tx("taglink.hint.games") });
-    if (!st.gamesList && !st.gamesError) {
-      return [hint, el("p", { class: "hint" }, [el("span", { class: "spinner", "aria-hidden": "true" }), " ", tx("taglink.gamesLoading")])];
-    }
+    if (!st.gamesList && !st.gamesError) return [hint, loadingLine(tx("taglink.gamesLoading"))];
     if (!st.games) st.games = gamesFromLinks();
 
     const chosen = st.games.map((g, i) => {
       const owner = gameOwner(g);
-      return el("div", { class: "link-person link-game" }, [
-        el("span", { class: "person-text" }, [
-          el("span", { class: "person-name-text", text: g.name }),
-          g.id ? null : el("span", { class: "person-handle", text: tx("taglink.nameOnlyNote") }),
+      return el("div", { class: "link-card" }, [
+        gameIconNode(g),
+        el("span", { class: "link-card-text" }, [
+          el("span", { class: "link-card-name", text: g.name }),
+          g.id ? null : el("span", { class: "link-option-sub", text: tx("taglink.nameOnlyNote") }),
           owner ? el("span", { class: "link-warning", text: tx("taglink.ownedBy", { tag: tl(owner) }) }) : null,
         ]),
         el("button", {
-          type: "button", class: "icon-btn", "aria-label": tx("taglink.gameRemove", { name: g.name }),
+          type: "button", class: "icon-btn", "aria-label": tx("taglink.gameRemove", { name: g.name }), title: tx("taglink.gameRemove", { name: g.name }),
           onclick: () => { st.games.splice(i, 1); render(); },
         }, icon("x", "icon-sm")),
       ]);
     });
 
-    const input = el("input", {
-      class: "input", type: "search", autocomplete: "off",
-      placeholder: tx("taglink.gamePh"), "aria-label": tx("taglink.gamePh"),
+    const search = createLinkSearch({
+      placeholder: st.games.length ? tx("taglink.gamePhMore") : tx("taglink.gamePh"),
+      search: gameItems,
+      emptyText: (q) => (q ? tx("taglink.noMatch") : tx("taglink.gameTypeHint")),
     });
-    const results = el("div", { class: "link-results" });
-    const update = () => {
-      const q = input.value.trim();
-      if (!q) { results.replaceChildren(); return; }
-      const found = st.gamesList ? searchByName(st.gamesList, q, (g) => [g.folded]) : [];
-      const exact = found.some((g) => g.name.toLowerCase() === q.toLowerCase());
-      results.replaceChildren(
-        ...found.map((g) => el("button", {
-          type: "button", class: "link-option",
-          onclick: () => addGame({ id: g.id, name: g.name }),
-        }, el("span", { class: "link-option-name", text: g.name }))),
-        // Hra, kterou Discord nezná (nebo seznam nejde načíst): jen podle názvu.
-        exact ? null : el("button", {
-          type: "button", class: "link-option link-option-plain",
-          onclick: () => addGame({ id: null, name: q }),
-        }, [icon("plus", "icon-sm"), el("span", { class: "link-option-name", text: tx("taglink.nameOnly", { name: q }) })]),
-      );
-    };
-    input.addEventListener("input", update);
-    pickFirstOnEnter(input, results);
-
     return [
       hint,
       ...chosen,
-      el("div", { class: "tag-search" }, [icon("search", "icon-sm"), input]),
+      search.node,
       st.gamesError ? el("p", { class: "hint", text: tx("taglink.gamesErr") }) : null,
-      results,
     ];
   }
 
+  function loadingLine(text) {
+    return el("p", { class: "hint link-loading" }, [el("span", { class: "spinner", "aria-hidden": "true" }), text]);
+  }
+
   // ---- Vykreslení ----
+  // Sekce je vidět u všech kategorií, aby dialog neměnil velikost. U událostí
+  // a ostatních je jen neaktivní nadpis s vysvětlením.
   function render() {
-    node.hidden = st.category !== "members" && st.category !== "games";
-    if (node.hidden) return;
+    node.classList.toggle("is-disabled", !linkable());
+    if (!linkable()) {
+      node.open = false;
+      summaryHint.textContent = tx("taglink.onlyMembersGames");
+      body.replaceChildren();
+      return;
+    }
+    node.open = st.wantOpen;
 
     if (st.category === "members") {
       const m = st.person && memberById(st.person);
@@ -271,7 +385,16 @@ function createTagLinksEditor(tag, category) {
     }
   }
 
-  node.addEventListener("toggle", render);
+  node.addEventListener("toggle", () => {
+    if (!linkable()) { if (node.open) node.open = false; return; }
+    if (st.wantOpen === node.open) return;
+    st.wantOpen = node.open;
+    render();
+    // Otevřenou sekci posunout do zorného pole (tělo dialogu má pevnou výšku a roluje).
+    if (node.open) requestAnimationFrame(() => node.scrollIntoView({ block: "start", behavior: "smooth" }));
+  });
+  // Neaktivní sekce nejde rozkliknout.
+  node.querySelector("summary").addEventListener("click", (e) => { if (!linkable()) e.preventDefault(); });
   render();
 
   return {

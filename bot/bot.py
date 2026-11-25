@@ -59,7 +59,18 @@ class ClipshareBot(discord.Client):
         # Zaregistruje příkazy na náš server. Stačí při každém startu,
         # Discord si změny sám porovná.
         self.tree.copy_global_to(guild=GUILD)
-        await self.tree.sync(guild=GUILD)
+        try:
+            await self.tree.sync(guild=GUILD)
+        except discord.Forbidden:
+            # 50001 Missing Access: bot na serveru není, byl pozván bez scope
+            # `applications.commands`, nebo je špatně DISCORD_GUILD_ID.
+            # Reporty fungují i bez příkazu, proto bot poběží dál.
+            log.error(
+                "Příkaz /clipshare se nepodařilo zaregistrovat na server %s (Missing Access). "
+                "Zkontroluj DISCORD_GUILD_ID a pozvi bota znovu se scope "
+                "`bot` + `applications.commands` (viz README, Nastavení v Discordu).",
+                config.DISCORD_GUILD_ID,
+            )
 
     async def close(self):
         await self.backend.close()
