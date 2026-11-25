@@ -237,6 +237,7 @@ function openTagDialog(tag = null, defaults = {}) {
       color: current || CATEGORY_DEFAULT_COLOR[cat],
     };
     tagDlg = st;
+    st.links = createTagLinksEditor(tag, cat);
 
     $("tag-dialog-title").textContent = tag ? tx("tagdlg.editTitle") : tx("tags.new");
     const submit = $("tag-form-submit");
@@ -288,6 +289,7 @@ function openTagDialog(tag = null, defaults = {}) {
           if (sw) sw.checked = true;
         }
         st.category = c.id;
+        st.links.setCategory(c.id);
         update();
       });
       return el("label", { class: "cat-card" }, [input, el("strong", { text: c.label }), el("span", { text: c.hint })]);
@@ -310,6 +312,7 @@ function openTagDialog(tag = null, defaults = {}) {
       el("div", { class: "field" }, [el("span", { class: "label", text: tx("tagdlg.category") }), catGroup]),
       el("div", { class: "field tag-color-field" }, [el("span", { class: "label", text: tx("tagdlg.colorLabel") }), swatches]),
       el("div", { class: "tag-create-preview" }, [tx("tagdlg.preview"), preview]),
+      st.links.node,
       ...(tag ? [el("p", { class: "hint", text: tx("tagdlg.editHint") })] : []),
     );
     st.setBusy(false);
@@ -335,8 +338,23 @@ $("tag-form").addEventListener("submit", async (e) => {
     const saved = st.tag
       ? await api(`/api/tag?t=${encodeURIComponent(st.tag.id)}`, { method: "PUT", body })
       : await api("/api/tags", { method: "POST", body });
+    // Uložení tagu propojení nevrací: zatím necháme původní, níž se načtou znovu.
+    saved.links = st.tag?.links || [];
     upsertTag(saved);
     st.result = saved;
+
+    // Propojení s Discordem se ukládají až k uloženému tagu (nový tag
+    // do té doby nemá ID). Když selžou, tag uložený zůstane.
+    let reload = !st.tag || saved.category !== st.tag.category; // backend mohl propojení smazat
+    try {
+      if (await st.links.apply(saved.id)) reload = true;
+    } catch (err) {
+      if (err.status === 401) return;
+      toast(tx("taglink.err", { msg: err.message }), "error");
+      reload = true;
+    }
+    if (reload) loadTags(true);
+
     st.busy = false;
     tagDialog.close();
   } catch (err) {

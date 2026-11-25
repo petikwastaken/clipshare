@@ -318,7 +318,7 @@ def share_page(token):
 
     # 7. Hezké datum pro text v Discordu.
     if clip["clipped_at"]:
-        dt = clip["clipped_at"]
+        dt = clip["clipped_at"].astimezone(config.EMBED_TIMEZONE)
         clipped_at_text = (
             f"{dt.day}.{dt.month}.{dt.year % 100} "
             f"v {dt.hour:02d}:{dt.minute:02d}"

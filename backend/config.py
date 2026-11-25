@@ -16,6 +16,7 @@ pouze při startu.
 
 import os
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
 from psycopg_pool import ConnectionPool
@@ -156,6 +157,12 @@ PRESIGN_TTL = int(os.environ.get("EMBED_PRESIGN_TTL", "604800"))
 EMBED_ACCENT_COLOR_PUBLIC = int(os.environ.get("EMBED_ACCENT_COLOR_PUBLIC", "0xF2EA00"), 0)
 EMBED_ACCENT_COLOR_PRIVATE = int(os.environ.get("EMBED_ACCENT_COLOR_PRIVATE", "0xF2EA00"), 0)
 
+# Časové pásmo pro čas klipnutí v Discord embedu („Klipnuto 21.11.26 v 18:30“).
+# Embed vykresluje Discord, takže ho nejde přepočítat podle diváka jako na webu
+# (tam si čas přepočítá prohlížeč sám). Změň, když backend slouží partě jinde.
+# Názvy pásem: https://en.wikipedia.org/wiki/List_of_tz_database_time_zones
+EMBED_TIMEZONE = ZoneInfo(os.environ.get("EMBED_TIMEZONE", "Europe/Prague"))
+
 # ==============================================================================
 # S3 / Cloudflare R2
 # ==============================================================================
@@ -181,3 +188,24 @@ s3_client = boto3.client(
     region_name="auto",  # důležité při používání Cloudflare R2
     config=r2_config
 )
+
+# ==============================================================================
+# Discord bot (složka bot/)
+# ==============================================================================
+# SHA-256 otisk klíče bota. Bot posílá klíč v hlavičce `Authorization: Bearer …`,
+# backend porovná jeho otisk s touhle hodnotou (viz `bot_required`).
+# Klíč i otisk vygeneruje `python3 bot/make_token.py`: klíč patří do bot/.env,
+# otisk sem do .env backendu. Prázdné = bot vypnutý, /bot/… endpointy vrací 401.
+BOT_API_TOKEN_HASH = os.environ.get("BOT_API_TOKEN_HASH", "").strip().lower()
+
+# Druhy propojení tagu s věcí mimo Clipshare (tabulka tag_links).
+#   category:    kategorie tagu, ke které propojení smí patřit
+#   one_per_tag: tag smí mít nejvýš jedno propojení tohohle druhu
+#                (tag člověka patří jednomu člověku; game tag může mít
+#                víc her, např. CS:GO i CS2)
+# Nový druh = nový řádek tady + kontrola tvaru ID v tags.py (clean_external_id).
+TAG_LINK_KINDS = {
+    "user":      {"category": "members", "one_per_tag": True},   # Discord ID člověka
+    "game":      {"category": "games",   "one_per_tag": False},  # ID hry na Discordu
+    "game_name": {"category": "games",   "one_per_tag": False},  # název hry malými písmeny
+}

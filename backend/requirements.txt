@@ -5,3 +5,4 @@ psycopg-pool==3.3.3
 python-dotenv==1.2.3
 requests==2.34.2
 boto3==1.43.114
+tzdata==2026.6

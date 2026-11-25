@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/app.css?v=202611211650">
+  <link rel="stylesheet" href="css/app.css?v=202611251751">
 </head>
 <body>
 
@@ -58,6 +58,7 @@
       <symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
       <symbol id="i-gavel" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m14 13-8.5 8.5a2.12 2.12 0 1 1-3-3L11 10"/><path d="m16 16 6-6"/><path d="m8 8 6-6"/><path d="m9 7 8 8"/><path d="m21 11-8-8"/></symbol>
       <symbol id="i-film" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/></symbol>
+      <symbol id="i-merge" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 6 4-4 4 4"/><path d="M12 2v10.3a4 4 0 0 1-1.172 2.872L4 22"/><path d="m20 22-5-5"/></symbol>
     </defs>
   </svg>
 
@@ -671,6 +672,23 @@
     </form>
   </dialog>
 
+  <!-- ===================== Přesun klipů do jiného tagu (js/tag-migrate.js) ===================== -->
+  <dialog id="migrate-dialog" class="modal modal-sm" aria-labelledby="migrate-dialog-title">
+    <form id="migrate-form" novalidate>
+      <header class="modal-head">
+        <h2 id="migrate-dialog-title" data-i18n="migrate.title">Přesunout klipy do jiného tagu</h2>
+        <button class="icon-btn" type="button" data-close aria-label="Zavřít" data-i18n-attr="aria-label:common.close">
+          <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
+        </button>
+      </header>
+      <div class="modal-body" id="migrate-form-body"></div>
+      <footer class="modal-foot">
+        <button type="button" class="btn btn-ghost" data-close data-i18n="common.cancel">Zrušit</button>
+        <button type="submit" class="btn btn-primary" id="migrate-submit" data-i18n="migrate.submit">Přesunout klipy</button>
+      </footer>
+    </form>
+  </dialog>
+
   <!-- ===================== Přidat člena (admin) ===================== -->
   <dialog id="member-dialog" class="modal modal-sm" aria-labelledby="member-dialog-title">
     <form id="member-form" novalidate>
@@ -785,30 +803,32 @@
   <div class="sr-only" id="sr-status" role="status" aria-live="polite"></div>
 
   <!-- Aplikace: pořadí souborů je důležité (sdílený obor, žádný build) -->
-  <script src="js/config.js?v=202611211650"></script>
-  <script src="js/lang/cs.js?v=202611211650"></script>
-  <script src="js/lang/en.js?v=202611211650"></script>
-  <script src="js/i18n.js?v=202611211650"></script>
-  <script src="js/activity-env.js?v=202611211650"></script>
-  <script src="js/core.js?v=202611211650"></script>
-  <script src="js/celebrate.js?v=202611211650"></script>
-  <script src="js/gif-thumb.js?v=202611211650"></script>
-  <script src="js/clip-player.js?v=202611211650"></script>
-  <script src="js/views.js?v=202611211650"></script>
-  <script src="js/player.js?v=202611211650"></script>
-  <script src="js/share-page.js?v=202611211650"></script>
-  <script src="js/tags.js?v=202611211650"></script>
-  <script src="js/gif.js?v=202611211650"></script>
-  <script src="js/upload.js?v=202611211650"></script>
-  <script src="js/clip-index.js?v=202611211650"></script>
-  <script src="js/dialogs.js?v=202611211650"></script>
-  <script src="js/tags-page.js?v=202611211650"></script>
-  <script src="js/router.js?v=202611211650"></script>
-  <script src="js/edit-clip.js?v=202611211650"></script>
-  <script src="js/search.js?v=202611211650"></script>
-  <script src="js/people.js?v=202611211650"></script>
-  <script src="js/sidebar.js?v=202611211650"></script>
-  <script src="js/install.js?v=202611211650"></script>
-  <script src="js/app.js?v=202611211650"></script>
+  <script src="js/config.js?v=202611251751"></script>
+  <script src="js/lang/cs.js?v=202611251751"></script>
+  <script src="js/lang/en.js?v=202611251751"></script>
+  <script src="js/i18n.js?v=202611251751"></script>
+  <script src="js/activity-env.js?v=202611251751"></script>
+  <script src="js/core.js?v=202611251751"></script>
+  <script src="js/celebrate.js?v=202611251751"></script>
+  <script src="js/gif-thumb.js?v=202611251751"></script>
+  <script src="js/clip-player.js?v=202611251751"></script>
+  <script src="js/views.js?v=202611251751"></script>
+  <script src="js/player.js?v=202611251751"></script>
+  <script src="js/share-page.js?v=202611251751"></script>
+  <script src="js/tags.js?v=202611251751"></script>
+  <script src="js/gif.js?v=202611251751"></script>
+  <script src="js/upload.js?v=202611251751"></script>
+  <script src="js/clip-index.js?v=202611251751"></script>
+  <script src="js/tag-links.js?v=202611251751"></script>
+  <script src="js/dialogs.js?v=202611251751"></script>
+  <script src="js/tag-migrate.js?v=202611251751"></script>
+  <script src="js/tags-page.js?v=202611251751"></script>
+  <script src="js/router.js?v=202611251751"></script>
+  <script src="js/edit-clip.js?v=202611251751"></script>
+  <script src="js/search.js?v=202611251751"></script>
+  <script src="js/people.js?v=202611251751"></script>
+  <script src="js/sidebar.js?v=202611251751"></script>
+  <script src="js/install.js?v=202611251751"></script>
+  <script src="js/app.js?v=202611251751"></script>
 </body>
 </html>

@@ -25,6 +25,11 @@ window.CLIPSHARE_CONFIG = {
   // Potřeba jen pro Discord Activity.
   discordClientId: "1554062256290009128",
 
+  // Seznam her Discordu (ID + název) pro propojení game tagů s hrou.
+  // Originál je https://discord.com/api/v9/applications/detectable (neoficiální,
+  // nedokumentované API Discordu). Tady přes vlastní proxy kvůli CORS.
+  discordGamesUrl: "https://restless-art-1ccc.clipshare.workers.dev/",
+
   // Výchozí jazyk, když prohlížeč nehlásí žádný podporovaný ("cs" | "en").
   defaultLanguage: "cs",
 };

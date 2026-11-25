@@ -9,6 +9,7 @@ from flask_cors import CORS
 import ssl
 
 import clips
+import bot
 import config
 import health
 import shares
@@ -31,6 +32,7 @@ CORS(app, origins=config.ALLOWED_CORS_ORIGINS, supports_credentials=True)
 for blueprint in (
     users.bp,
     clips.bp,
+    bot.bp,
     uploads.bp,
     tags.bp,
     shares.bp,

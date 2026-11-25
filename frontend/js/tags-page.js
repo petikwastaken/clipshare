@@ -50,6 +50,10 @@ function tagRow(t, counts, q) {
       "aria-label": tx("tags.editNamed", { tag: tl(t) }), title: tx("common.edit"), onclick: () => editTagWithToast(t),
     }, icon("pencil", "icon-sm")),
     el("button", {
+      class: "icon-btn", type: "button", "data-focus-key": `migrate-${t.id}`,
+      "aria-label": tx("migrate.named", { tag: tl(t) }), title: tx("migrate.short"), onclick: () => openMigrateDialog(t),
+    }, icon("merge", "icon-sm")),
+    el("button", {
       class: "icon-btn icon-btn-danger", type: "button", "data-focus-key": `del-${t.id}`,
       "aria-label": tx("tags.deleteNamed", { tag: tl(t) }), title: tx("common.delete"), onclick: () => deleteTagFlow(t),
     }, icon("trash", "icon-sm")),
@@ -251,6 +255,7 @@ function renderTagDetail() {
     el("span", { class: "hint", text: tagged ? `${catLabel} · ${klipy(tagged.length)}` : catLabel }),
     el("span", { style: "flex:1" }),
     el("button", { class: "btn btn-secondary", type: "button", "data-focus-key": "edit", onclick: () => editTagWithToast(tag) }, [icon("pencil", "icon-sm"), tx("common.edit")]),
+    el("button", { class: "btn btn-secondary", type: "button", "data-focus-key": "migrate", onclick: () => openMigrateDialog(tag) }, [icon("merge", "icon-sm"), tx("migrate.short")]),
     el("button", { class: "btn btn-danger-ghost", type: "button", "data-focus-key": "del", onclick: () => deleteTagFlow(tag) }, [icon("trash", "icon-sm"), tx("common.delete")]),
   ]));
   if (focusKey) head.querySelector(`[data-focus-key="${focusKey}"]`)?.focus();

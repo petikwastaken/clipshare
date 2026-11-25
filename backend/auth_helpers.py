@@ -1,6 +1,7 @@
 import hashlib
 from datetime import datetime, timedelta, timezone
 from functools import wraps
+import hmac
 
 from flask import jsonify, request
 
@@ -63,6 +64,33 @@ def login_required(f):
             clear_session_cookie(response)
             return response, 401
 
+        return f(*args, **kwargs)
+
+    return decorated_function
+
+def bot_required(f):
+    """Pustí dál jen požadavky od Discord bota (složka bot/).
+
+    Bot posílá v hlavičce `Authorization: Bearer <BOT_API_TOKEN>`. Backend
+    klíč u sebe nemá, jen jeho SHA-256 otisk (`BOT_API_TOKEN_HASH` v .env),
+    stejně jako u relací uživatelů. Kdyby někdo ukradl .env backendu,
+    klíč bota z něj nezíská.
+    """
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        # Bez nastaveného otisku je bot vypnutý: odmítneme všechno.
+        if not config.BOT_API_TOKEN_HASH:
+            return jsonify({"error": "unauthenticated"}), 401
+        header = request.headers.get("Authorization", "")
+        if not header.startswith("Bearer "):
+            return jsonify({"error": "unauthenticated"}), 401
+        token = header.removeprefix("Bearer ")
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+        # compare_digest místo ==: porovnání trvá vždy stejně dlouho,
+        # takže klíč nejde uhádnout podle doby odpovědi.
+        if not hmac.compare_digest(token_hash, config.BOT_API_TOKEN_HASH):
+            return jsonify({"error": "unauthenticated"}), 401
         return f(*args, **kwargs)
 
     return decorated_function
