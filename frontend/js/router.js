@@ -83,5 +83,7 @@ tagStore.listeners.add(() => { renderTagsPage(); renderTagDetail(); });
 clipIndex.listeners.add(renderIndexPages);
 
 $("tags-search").addEventListener("input", (e) => { tagsPage.query = e.target.value; renderTagsPage(); });
+$("tags-new-btn").title = tx("tags.newKey");
+$("tags-new-btn").setAttribute("aria-keyshortcuts", "n");
 $("tags-new-btn").addEventListener("click", () => newTagWithToast({ category: tagsPage.category !== "all" ? tagsPage.category : "other" }));
 $("tag-clips-search").addEventListener("input", (e) => { tagDetail.query = e.target.value; renderTagDetail(); });

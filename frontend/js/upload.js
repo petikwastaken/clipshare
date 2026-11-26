@@ -454,7 +454,7 @@ function renderPartsList(item) {
   const parts = item?.multipart?.parts || [];
   $("up-bar").style.setProperty("--seg-gap", parts.length > 40 ? "2px" : "6px");
   $("up-bar-parts").replaceChildren(...parts.map((p) => {
-    p.row = el("span", { class: "seg" }, el("span"));
+    p.row = el("span", { class: "up-seg" }, el("span"));
     updatePartRow(p);
     return p.row;
   }));

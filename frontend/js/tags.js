@@ -135,8 +135,9 @@ function klipy(n) {
 function renderCategorySeg(box, tags, current, onPick) {
   const opts = [{ id: "all", label: tx("tagcat.all"), n: tags.length }, ...TAG_CATEGORIES.map((c) => ({ ...c, n: tags.filter((t) => t.category === c.id).length }))];
   const focused = box.contains(document.activeElement) ? document.activeElement.dataset.cat : null;
-  box.replaceChildren(...opts.map((o) => el("button", {
+  box.replaceChildren(...opts.map((o, i) => el("button", {
     type: "button", "aria-pressed": String(current === o.id), "data-cat": o.id,
+    title: tx("tags.catKey", { key: i + 1 }), "aria-keyshortcuts": String(i + 1),
     onclick: () => onPick(o.id),
   }, [o.label, el("span", { class: "count", text: String(o.n) })])));
   if (focused) box.querySelector(`[data-cat="${focused}"]`)?.focus();

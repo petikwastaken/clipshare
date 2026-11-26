@@ -43,8 +43,8 @@ function gameIconUrl(game) {
   return game?.iconHash ? `https://cdn.discordapp.com/app-icons/${game.id}/${game.iconHash}.png?size=64` : null;
 }
 
-function gameIconNode(game, small = false) {
-  return avatarNode({ avatar_url: gameIconUrl(game), global_name: game.name }, `avatar avatar-game${small ? " avatar-sm" : ""}`);
+function gameIconNode(game, size = "") {
+  return avatarNode({ avatar_url: gameIconUrl(game), global_name: game.name }, `avatar avatar-game${size ? ` avatar-${size}` : ""}`);
 }
 
 // Kterému tagu (kromě `exceptTagId`) patří propojení kind + externalId?
@@ -176,6 +176,7 @@ function createTagLinksEditor(tag, category) {
     gamesList: null,      // seznam her Discordu
     gamesError: false,
     wantOpen: original.length > 0, // otevřenost si pamatujeme i přes přepnutí kategorie
+    reveal: false,        // po rozkliknutí sekce posunout dialog k vyhledávání
   };
 
   const summaryHint = el("span", { class: "hint" });
@@ -233,7 +234,7 @@ function createTagLinksEditor(tag, category) {
       const owner = m.tag_id != null && m.tag_id !== tagId ? tagById(m.tag_id) : null;
       return {
         key: m.discord_uid,
-        lead: memberAvatar(m, "avatar avatar-sm"),
+        lead: memberAvatar(m, "avatar avatar-md"),
         label: m.nickname,
         sub: `@${m.username}`,
         badge: owner ? tx("taglink.badge", { tag: tl(owner) }) : null,
@@ -302,7 +303,7 @@ function createTagLinksEditor(tag, category) {
       const owner = gameOwner(g);
       return {
         key: g.id,
-        lead: gameIconNode(g, true),
+        lead: gameIconNode(g, "md"),
         label: g.name,
         badge: owner ? tx("taglink.badge", { tag: tl(owner) }) : null,
         onPick: () => addGame({ id: g.id, name: g.name, iconHash: g.iconHash }),
@@ -313,7 +314,7 @@ function createTagLinksEditor(tag, category) {
     if (!exact && !isChosen({ id: null, name: q })) {
       items.push({
         key: "name-only", plain: true,
-        lead: el("span", { class: "avatar avatar-sm avatar-game" }, icon("plus", "icon-sm")),
+        lead: el("span", { class: "avatar avatar-md avatar-game" }, icon("plus", "icon-sm")),
         label: tx("taglink.nameOnly", { name: q }),
         onPick: () => addGame({ id: null, name: q, iconHash: null }),
       });
@@ -383,15 +384,28 @@ function createTagLinksEditor(tag, category) {
       if (node.open) ensureGames();
       body.replaceChildren(...renderGames().filter(Boolean));
     }
+    if (st.reveal) revealSearch();
+  }
+
+  // Po rozkliknutí sekce posune tělo dialogu tak, aby bylo vidět vyhledávání
+  // i s výsledky, a dá do něj kurzor. Seznam členů/her se může ještě načítat,
+  // proto se to zkusí znovu po načtení (render se zavolá znovu).
+  function revealSearch() {
+    if (body.querySelector(".link-loading")) return; // počkat na data
+    st.reveal = false;
+    const input = body.querySelector(".link-search-input");
+    requestAnimationFrame(() => {
+      input?.focus({ preventScroll: true });
+      body.scrollIntoView({ block: "end", behavior: "smooth" });
+    });
   }
 
   node.addEventListener("toggle", () => {
     if (!linkable()) { if (node.open) node.open = false; return; }
     if (st.wantOpen === node.open) return;
     st.wantOpen = node.open;
+    st.reveal = node.open; // tělo dialogu má pevnou výšku a roluje
     render();
-    // Otevřenou sekci posunout do zorného pole (tělo dialogu má pevnou výšku a roluje).
-    if (node.open) requestAnimationFrame(() => node.scrollIntoView({ block: "start", behavior: "smooth" }));
   });
   // Neaktivní sekce nejde rozkliknout.
   node.querySelector("summary").addEventListener("click", (e) => { if (!linkable()) e.preventDefault(); });

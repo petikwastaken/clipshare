@@ -211,6 +211,42 @@ for (const box of [$("tags-content"), $("tags-seg")]) {
 document.addEventListener("dragend", endTagDrag);
 
 // ========================================================================
+// Klávesové zkratky (mimo textová pole a otevřené dialogy)
+//   stránka Tagy:  N = nový tag, 1–5 = kategorie (Vše, Lidé, Hry, Události, Ostatní)
+//   detail tagu:   E = upravit, M = přesunout klipy do jiného tagu
+// ========================================================================
+document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  if ($("view-app").hidden || document.querySelector("dialog[open]")) return;
+  if (e.target.closest?.("input, textarea, select, [contenteditable]")) return;
+  const page = state.route?.page;
+  const key = e.key.toLowerCase();
+
+  if (page === "tags") {
+    if (key === "n") {
+      e.preventDefault();
+      $("tags-new-btn").click();
+      return;
+    }
+    const categories = ["all", ...TAG_CATEGORIES.map((c) => c.id)];
+    const index = Number(e.key) - 1;
+    if (Number.isInteger(index) && index >= 0 && index < categories.length) {
+      e.preventDefault();
+      tagsPage.category = categories[index];
+      renderTagsPage();
+    }
+    return;
+  }
+
+  if (page === "tag") {
+    const tag = (tagStore.all || []).find((t) => t.id === state.route.id);
+    if (!tag) return;
+    if (key === "e") { e.preventDefault(); editTagWithToast(tag); }
+    else if (key === "m") { e.preventDefault(); openMigrateDialog(tag); }
+  }
+});
+
+// ========================================================================
 // Detail tagu – klipy s tagem + hledání v nich
 // ========================================================================
 const tagDetail = { query: "" };
@@ -257,8 +293,8 @@ function renderTagDetail() {
     chip,
     el("span", { class: "hint", text: tagged ? `${catLabel} · ${klipy(tagged.length)}` : catLabel }),
     el("span", { style: "flex:1" }),
-    el("button", { class: "btn btn-secondary", type: "button", "data-focus-key": "edit", onclick: () => editTagWithToast(tag) }, [icon("pencil", "icon-sm"), tx("common.edit")]),
-    el("button", { class: "btn btn-secondary", type: "button", "data-focus-key": "migrate", onclick: () => openMigrateDialog(tag) }, [icon("merge", "icon-sm"), tx("migrate.short")]),
+    el("button", { class: "btn btn-secondary", type: "button", "data-focus-key": "edit", "aria-keyshortcuts": "e", onclick: () => editTagWithToast(tag) }, [icon("pencil", "icon-sm"), tx("common.edit"), kbd("E")]),
+    el("button", { class: "btn btn-secondary", type: "button", "data-focus-key": "migrate", "aria-keyshortcuts": "m", onclick: () => openMigrateDialog(tag) }, [icon("merge", "icon-sm"), tx("migrate.short"), kbd("M")]),
     el("button", { class: "btn btn-danger-ghost", type: "button", "data-focus-key": "del", onclick: () => deleteTagFlow(tag) }, [icon("trash", "icon-sm"), tx("common.delete")]),
   ]));
   if (focusKey) head.querySelector(`[data-focus-key="${focusKey}"]`)?.focus();
