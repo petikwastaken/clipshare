@@ -189,6 +189,53 @@ function el(tag, attrs = {}, children = []) {
 
 function kbd(text) { return el("kbd", { class: "kbd", text }); }
 
+// Přepínač (.seg, např. Vše / Lidé / Hry): zvýraznění vybrané volby po
+// překreslení sklouzne z místa předchozí volby na novou. Volá se po každém
+// vykreslení tlačítek. Při změně velikosti (načtení písma, zobrazení stránky)
+// se jen přesune, bez animace.
+function segButtonBox(btn) {
+  return { x: btn.offsetLeft, y: btn.offsetTop, w: btn.offsetWidth, h: btn.offsetHeight };
+}
+
+function placeSegIndicator(ind, p) {
+  ind.style.transform = `translate(${p.x}px, ${p.y}px)`;
+  ind.style.width = `${p.w}px`;
+  ind.style.height = `${p.h}px`;
+}
+
+function syncSegIndicator(box) {
+  let ind = box.querySelector(":scope > .seg-indicator");
+  if (!ind) {
+    ind = el("span", { class: "seg-indicator", "aria-hidden": "true" });
+    box.prepend(ind);
+  }
+  const active = box.querySelector('button[aria-pressed="true"]');
+  ind.hidden = !active;
+  if (!active) return;
+
+  // Nový prvek začne na staré pozici (bez animace) a pak sklouzne na novou.
+  ind.classList.add("no-anim");
+  if (box._segPos?.w) placeSegIndicator(ind, box._segPos);
+  void ind.offsetWidth; // vynutit vykreslení výchozí pozice
+  ind.classList.remove("no-anim");
+  const to = segButtonBox(active);
+  placeSegIndicator(ind, to);
+  box._segPos = to;
+
+  if (!box._segObserver) {
+    box._segObserver = new ResizeObserver(() => {
+      const current = box.querySelector(":scope > .seg-indicator");
+      const btn = box.querySelector('button[aria-pressed="true"]');
+      if (!current || !btn) return;
+      current.classList.add("no-anim");
+      box._segPos = segButtonBox(btn);
+      placeSegIndicator(current, box._segPos);
+      requestAnimationFrame(() => current.classList.remove("no-anim"));
+    });
+    box._segObserver.observe(box);
+  }
+}
+
 function icon(name, cls = "icon") {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("class", cls);

@@ -240,6 +240,7 @@ function openTagDialog(tag = null, defaults = {}) {
     st.links = createTagLinksEditor(tag, cat);
 
     $("tag-dialog-title").textContent = tag ? tx("tagdlg.editTitle") : tx("tags.new");
+    $("tag-form-delete").hidden = !tag; // smazat jde jen existující tag
     const submit = $("tag-form-submit");
     const labelInput = el("input", {
       class: "input", type: "text", id: "tag-dlg-label", maxlength: String(TAG_LABEL_MAX), autocomplete: "off",
@@ -275,6 +276,7 @@ function openTagDialog(tag = null, defaults = {}) {
         ? [el("span", { class: "spinner", "aria-hidden": "true" }), tx("common.saving")]
         : [tag ? tx("tagdlg.save") : tx("tags.create")]));
       tagDialog.querySelectorAll("[data-close]").forEach((b) => { b.disabled = busy; });
+      $("tag-form-delete").disabled = busy;
       update();
     };
     labelInput.addEventListener("input", () => { st.serverError = false; update(); });
@@ -367,6 +369,25 @@ $("tag-form").addEventListener("submit", async (e) => {
   }
 });
 tagDialog.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => { if (!tagDlg?.busy) tagDialog.close(); }));
+
+// Smazání tagu přímo z dialogu úprav (potvrzení se zeptá, kolika klipů se týká).
+$("tag-form-delete").addEventListener("click", async () => {
+  const st = tagDlg;
+  if (!st?.tag || st.busy) return;
+  const deleted = await deleteTagFlow(st.tag);
+  if (deleted && tagDlg === st) {
+    st.result = null;
+    tagDialog.close();
+  }
+});
+
+// Ctrl/⌘ + Enter = uložit tag (i z vyhledávání v propojení s Discordem)
+tagDialog.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    if (!tagDlg?.busy) $("tag-form").requestSubmit();
+  }
+});
 tagDialog.addEventListener("cancel", (e) => { e.preventDefault(); if (!tagDlg?.busy) tagDialog.close(); });
 closeOnBackdrop(tagDialog, () => { if (!tagDlg?.busy) tagDialog.close(); });
 tagDialog.addEventListener("close", () => {

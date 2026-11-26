@@ -10,9 +10,9 @@
 const migrateDialog = $("migrate-dialog");
 let migrateDlg = null;
 
-// Velký štítek tagu (stejný jako v hlavičce detailu tagu).
+// Velký štítek tagu na obou stranách šipky.
 function migrateChip(tag) {
-  const chip = el("span", { class: "tag tag-big", text: tl(tag), title: tl(tag) });
+  const chip = el("span", { class: "tag migrate-chip", text: tl(tag), title: tl(tag) });
   tagChipColors(chip, tag);
   return chip;
 }
@@ -31,6 +31,11 @@ function openMigrateDialog(source) {
   const sourceCount = el("span", { class: "migrate-count" });
   const targetSlot = el("div", { class: "migrate-slot" });
   const targetCount = el("span", { class: "migrate-count" });
+  const targetSide = el("div", { class: "migrate-side migrate-drop" }, [
+    el("span", { class: "label", id: "migrate-to-label", text: tx("migrate.to") }),
+    targetSlot,
+    targetCount,
+  ]);
   const flow = el("div", { class: "migrate-flow" }, [
     el("div", { class: "migrate-side" }, [
       el("span", { class: "label", text: tx("migrate.from") }),
@@ -38,12 +43,28 @@ function openMigrateDialog(source) {
       sourceCount,
     ]),
     el("span", { class: "migrate-arrow", "aria-hidden": "true" }, icon("arrow-right")),
-    el("div", { class: "migrate-side" }, [
-      el("span", { class: "label", id: "migrate-to-label", text: tx("migrate.to") }),
-      targetSlot,
-      targetCount,
-    ]),
+    targetSide,
   ]);
+
+  // Drag & drop: tag ze seznamu jde přetáhnout na místo „Do tagu“.
+  // Klik (a Enter ve vyhledávání) funguje dál.
+  targetSide.addEventListener("dragover", (e) => {
+    if (st.busy || !e.dataTransfer.types.includes("application/x-clipshare-tag")) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    targetSide.classList.add("is-over");
+  });
+  targetSide.addEventListener("dragleave", (e) => {
+    if (!targetSide.contains(e.relatedTarget)) targetSide.classList.remove("is-over");
+  });
+  targetSide.addEventListener("drop", (e) => {
+    targetSide.classList.remove("is-over");
+    const id = Number(e.dataTransfer.getData("application/x-clipshare-tag"));
+    const tag = (tagStore.all || []).find((t) => t.id === id && t.id !== source.id);
+    if (!tag || st.busy) return;
+    e.preventDefault();
+    pickTarget(tag);
+  });
   const picker = el("div", { class: "migrate-picker" });
   const linksNote = (source.links || []).length
     ? el("p", { class: "hint migrate-note", text: tx("migrate.links") })
@@ -140,9 +161,19 @@ function openMigrateDialog(source) {
       const found = others.filter((t) => !q || fold(t.label).includes(q));
       if (!found.length) { results.replaceChildren(el("p", { class: "hint", text: tx("migrate.noMatch") })); return; }
       results.replaceChildren(...found.map((t) => {
-        const chip = el("button", { type: "button", class: "tag tag-option", text: tl(t), title: tagTip(t) });
+        const chip = el("button", { type: "button", class: "tag tag-option migrate-option", text: tl(t), title: tagTip(t), draggable: "true" });
         tagChipColors(chip, t);
         chip.addEventListener("click", () => pickTarget(t));
+        chip.addEventListener("dragstart", (e) => {
+          e.dataTransfer.setData("application/x-clipshare-tag", String(t.id));
+          e.dataTransfer.setData("text/plain", tl(t)); // Firefox bez dat drag nespustí
+          e.dataTransfer.effectAllowed = "copy";
+          migrateDialog.classList.add("is-dragging");
+        });
+        chip.addEventListener("dragend", () => {
+          migrateDialog.classList.remove("is-dragging");
+          targetSide.classList.remove("is-over");
+        });
         return chip;
       }));
     };

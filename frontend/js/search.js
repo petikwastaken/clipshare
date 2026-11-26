@@ -51,6 +51,7 @@ function renderMine() {
     type: "button", "aria-pressed": String(minePage.vis === o.id), "data-vis": o.id,
     onclick: () => { minePage.vis = o.id; renderMine(); },
   }, [o.label, el("span", { class: "count", text: mine ? String(o.n) : "…" })])));
+  syncSegIndicator(seg);
   if (focused) seg.querySelector(`[data-vis="${focused}"]`)?.focus();
 
   if (!mine) { box.replaceChildren(...indexLoadingNodes(tx("mine.loading"))); return; }

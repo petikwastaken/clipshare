@@ -140,6 +140,7 @@ function renderCategorySeg(box, tags, current, onPick) {
     title: tx("tags.catKey", { key: i + 1 }), "aria-keyshortcuts": String(i + 1),
     onclick: () => onPick(o.id),
   }, [o.label, el("span", { class: "count", text: String(o.n) })])));
+  syncSegIndicator(box);
   if (focused) box.querySelector(`[data-cat="${focused}"]`)?.focus();
 }
 
