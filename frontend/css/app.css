@@ -1744,3 +1744,11 @@ a.person-row:hover { border-color: var(--color-border-hover); }
 
 /* Oslava po nahrání (js/celebrate.js) */
 .celebrate-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; margin: 0; padding: 0; border: 0; background: transparent; overflow: visible; pointer-events: none; z-index: 2147483000; }
+
+/* ---- Auto-tagging v okně nahrávání (js/upload.js) ---- */
+.field-label-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
+.field-label-row > label { font-size: var(--text-label); font-weight: 600; }
+.autotag-status { display: flex; align-items: flex-start; gap: var(--space-2); margin: 0; font-size: var(--text-small); color: var(--color-text-secondary); }
+.autotag-status .icon-sm { flex: none; margin-top: 2px; }
+.autotag-status.is-success { color: var(--color-success); }
+.autotag-status.is-error { color: var(--color-warning); }

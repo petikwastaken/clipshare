@@ -54,6 +54,18 @@
     "api.offline": "Couldn't reach the server. Check your connection and try again.",
     "api.unauthorized": "You're not signed in.",
 
+    "autotag.added": {"one": "Added {n} tag.", "other": "Added {n} tags."},
+    "autotag.addedGame": {"one": "Added {n} tag (game {game}).", "other": "Added {n} tags (game {game})."},
+    "autotag.allThere": "The suggested tags are already on the clip.",
+    "autotag.button": "Auto-tag",
+    "autotag.err": "Auto-tagging failed. {msg}",
+    "autotag.noReports": "The Discord bot reported nothing at the time of the clip (probably not running).",
+    "autotag.noTime": "The file has no valid modified date, so the clip time is unknown.",
+    "autotag.notInVoice": "You weren't in a voice channel at the time of the clip.",
+    "autotag.nothing": "Found no tags to add.",
+    "autotag.title": "Adds the game and the people who were in voice with you, using the Discord bot",
+    "autotag.waitDuration": "Wait until the video length is loaded.",
+    "autotag.working": "Searching…",
     "boot.loading": "Loading Clipshare…",
 
     "celebrate.head": { one: "Clip is out!", other: "{n} clips are out!" },

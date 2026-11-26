@@ -56,6 +56,18 @@
     "api.offline": "Nepodařilo se spojit se serverem. Zkontroluj připojení a zkus to znovu.",
     "api.unauthorized": "Nejsi přihlášený.",
 
+    "autotag.added": {"one": "Přidán {n} tag.", "few": "Přidány {n} tagy.", "many": "Přidáno {n} tagů.", "other": "Přidáno {n} tagů."},
+    "autotag.addedGame": {"one": "Přidán {n} tag (hra {game}).", "few": "Přidány {n} tagy (hra {game}).", "many": "Přidáno {n} tagů (hra {game}).", "other": "Přidáno {n} tagů (hra {game})."},
+    "autotag.allThere": "Navržené tagy už u klipu jsou.",
+    "autotag.button": "Otagovat automaticky",
+    "autotag.err": "Auto-tagging se nepovedl. {msg}",
+    "autotag.noReports": "Discord bot v době klipu nic nehlásil (nejspíš neběžel).",
+    "autotag.noTime": "Soubor nemá platné datum změny, takže nejde poznat, kdy klip vznikl.",
+    "autotag.notInVoice": "V době klipu jsi nebyl v hlasovém kanálu.",
+    "autotag.nothing": "Nenašel jsem žádné tagy, které by šlo přidat.",
+    "autotag.title": "Podle Discord bota přidá hru a lidi, kteří s tebou byli ve voicu",
+    "autotag.waitDuration": "Počkej, než se načte délka videa.",
+    "autotag.working": "Hledám…",
     "boot.loading": "Načítám Clipshare…",
 
     "celebrate.head": { one: "Klip je venku!", few: "{n} klipy venku!", many: "{n} klipů venku!", other: "{n} klipů venku!" },

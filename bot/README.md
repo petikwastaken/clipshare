@@ -127,12 +127,15 @@ Proč jedna tabulka s jsonb a ne řádek na člověka: report, kdy nikdo není v
 
 ### Auto-tagging klipu
 
-Okno klipu je `[konec − délka, konec]`, konec = čas vytvoření souboru klipu. Počítá se z reportů v okně a posledního reportu před ním, **podle času** (ne podle počtu reportů):
+Spouští ho tlačítko **„Otagovat automaticky“** u tagů v okně nahrávání (`POST /api/autotag`, kód v `backend/autotag.py`). Tagy se jen předvyplní, uživatel je může odebrat.
 
-1. Kandidáti = lidé, kteří byli ve stejném kanálu jako autor (v každém úseku podle toho, kde byl autor), včetně autora.
-2. Autor hrál hru G (nejdéle, mimo blacklist) → tag G + všichni kandidáti, kteří G hráli.
-3. Autor nic nehrál → všichni kandidáti, kteří měli aspoň chvíli zapnutý mikrofon.
-4. Tag se hledá přes `tag_links`; nepropojený tag stejné kategorie se stejným názvem se propojí; jinak se vytvoří nový.
+Okno klipu je `[konec − délka, konec]`, konec = datum změny souboru (okamžik uložení klipu). Počítá se z reportů v okně a posledního reportu před ním (nejvýš 10 minut starého), **podle času** (ne podle počtu reportů):
+
+1. Kandidáti = lidé ve stejném kanálu jako autor (v každém úseku podle toho, kde byl autor).
+2. Hra autora = hra, kterou hrál nejdéle (kromě `AUTOTAG_IGNORED_GAMES` v `config.py`).
+3. Hrál hru G → tag G + kandidáti, kteří G kdykoliv hráli. Nehrál nic → kandidáti, kteří měli aspoň chvíli zapnutý mikrofon. Autor dostane svůj tag vždy.
+4. Tag se hledá přes `tag_links`, pak podle názvu ve stejné kategorii (a propojí se), jinak se vytvoří (barvy `AUTOTAG_TAG_COLORS`). Stejný název v jiné kategorii → přeskočí se.
+5. Bez reportů → „bot nic nehlásil“. Autor nebyl ve voicu → „nebyl jsi ve voicu“.
 
 ## Nastavení v Discordu
 
