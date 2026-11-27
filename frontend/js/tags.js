@@ -228,7 +228,7 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
 
   async function editTag(t) {
     const saved = await openTagDialog(t);
-    if (saved) toast(`Tag „${tl(saved)}“ upraven`);
+    if (saved) toast(tx("tags.updated", { tag: tl(saved) }));
   }
 
   // ---- vybrané ----

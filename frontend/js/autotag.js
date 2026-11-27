@@ -1,5 +1,6 @@
 // Clipshare SPA – autotag.js
-// Tlačítko „Otagovat automaticky“ v liště výběru tagů (nahrávání i úprava klipu).
+// Tlačítko „Otagovat automaticky“ v liště výběru tagů (nahrávání i úprava klipu),
+// vpravo od hledání. Normálně jen ikona, popisek se ukáže při najetí myší.
 // Výsledek („Přidány 3 tagy“) ukáže na pár sekund přímo v textu tlačítka.
 // Backend (POST /api/autotag) podle reportů z Discord bota zjistí, co autor
 // klipu v daném čase hrál a kdo s ním byl ve voicu, a vrátí vhodné tagy.
@@ -29,15 +30,17 @@ function setupAutotagButton({ button, status, picker, getRequest, onApplied }) {
   let request = 0;    // ochrana proti pozdní odpovědi pro předchozí klip
   let resultTimer = 0;
 
-  // Stav tlačítka: "idle" (popisek), "busy" (hledá), "done" (výsledek v textu).
-  // Ikona je jen jedna, mění se jen text a efekt kolem tlačítka.
+  // Stav tlačítka: "idle" (jen ikona, popisek při najetí myší),
+  // "busy" (hledá), "done" (výsledek v textu). V "busy" a "done" je
+  // tlačítko roztažené i bez myši (viz .btn-magic v app.css).
   function setButton(mode, text = tx("autotag.button")) {
     clearTimeout(resultTimer);
     button.dataset.state = mode;
     button.disabled = mode === "busy";
     button.setAttribute("aria-busy", String(mode === "busy"));
     button.replaceChildren(
-      mode === "busy" ? el("span", { class: "spinner", "aria-hidden": "true" }) : icon("sparkles", "icon-sm"),
+      el("span", { class: "btn-magic-icon", "aria-hidden": "true" },
+        mode === "busy" ? el("span", { class: "spinner" }) : icon("sparkles", "icon-sm")),
       el("span", { class: "btn-magic-label", text }),
     );
     if (mode === "done") resultTimer = setTimeout(() => setButton("idle"), AUTOTAG_RESULT_MS);

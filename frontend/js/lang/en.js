@@ -303,7 +303,6 @@
     "mine.visFilter": "Filter by visibility",
 
     "nav.latest": "Latest clips",
-    "nav.library": "Library",
     "nav.mine": "My clips",
     "nav.people": "People",
     "nav.tags": "Tags",

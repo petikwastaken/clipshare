@@ -113,7 +113,10 @@ Backend **nepotřebuje žádné Discord hodnoty bota** (token bota, ID serveru).
 
 - `config.py`: `BOT_API_TOKEN_HASH = os.environ.get("BOT_API_TOKEN_HASH", "")`
 - `auth_helpers.py`: dekorátor `bot_required` (otisk z hlavičky `Authorization: Bearer …` porovná přes `hmac.compare_digest`)
-- `activity.py`: `POST /bot/reportactivity` a `POST /bot/members`, zaregistrovaný v `backend.py`
+- `bot.py`: `POST /bot/reportactivity`, `POST /bot/members` a `GET /bot/stats`, zaregistrovaný v `backend.py`
+- `autotag.py`: `POST /api/autotag` (pro frontend, ne pro bota)
+
+Všechny endpointy (i propojení tagů a auto-tagging) jsou popsané v `API.md`, kapitoly 10.7–10.9 a 20.
 
 **Jeden backend = jeden Discord server.** Každé nasazení má vlastní Discord aplikaci, vlastního bota a vlastní klíč. Platný klíč tedy sám dokazuje, že report je od bota tohohle nasazení. Ten hlásí jen server z `DISCORD_GUILD_ID` (z cizích odchází), takže backend žádné ID serveru znát ani kontrolovat nemusí.
 
@@ -135,7 +138,7 @@ Proč jedna tabulka s jsonb a ne řádek na člověka: report, kdy nikdo není v
 
 ### Auto-tagging klipu
 
-Tlačítko **„Otagovat automaticky“** v okně nahrávání i v úpravě klipu (`frontend/js/autotag.js`) volá `POST /api/autotag` (`backend/autotag.py`):
+Tlačítko **„Otagovat automaticky“** v liště výběru tagů (okno nahrávání i úprava klipu po kliknutí na „Upravit tagy“, `frontend/js/autotag.js`) volá `POST /api/autotag` (`backend/autotag.py`):
 
 ```json
 { "discord_uid": "<autor klipu>", "start": "2026-11-27T18:24:00Z", "end": "2026-11-27T18:25:00Z" }
@@ -155,7 +158,7 @@ Výpočet (podle času, ne podle počtu reportů):
 5. Hrál hru G → lidé, kteří G hráli. Nehrál nic → lidé, kteří aspoň chvíli měli zapnutý mikrofon. Autor vždy.
 6. Tag: propojený → stejný název ve stejné kategorii a nepatří nikomu jinému (propojí se) → nový. Jinak se tiše přeskočí.
 
-Nic nenalezeno (bot neběžel, starší než 5 dní, autor nebyl ve voicu) → prázdný seznam, FE ukáže „Přidáno 0 tagů“.
+Nic nenalezeno (bot neběžel, starší než 5 dní, autor nebyl ve voicu) → prázdný seznam, tlačítko na pár sekund ukáže „Přidáno 0 tagů“ (výsledek je vždy přímo v textu tlačítka, chyby pod lištou).
 
 ## Nastavení v Discordu
 
@@ -184,13 +187,16 @@ Bot píše řádky do konzole (stderr) přes standardní modul `logging`, např�
 
 ```
 2026-11-21 18:30:00,123 INFO clipshare.reporter: Odesláno /bot/reportactivity
-2026-11-21 18:30:15,456 WARNING clipshare.reporter: Backend odmítl /bot/reportactivity (401): {"error": "unauthenticated"}
+2026-11-21 18:30:15,456 WARNING clipshare.reporter: Backend odmítl /bot/reportactivity: 401: unauthenticated
+2026-11-21 18:31:02,789 WARNING clipshare.reporter: Backend odmítl /bot/reportactivity: Cloudflare: tunel není připojený, neběží `cloudflared` nebo backend (530)
+2026-11-21 18:31:02,790 INFO clipshare.reporter: /bot/reportactivity zkusím znovu za 15 s.
 ```
 
 - `INFO` jsou běžné zprávy, `WARNING` když něco nevyšlo, `ERROR` vážné chyby. Řádky `discord.…` jsou od knihovny discord.py (připojení, výpadky).
 - Nikam se neukládá. Pod systemd ho najdeš v `journalctl -u <služba>`, v Dockeru v `docker logs <kontejner>`.
+- Chyby od Cloudflare (502, 530…) se vypíšou jednou větou místo celé HTML stránky. 530 znamená, že neběží tunel (`cloudflared`) nebo backend.
 - Podrobnější výpis (třeba „report za 7.3 s“): v `bot.py` změň `level=logging.INFO` na `logging.DEBUG`.
 
 ## Otevřené otázky
 
-- Jaký endpoint vrací navržené tagy a kdy ho Clipshare Client volá (před uploadem, nebo po něm podle `public_id`)?
+- Auto-upload (Clipshare Client): zatím není. Až bude, může volat stejný `POST /api/autotag` ještě před nahráním (stačí autor a časový rozsah).

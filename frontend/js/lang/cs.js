@@ -305,7 +305,6 @@
     "mine.visFilter": "Filtrovat podle viditelnosti",
 
     "nav.latest": "Nejnovější klipy",
-    "nav.library": "Knihovna",
     "nav.mine": "Moje klipy",
     "nav.people": "Lidé",
     "nav.tags": "Tagy",

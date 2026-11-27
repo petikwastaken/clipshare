@@ -32,6 +32,13 @@ Zvedni `?v=` u skriptů a CSS v `spa.html`:
 Pak přidej aspoň jednoho uživatele: `INSERT INTO users (discord_uid) VALUES ('TVOJE_DISCORD_ID');`
 Docker ho sám nepoužívá, DB je externí (Azure Postgres).
 
+## Discord bot
+Bot (`bot/`) běží zvlášť, kdekoliv s internetem, a volá backend přes `api.clipshare.tech`. Podrobně v `bot/README.md`.
+- Jednou: `python3 bot/make_token.py`. `BOT_API_TOKEN` patří do `bot/.env`, `BOT_API_TOKEN_HASH` do `.env` backendu. Pak restartuj backend.
+- Spuštění: `cd bot && source .venv/bin/activate && python bot.py`.
+- Bot potřebuje běžící backend i tunel. Když v logu bota vidíš `530`, neběží `cloudflared` nebo backend (režim 2: `./dev.sh`). Bot to sám zkouší znovu.
+- Tabulky bota (`activity_reports`, `discord_members`, `tag_links`) přidává do existující DB `deploy/migrations/2026-11-24_bot_autotag.sql`.
+
 ## Discord Activity
 URL Mappings v Developer Portalu: `/backend` → `api.clipshare.tech`, `/r2` → R2 host, `/` → `clipshare.tech` (kořen vždy poslední). Při změně úložiště uprav i `frontend/js/config.js` (`storageHost`).
 

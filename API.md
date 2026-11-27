@@ -2,7 +2,7 @@
 
 > Tento dokument je zdroj pravdy pro frontend. Popisuje všechny existující endpointy, auth, cookies, datové typy, chybové stavy a doporučené flow.
 >
-> Backend je Flask aplikace rozdělená do blueprintů (`backend.py`, `users.py`, `clips.py`, `uploads.py`, `tags.py`, `shares.py`, `thumbnails.py`, `health.py`). Konfigurace (env proměnné, DB pool, R2 klient) je v `config.py`. Frontend je statická SPA v `frontend/spa.html`.
+> Backend je Flask aplikace rozdělená do blueprintů (`backend.py`, `users.py`, `clips.py`, `uploads.py`, `tags.py`, `shares.py`, `thumbnails.py`, `health.py`, `autotag.py`, `bot.py`). Konfigurace (env proměnné, DB pool, R2 klient) je v `config.py`. Frontend je statická SPA v `frontend/spa.html`.
 > API nemá verzování (`/v1`), cesty jsou přímo v rootu.
 
 ---
@@ -28,6 +28,7 @@
 17. [Databázové předpoklady a env proměnné](#17-databázové-předpoklady-a-env-proměnné)
 18. [Co backend nedělá a známá omezení](#18-co-backend-nedělá-a-známá-omezení)
 19. [Checklist pro frontend agenta](#19-checklist-pro-frontend-agenta)
+20. [Discord bot a auto-tagging](#20-discord-bot-a-auto-tagging)
 
 ---
 
@@ -283,6 +284,10 @@ Chráněné (`@login_required`) jsou tyto endpointy:
 - `/api/clip/*`
 - `/api/tags`
 - `/api/tag`
+- `/api/tag/link`
+- `/api/tag/migrate`
+- `/api/discord/members`
+- `/api/autotag`
 - `/api/clip/tags`
 - `POST /logout`
 
@@ -298,6 +303,8 @@ Veřejné bez auth jsou:
 - `/health`
 
 `GET /api/clip/thumbnail` je chráněný, i když vrací jen redirect.
+
+Endpointy `/bot/*` nepoužívají cookie, ale klíč Discord bota v hlavičce `Authorization: Bearer …` (`@bot_required`, viz [20.1](#201-autentizace-bota)). Frontend je nevolá.
 
 ### 4.4 Web login flow (GET)
 
@@ -486,6 +493,12 @@ Ostatní zařízení dostanou při dalším requestu `401` a cookie si smažou s
 | `PUT` | `/api/tag?t=<id>` | ano | Úprava tagu. |
 | `DELETE` | `/api/tag?t=<id>` | ano | Smazání tagu. |
 | `POST` | `/api/clip/tags` | ano | Nahrazení tagů klipu. |
+| `GET` | `/api/discord/members` | ano | Členové Discord serveru (od bota) pro propojení tagu s člověkem. |
+| `POST` | `/api/tag/link` | ano | Propojení tagu s člověkem nebo hrou z Discordu. |
+| `DELETE` | `/api/tag/link?id=<id>` | ano | Zrušení propojení tagu. |
+| `GET` | `/api/tag/migrate?from=<id>&to=<id>` | ano | Náhled přesunu klipů mezi tagy (počty). |
+| `POST` | `/api/tag/migrate` | ano | Přesun klipů (a propojení) z jednoho tagu do druhého. |
+| `POST` | `/api/autotag` | ano | Navrhne tagy klipu podle reportů z Discord bota. |
 | `POST` | `/api/clip/share` | ano | Vytvoření/načtení share odkazu. |
 | `DELETE` | `/api/clip/share?c=<public_id>` | ano + owner | Zrušení všech share odkazů klipu. |
 | `GET` | `/s/<token>/info` | ne | Info o sdíleném klipu pro FE. |
@@ -497,6 +510,9 @@ Ostatní zařízení dostanou při dalším requestu `401` a cookie si smažou s
 | `DELETE` | `/api/clip/thumbnail?c=<public_id>` | ano | Smaže thumbnail klipu. |
 | `GET` | `/api/clip/thumbnail?c=<public_id>` | ano | Redirect na thumbnail klipu. |
 | `GET` | `/health` | ne | Healthcheck. |
+| `POST` | `/bot/reportactivity` | bot | Stav hlasových kanálů od Discord bota. |
+| `POST` | `/bot/members` | bot | Seznam členů Discord serveru od bota. |
+| `GET` | `/bot/stats` | bot | Počet klipů pro příkaz `/clipshare`. |
 
 ### 5.2 Kde je `public_id`, kde `token` a kde `c`
 
@@ -506,6 +522,8 @@ Ostatní zařízení dostanou při dalším requestu `401` a cookie si smažou s
 | `c` | Query param u `GET /api/clip/stream`, `GET /api/clip/info`, `DELETE /api/clip/delete`, `DELETE /api/clip/share`, `GET /api/clip/thumbnail`, `DELETE /api/clip/thumbnail`. |
 | `token` | Path param u `/s/<token>...`; v JSONu ho vrací `/api/clip/share` a `/s/<token>/info`. |
 | `t` | Query param u `/api/tag`. |
+| `id` | Query param u `DELETE /api/tag/link` (ID propojení z `links[].id`). |
+| `from`, `to` | Query param u `GET /api/tag/migrate`, JSON body u `POST /api/tag/migrate` (ID tagů). |
 
 ---
 
@@ -1262,14 +1280,14 @@ other
 Pravidla:
 
 - `label` max. 32 znaků.
-- `label` je unikátní; duplicate vrací `409`.
+- `label` je unikátní bez ohledu na velikost písmen a napříč kategoriemi (`"CS2"` = `"cs2"`); duplicita vrací `409`.
 - `text_color` a `background_color` musí být `#RRGGBB` (lowercase hex).
 - Backend hodnoty trimuje a převádí na lowercase.
 - Tag ID je číslo.
 
 ### 10.1 `GET /api/tags`
 
-Vrátí všechny tagy seřazené podle `category`, `label`.
+Vrátí všechny tagy seřazené podle `category`, `label`. Navíc oproti tag objektu má každý tag pole `links`: propojení s Discordem (viz [10.7](#107-propojení-tagu-s-discordem)). Tag bez propojení má `[]`. Ostatní endpointy (`GET /api/tag`, tagy u klipů…) `links` nevrací.
 
 **Auth:** ano
 
@@ -1282,14 +1300,21 @@ Vrátí všechny tagy seřazené podle `category`, `label`.
     "label": "Petík",
     "category": "members",
     "text_color": "#ffffff",
-    "background_color": "#2563eb"
+    "background_color": "#2563eb",
+    "links": [
+      { "id": 4, "kind": "user", "external_id": "123456789012345678" }
+    ]
   },
   {
     "id": 3,
     "label": "Valorant",
     "category": "games",
     "text_color": "#ffffff",
-    "background_color": "#1f2937"
+    "background_color": "#1f2937",
+    "links": [
+      { "id": 7, "kind": "game", "external_id": "700136079562375258" },
+      { "id": 9, "kind": "game_name", "external_id": "valorant" }
+    ]
   }
 ]
 ```
@@ -1366,6 +1391,8 @@ Upraví tag. Všechna pole jsou povinná (nepodporuje částečný update).
 
 **Úspěch `200`:** aktualizovaný tag objekt.
 
+Při změně kategorie backend smaže propojení, která k nové kategorii nepatří (např. člověk u tagu, který už není `members`).
+
 **Chyby:**
 
 | Status | Význam |
@@ -1378,7 +1405,7 @@ Upraví tag. Všechna pole jsou povinná (nepodporuje částečný update).
 
 ### 10.5 `DELETE /api/tag?t=<id>`
 
-Smaže tag a všechny jeho vazby na klipy.
+Smaže tag, všechny jeho vazby na klipy i jeho propojení s Discordem (`tag_links`, `ON DELETE CASCADE`).
 
 **Auth:** ano  
 **Query param:** `t` = tag ID
@@ -1441,6 +1468,139 @@ Poznámky:
 - Duplicity v `tag_ids` backend odstraní.
 - Pořadí tagů se neukládá; při čtení se řadí podle `category`, `label`.
 - Nekontroluje se vlastnictví klipu.
+
+### 10.7 Propojení tagu s Discordem
+
+Tag může být propojený s člověkem nebo hrou z Discordu. Auto-tagging ([20.3](#203-post-apiautotag)) podle propojení pozná, který tag patří komu nebo čemu.
+
+| `kind` | `external_id` | Kategorie tagu | Kolik u jednoho tagu |
+|---|---|---|---|
+| `user` | Discord ID člověka (číslo jako text) | `members` | nejvýš 1 |
+| `game` | Discord ID hry (application ID) | `games` | libovolně |
+| `game_name` | název hry, uloží se malými písmeny (max. 400 znaků) | `games` | libovolně |
+
+Pravidla:
+
+- Jedna věc (`kind` + `external_id`) patří nejvýš jednomu tagu.
+- Druhy a jejich kategorie jsou v `config.TAG_LINK_KINDS`.
+- `game_name` slouží pro hry, které Discord nezná pod ID (bot pošle jen název).
+
+#### `GET /api/discord/members`
+
+Členové Discord serveru. Seznam posílá bot (`POST /bot/members`), backend ho jen drží v tabulce `discord_members`. Frontend z něj vybírá člověka pro tag a hledá v něm sám.
+
+**Auth:** ano
+
+**Úspěch `200`:** seřazeno podle `nickname`.
+
+```json
+[
+  {
+    "discord_uid": "123456789012345678",
+    "username": "petik",
+    "nickname": "Petík",
+    "avatar_url": "https://cdn.discordapp.com/avatars/123456789012345678/abc123.png",
+    "tag_id": 1
+  }
+]
+```
+
+- `nickname` = jméno na serveru (přezdívka → globální jméno → username).
+- `tag_id` = tag, se kterým je člověk propojený, nebo `null`.
+- Když bot ještě nikdy neběžel, je seznam prázdný.
+
+**Chyby:** `401`.
+
+#### `POST /api/tag/link`
+
+Propojí tag s člověkem nebo hrou.
+
+**Auth:** ano
+
+**Body:**
+
+```json
+{ "tag_id": 1, "kind": "user", "external_id": "123456789012345678", "force": false }
+```
+
+- `force` (nepovinné, default `false`): když už věc patří jinému tagu, přesune ji sem.
+- U `kind: "user"` se předchozí propojený člověk tohoto tagu nahradí.
+
+**Úspěch:**
+
+| Status | Kdy |
+|---|---|
+| `201` | Propojení vzniklo, nebo se přesunulo z jiného tagu (`force`). |
+| `200` | Věc už s tímhle tagem propojená byla, nic se nezměnilo. |
+
+```json
+{ "id": 4, "tag_id": 1, "kind": "user", "external_id": "123456789012345678" }
+```
+
+**Chyby:**
+
+| Status | Význam |
+|---|---|
+| `400` | Neplatné `tag_id`, `kind` nebo `external_id`; tag má jinou kategorii, než druh propojení vyžaduje; člověk není v `discord_members`. |
+| `401` | Nepřihlášený. |
+| `404` | Tag neexistuje. |
+| `409` | Věc už patří jinému tagu (bez `force`). Odpověď obsahuje i ten tag, aby se FE mohl zeptat „Přesunout z tagu X?“: `{"error": "…", "tag": {"id": 5, "label": "Pepa"}}`. Taky když stejnou věc ve stejnou chvíli propojil někdo jiný (bez `tag`). |
+| `500` | Propojení se nepodařilo uložit. |
+
+#### `DELETE /api/tag/link?id=<id>`
+
+Zruší jedno propojení (`id` z `links[].id`). Tag zůstane.
+
+**Auth:** ano
+
+**Úspěch `200`:**
+
+```json
+{ "message": "Propojení bylo zrušeno.", "id": 4 }
+```
+
+**Chyby:** `400` (chybí `id`), `401`, `404` (propojení neexistuje).
+
+### 10.8 `GET /api/tag/migrate?from=<id>&to=<id>`
+
+Náhled přesunu klipů z tagu `from` do tagu `to`. Nic nemění.
+
+**Auth:** ano
+
+**Úspěch `200`:**
+
+```json
+{ "source_clips": 2, "target_clips": 6, "target_clips_after": 8 }
+```
+
+- `source_clips` = kolik klipů má zdrojový tag (ty se přesunou).
+- `target_clips` = kolik klipů má cílový tag teď.
+- `target_clips_after` = kolik jich bude mít po přesunu (klip s oběma tagy se počítá jednou).
+
+**Chyby:** `400` (chybí `from`/`to` nebo jsou stejné), `401`, `404` (jeden z tagů neexistuje).
+
+### 10.9 `POST /api/tag/migrate`
+
+Přesune klipy ze zdrojového tagu do cílového: každý klip se zdrojovým tagem dostane cílový a zdrojový ztratí. Vše v jedné transakci.
+
+**Auth:** ano
+
+**Body:**
+
+```json
+{ "from": 4, "to": 7 }
+```
+
+**Úspěch `200`:**
+
+```json
+{ "moved_clips": 2, "moved_links": 1 }
+```
+
+- Zdrojový tag zůstane (prázdný). Když ho uživatel chce smazat, FE potom zavolá `DELETE /api/tag?t=<from>`.
+- Propojení s Discordem se přesunou jen ta, která k cílovému tagu pasují (stejná kategorie; člověk jen když cílový tag ještě žádného nemá). Ostatní zůstanou u zdrojového tagu.
+
+**Chyby:** `400` (chybí `from`/`to` nebo jsou stejné), `401`, `404` (tag neexistuje), `500` (nic se nepřesunulo).
 
 ---
 
@@ -2004,6 +2164,9 @@ try {
 | Detail | `GET /api/tag?t=<id>` |
 | Upravit | `PUT /api/tag?t=<id>` |
 | Smazat | `DELETE /api/tag?t=<id>` |
+| Propojit s Discordem | `GET /api/discord/members`, `POST /api/tag/link`, `DELETE /api/tag/link?id=<id>` |
+| Přesunout klipy do jiného tagu | `GET /api/tag/migrate` (náhled), `POST /api/tag/migrate`, případně `DELETE /api/tag?t=<id>` |
+| Otagovat automaticky (upload, úprava klipu) | `POST /api/autotag` |
 
 ### 15.7 Share stránka
 
@@ -2224,6 +2387,9 @@ curl -sS \
 | `tags` | Tagy. `id`, `label`, `category`, `text_color`, `background_color`. |
 | `clips_tags` | Vazba klip–tag. `clip_id`, `tag_id`. |
 | `share_links` | Share tokeny. `id`, `clip_id`, `token`, `created_at`. |
+| `activity_reports` | Reporty od Discord bota. `id`, `reported_at`, `data` (jsonb). Starší než 5 dní maže trigger. |
+| `discord_members` | Kopie členů Discord serveru od bota. `discord_uid` primary key, `username`, `nickname`, `avatar_url`, `updated_at`. |
+| `tag_links` | Propojení tagu s Discordem. `id`, `tag_id` (→ `tags`, `ON DELETE CASCADE`), `kind`, `external_id`, `created_at`. |
 
 ### 17.2 Důležité DB předpoklady
 
@@ -2236,12 +2402,13 @@ curl -sS \
 - `clips.public_id` je UUID a je unikátní.
 - `clips.storage_key` je NOT NULL.
 - `share_links.token` je unikátní.
-- `tags.label` by měl být unikátní (backend spoléhá na `UniqueViolation` → `409`).
+- `tags.label` je unikátní bez ohledu na velikost písmen (index na `lower(label)`; backend spoléhá na `UniqueViolation` → `409`).
+- `tag_links` má unikátní dvojici `(kind, external_id)`: jedna věc patří nejvýš jednomu tagu.
 - `clips_tags` by měl mít unikátní dvojici `(clip_id, tag_id)`.
 
 ### 17.3 Env proměnné
 
-Proměnné se načítají v `config.py` z kořenového `.env` pomocí `load_dotenv(SCRIPT_DIR.parent / ".env", override=True)`. Pro změny CORS uprav `ALLOWED_CORS_ORIGINS` v `config.py`.
+Proměnné se načítají v `config.py` z kořenového `.env` pomocí `load_dotenv(SCRIPT_DIR.parent / ".env", override=True)`. Pro změny CORS uprav `ALLOWED_CORS_ORIGINS` v `config.py`. Nastavení auto-taggingu (`TAG_LINK_KINDS`, `AUTOTAG_IGNORED_GAMES`, `AUTOTAG_TAG_COLORS`) je přímo v `config.py`, ne v `.env`.
 
 | Proměnná | Povinná | Význam |
 |---|---|---|
@@ -2260,6 +2427,7 @@ Proměnné se načítají v `config.py` z kořenového `.env` pomocí `load_dote
 | `EMBED_PRESIGN_TTL` | ne | Platnost share stream/thumbnail URL, default `604800`. |
 | `EMBED_ACCENT_COLOR_PUBLIC` | ne | Barva embedu pro veřejný klip. |
 | `EMBED_ACCENT_COLOR_PRIVATE` | ne | Barva embedu pro soukromý klip. |
+| `BOT_API_TOKEN_HASH` | ne (bez ní jsou `/bot/*` vypnuté) | SHA-256 otisk klíče Discord bota (`bot/make_token.py`). |
 
 ### 17.4 Soubory, které musí existovat ve frontendu
 
@@ -2379,3 +2547,73 @@ Pokud v konkrétním Activity prostředí cookie nefunguje, je alternativou vrac
 - [ ] FE neočekává JSON z `/login`, `GET /callback`, `/s/<token>` ani z redirect endpointů.
 - [ ] FE naopak očekává JSON z `POST /callback`.
 - [ ] FE má fallback pro ne-JSON odpovědi (Cloudflare HTML).
+- [ ] Propojení tagu s Discordem: `links` z `GET /api/tags`, při `409` z `POST /api/tag/link` se ptá na přesun a posílá `force: true`.
+- [ ] Přesun klipů mezi tagy: nejdřív náhled `GET /api/tag/migrate`, pak `POST`; smazání zdrojového tagu je zvláštní `DELETE /api/tag`.
+- [ ] Auto-tagging posílá `discord_uid` autora klipu (ne přihlášeného) a vrácené tagy jen předvyplní; chybové kódy překládá přes `js/lang/`.
+
+
+---
+
+## 20. Discord bot a auto-tagging
+
+Discord bot (složka `bot/`) sleduje hlasové kanály jednoho serveru a posílá jejich stav na backend. Auto-tagging z těch reportů navrhuje tagy klipu. Podrobný návrh bota, JSON reportů a výpočet auto-taggingu je v `bot/README.md`.
+
+### 20.1 Autentizace bota
+
+- Bot posílá `Authorization: Bearer <BOT_API_TOKEN>`.
+- Backend zná jen SHA-256 otisk (`BOT_API_TOKEN_HASH` v `.env`) a porovná ho přes `hmac.compare_digest` (`bot_required` v `auth_helpers.py`).
+- Bez hlavičky, se špatným klíčem nebo bez nastaveného `BOT_API_TOKEN_HASH` vrací `401 {"error": "unauthenticated"}`.
+- Cookie `relace` se tu nepoužívá; bot nikdy nevolá `/api/*` a uživatelé nemůžou volat `/bot/*`.
+
+### 20.2 Endpointy pro bota
+
+| Metoda | Cesta | Body / odpověď |
+|---|---|---|
+| `POST` | `/bot/reportactivity` | Body `{"users": [{"discord_uid", "channel_id", "muted", "deafened", "games": [{"id", "name"}]}]}` (celý stav všech hlasových kanálů). Odpověď `200 {"ok": true}`. Čas doplní DB. |
+| `POST` | `/bot/members` | Body `{"members": [{"discord_uid", "username", "nickname", "avatar_url"}]}` (celý seznam, přepíše tabulku). `avatar_url` musí začínat `https://cdn.discordapp.com/`. Odpověď `200 {"ok": true, "members": 42}`. |
+| `GET` | `/bot/stats` | Odpověď `200 {"clips": 248}` (počet všech klipů, i soukromých). |
+
+Chyby: `400` (neplatný JSON nebo záznam, česká hláška v `error`), `401` (viz 20.1).
+
+### 20.3 `POST /api/autotag`
+
+Navrhne tagy pro klip: hru, kterou autor hrál, a lidi, kteří s ním byli ve voicu. Na klip nic neukládá; FE vrácené tagy jen předvyplní a uloží je s klipem. Chybějící tagy (pro hru nebo člověka) ale vytvoří a propojí hned.
+
+**Auth:** ano (cookie). Smí ho volat kdokoliv přihlášený, i pro cizí klip.
+
+**Body:**
+
+```json
+{
+  "discord_uid": "123456789012345678",
+  "start": "2026-11-27T18:24:00Z",
+  "end": "2026-11-27T18:25:00Z"
+}
+```
+
+- `discord_uid` = autor klipu (u úpravy klipu majitel, ne přihlášený).
+- `start`, `end` = ISO 8601 čas **s časovým pásmem** (`Z` nebo `+01:00`; bez pásma → `invalid_time`). Musí platit `start < end` a rozsah nejvýš 1 hodina.
+- Upload: `end` = datum změny souboru, `start` = `end − délka videa`. Úprava: `end` = `clipped_at`, `start` = `end − délka` (ořez se ignoruje).
+
+**Úspěch `200`:** tag objekty (bez `links`).
+
+```json
+{
+  "tags": [
+    { "id": 3, "label": "Valorant", "category": "games", "text_color": "#ffffff", "background_color": "#1d4ed8" },
+    { "id": 1, "label": "Petík", "category": "members", "text_color": "#ffffff", "background_color": "#6a3eff" }
+  ]
+}
+```
+
+Když nic nenajde (bot neběžel, rozsah je starší než 5 dní, autor nebyl ve voicu), vrátí `{"tags": []}`.
+
+**Chyby:** `error` je kód (ne česká věta), FE ho překládá (`autotag.error.<kód>` v `js/lang/`).
+
+| Status | `error` | Význam |
+|---|---|---|
+| `400` | `invalid_discord_uid` | `discord_uid` není Discord ID. |
+| `400` | `invalid_time` | `start` nebo `end` chybí nebo není platný čas. |
+| `400` | `invalid_range` | `start >= end` nebo rozsah delší než 1 hodina. |
+| `401` | | Nepřihlášený. |
+| `500` | `autotagging_failed` | Chyba při hledání nebo vytváření tagů. |

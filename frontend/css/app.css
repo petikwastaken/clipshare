@@ -255,7 +255,6 @@ h1, h2, h3, p { margin: 0; }
 .app[data-sidebar="icons"] .sidebar-brand { padding: 0 6px; }
 .app[data-sidebar="icons"] .brand-full { display: none; }
 .app[data-sidebar="icons"] .brand-mark { display: block; }
-.app[data-sidebar="icons"] .nav-label { display: none; }
 .app[data-sidebar="icons"] .nav-item { justify-content: center; padding: 0; }
 .app[data-sidebar="icons"] .nav-text {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
@@ -281,10 +280,6 @@ h1, h2, h3, p { margin: 0; }
 }
 
 .nav { display: flex; flex-direction: column; gap: var(--space-1); }
-.nav-label {
-  padding: 0 var(--space-3); margin-bottom: var(--space-1);
-  font-size: var(--text-caption); font-weight: 500; color: var(--color-text-muted);
-}
 .nav-item {
   display: flex; align-items: center; gap: var(--space-3);
   height: 40px; padding: 0 var(--space-3);
@@ -1755,44 +1750,49 @@ a.person-row:hover { border-color: var(--color-border-hover); }
 .field-label-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
 .field-label-row > label { font-size: var(--text-label); font-weight: 600; }
 /* ---- Auto-tagging: „kouzelné“ tlačítko v liště výběru tagů ----
-   Duhový obrys (fialová značky → žlutá), který pomalu proudí, třpytivá ikona
-   a při hledání přelétající odlesk. Výsledek se ukáže přímo v textu. */
+   Vpravo od hledání. Normálně jen ikona v proudícím duhovém obrysu
+   (fialová značky → žlutá). Při najetí myší / fokusu se roztáhne a ukáže
+   popisek, při hledání a výsledku („Přidány 3 tagy“) zůstane roztažené. */
 .autotag-status { display: flex; align-items: flex-start; gap: var(--space-2); margin: 0; font-size: var(--text-small); color: var(--color-warning); }
 .autotag-status .icon-sm { flex: none; margin-top: 2px; }
 .btn-magic {
   --magic: linear-gradient(110deg, #7C5CFF, #A894FF 30%, #EFE521 50%, #A894FF 70%, #7C5CFF);
-  position: relative; overflow: hidden; flex: none;
-  border: 1px solid transparent;
-  /* Vnitřek: jemný fialový nádech přes plochu, obrys: proudící --magic. */
+  flex: none; gap: 0; padding: 0; min-width: 40px;
+  border: 1px solid transparent; border-radius: var(--radius-md);
+  /* Vnitřek: obyčejná plocha, obrys: proudící --magic. */
   background:
-    linear-gradient(135deg, rgba(124, 92, 255, .16), rgba(239, 229, 33, .05)) padding-box,
     linear-gradient(var(--color-surface), var(--color-surface)) padding-box,
     var(--magic) border-box;
-  background-size: 100% 100%, 100% 100%, 250% 100%;
+  background-size: 100% 100%, 250% 100%;
   color: var(--color-text);
   animation: magic-flow 6s linear infinite;
   transition: box-shadow var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard);
 }
-.btn-magic .icon-sm { color: #C9BCFF; filter: drop-shadow(0 0 4px rgba(168, 148, 255, .7)); }
-.btn-magic-label { position: relative; z-index: 1; }
-.btn-magic:hover:not(:disabled) { box-shadow: 0 0 0 3px rgba(124, 92, 255, .18), 0 0 18px rgba(168, 148, 255, .35); }
-.btn-magic:hover:not(:disabled) .icon-sm { animation: magic-twinkle 900ms var(--ease-out); }
-.btn-magic:active:not(:disabled) { transform: scale(.97); }
-/* Hledá: odlesk přes tlačítko, obrys proudí rychleji. */
-.btn-magic[data-state="busy"] { animation-duration: 1.6s; cursor: progress; opacity: 1; }
-.btn-magic[data-state="busy"]::after {
-  content: ""; position: absolute; inset: 0; pointer-events: none;
-  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, .16) 50%, transparent 70%);
-  transform: translateX(-100%); animation: magic-sweep 1.2s var(--ease-standard) infinite;
+/* Ikona (nebo spinner) ve čtverci 38 × 38, aby sbalené tlačítko bylo čtvercové. */
+.btn-magic-icon { display: grid; place-items: center; width: 38px; height: 100%; flex: none; }
+.btn-magic-icon .icon-sm { color: #C9BCFF; filter: drop-shadow(0 0 4px rgba(168, 148, 255, .7)); }
+/* Popisek: sbalený na nulovou šířku (čtečka obrazovky ho přečte i tak). */
+.btn-magic-label {
+  max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap;
+  transition: max-width var(--motion-enter) var(--ease-out), padding var(--motion-enter) var(--ease-out), opacity var(--motion-normal) var(--ease-standard);
 }
+.btn-magic:hover .btn-magic-label,
+.btn-magic:focus-visible .btn-magic-label,
+.btn-magic[data-state="busy"] .btn-magic-label,
+.btn-magic[data-state="done"] .btn-magic-label { max-width: 240px; opacity: 1; padding-right: 14px; }
+.btn-magic:hover:not(:disabled) { box-shadow: 0 0 0 3px rgba(124, 92, 255, .18), 0 0 18px rgba(168, 148, 255, .35); }
+.btn-magic:hover:not(:disabled) .btn-magic-icon .icon-sm { animation: magic-twinkle 900ms var(--ease-out); }
+.btn-magic:active:not(:disabled) { transform: scale(.97); }
+/* Hledá: obrys proudí rychleji. */
+.btn-magic[data-state="busy"] { animation-duration: 1.6s; cursor: progress; opacity: 1; }
 /* Hotovo: krátce zazáří. */
 .btn-magic[data-state="done"] { animation: magic-flow 6s linear infinite, magic-glow 1.4s var(--ease-out); }
-.btn-magic[data-state="done"] .icon-sm { color: var(--color-accent); filter: drop-shadow(0 0 6px rgba(239, 229, 33, .8)); }
-@keyframes magic-flow { to { background-position: 0 0, 0 0, 250% 0; } }
-@keyframes magic-sweep { to { transform: translateX(100%); } }
+.btn-magic[data-state="done"] .btn-magic-icon .icon-sm { color: var(--color-accent); filter: drop-shadow(0 0 6px rgba(239, 229, 33, .8)); }
+@keyframes magic-flow { to { background-position: 0 0, 250% 0; } }
 @keyframes magic-twinkle { 40% { transform: scale(1.25) rotate(18deg); } }
 @keyframes magic-glow { 30% { box-shadow: 0 0 0 4px rgba(239, 229, 33, .22), 0 0 26px rgba(239, 229, 33, .45); } }
 @media (prefers-reduced-motion: reduce) {
   .btn-magic, .btn-magic[data-state="done"] { animation: none; }
-  .btn-magic[data-state="busy"]::after, .btn-magic:hover .icon-sm { animation: none; }
+  .btn-magic:hover .btn-magic-icon .icon-sm { animation: none; }
+  .btn-magic-label { transition: none; }
 }

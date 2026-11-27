@@ -330,32 +330,40 @@ $("tag-form").addEventListener("submit", async (e) => {
   if (!st || st.busy) return;
   const label = st.labelInput.value.trim();
   if (!label) { st.setError(tx("tagdlg.err.empty")); st.labelInput.focus(); return; }
-  st.setBusy(true);
-  const body = JSON.stringify({
+  const fields = {
     label, category: st.category,
     text_color: textColorFor(st.color),
     background_color: st.color,
-  });
+  };
+  const body = JSON.stringify(fields);
+
+  // Úprava existujícího tagu je okamžitá: změnu hned ukážeme, dialog
+  // zavřeme a uložíme na pozadí. Volající ukáže toast „Tag upraven“.
+  // Když uložení selže, vrátíme původní tag a ukážeme chybový toast.
+  if (st.tag) {
+    saveTagInBackground(st.tag, fields, body, st.links);
+    st.result = { ...st.tag, ...fields };
+    tagDialog.close();
+    return;
+  }
+
+  // Nový tag ještě nemá ID (to přidělí backend), proto na uložení počkáme.
+  st.setBusy(true);
   try {
-    const saved = st.tag
-      ? await api(`/api/tag?t=${encodeURIComponent(st.tag.id)}`, { method: "PUT", body })
-      : await api("/api/tags", { method: "POST", body });
-    // Uložení tagu propojení nevrací: zatím necháme původní, níž se načtou znovu.
-    saved.links = st.tag?.links || [];
+    const saved = await api("/api/tags", { method: "POST", body });
+    saved.links = [];
     upsertTag(saved);
     st.result = saved;
 
     // Propojení s Discordem se ukládají až k uloženému tagu (nový tag
     // do té doby nemá ID). Když selžou, tag uložený zůstane.
-    let reload = !st.tag || saved.category !== st.tag.category; // backend mohl propojení smazat
     try {
-      if (await st.links.apply(saved.id)) reload = true;
+      await st.links.apply(saved.id);
     } catch (err) {
       if (err.status === 401) return;
       toast(tx("taglink.err", { msg: err.message }), "error");
-      reload = true;
     }
-    if (reload) loadTags(true);
+    loadTags(true); // načte propojení nového tagu
 
     st.busy = false;
     tagDialog.close();
@@ -363,11 +371,41 @@ $("tag-form").addEventListener("submit", async (e) => {
     if (err.status === 401) return;
     st.setBusy(false);
     if (err.status === 409) st.setError(tx("tagdlg.err.exists"));
-    else if (err.status === 404 && st.tag) { st.setError(tx("tags.goneMeanwhile")); loadTags(true); }
     else st.setError(tx("tagdlg.err.save", { msg: err.message }));
     st.labelInput.focus();
   }
 });
+// Uložení upraveného tagu na pozadí (dialog už je zavřený).
+//   original = tag před úpravou (pro vrácení při chybě),
+//   fields   = nové hodnoty, links = editor propojení s Discordem.
+async function saveTagInBackground(original, fields, body, links) {
+  upsertTag({ ...original, ...fields }); // ukázat hned všude (seznamy, klipy)
+  try {
+    const saved = await api(`/api/tag?t=${encodeURIComponent(original.id)}`, { method: "PUT", body });
+    // Uložení tagu propojení nevrací: zatím necháme původní, níž se načtou znovu.
+    saved.links = original.links || [];
+    upsertTag(saved);
+  } catch (err) {
+    if (err.status === 401) return;
+    if (err.status === 404) { toast(tx("tags.goneMeanwhile"), "error"); loadTags(true); return; }
+    upsertTag(original);
+    const msg = err.status === 409 ? tx("tagdlg.err.exists") : tx("tagdlg.err.save", { msg: err.message });
+    toast(msg, "error");
+    return;
+  }
+
+  // Propojení s Discordem až po uložení tagu. Když selžou, tag uložený zůstane.
+  let reload = fields.category !== original.category; // backend mohl propojení smazat
+  try {
+    if (await links.apply(original.id)) reload = true;
+  } catch (err) {
+    if (err.status === 401) return;
+    toast(tx("taglink.err", { msg: err.message }), "error");
+    reload = true;
+  }
+  if (reload) loadTags(true);
+}
+
 tagDialog.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => { if (!tagDlg?.busy) tagDialog.close(); }));
 
 // Smazání tagu přímo z dialogu úprav (potvrzení se zeptá, kolika klipů se týká).
