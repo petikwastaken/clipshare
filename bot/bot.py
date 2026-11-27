@@ -6,7 +6,7 @@ Co dělá:
      které lidé v kanálech hrají (jen hry, ne Spotify apod.). Při změně pošle
      stav všech hlasových kanálů na backend (POST /bot/reportactivity).
   2. Posílá seznam členů serveru (POST /bot/members) při startu a při změně.
-  3. Má příkaz /clipshare, který odpoví statickou zprávou.
+  3. Má příkaz /clipshare: co je Clipshare, počet klipů (GET /bot/stats) a odkaz.
 Obojí odesílá nejvýš jednou za 15 s.
 
 Spuštění (ze složky bot/):
@@ -208,13 +208,44 @@ async def on_user_update(before: discord.User, after: discord.User):
 # ==============================================================================
 # Příkaz /clipshare
 # ==============================================================================
+def clips_text(count: int) -> str:
+    """Věta o počtu klipů česky: „je 1 klip“, „jsou 3 klipy“, „je 248 klipů“."""
+    if count == 1:
+        return "je **1 klip**"
+    if 2 <= count <= 4:
+        return f"jsou **{count} klipy**"
+    return f"je **{count} klipů**"
+
+
 @bot.tree.command(name="clipshare", description="Co je Clipshare a kde ho najdeš")
 async def clipshare_command(interaction: discord.Interaction):
-    await interaction.response.send_message(
-        "**Clipshare** – nejlepší způsob, jak sdílet klipy s partou.\n"
-        f"Nahraj klip a pošli odkaz: {config.CLIPSHARE_URL}"
+    """Zpráva pro členy serveru: proč Clipshare, co umí, kolik je tam klipů a odkaz."""
+    # Počet klipů se načítá z backendu. Discord chce odpověď do 3 s,
+    # proto nejdřív „Bot přemýšlí…“ a zprávu pošleme až potom.
+    await interaction.response.defer()
+    stats = await bot.backend.get_stats()
+
+    description = (
+        "**Každý clutch, fail i hláška na jednom místě.**\n"
+        "Klipy v chatu zapadnou. Na Clipshare je najdeš i za rok "
+        "podle hry, lidí nebo akce.\n\n"
+        "Nahraj klip, nech ho otagovat (bot ví, kdo s tebou hrál a co) "
+        "a pošli kamarádům odkaz."
+    )
+    if stats and isinstance(stats.get("clips"), int):
+        description += f"\n\n📼 Na Clipshare už {clips_text(stats['clips'])}."
+
+    embed = discord.Embed(
+        title="Clipshare",
+        description=description,
+        color=discord.Color(0xF2EA00),  # žlutá z brandu Clipshare
     )
 
+    # Tlačítko s odkazem na web (Discord ho otevře v prohlížeči).
+    view = discord.ui.View()
+    view.add_item(discord.ui.Button(label="Otevřít Clipshare", url=config.CLIPSHARE_URL))
+
+    await interaction.followup.send(embed=embed, view=view)
 
 if __name__ == "__main__":
     # log_handler=None: logování už jsme nastavili výše přes basicConfig.

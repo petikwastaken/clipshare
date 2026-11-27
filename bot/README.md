@@ -79,6 +79,14 @@ Bot ho pošle při startu a při každé změně členů (příchod, odchod, zm�
 - `nickname` = jméno na serveru (přezdívka → globální jméno → username).
 - `avatar_url` je vždy adresa na `cdn.discordapp.com` (backend jinou nepřijme).
 
+## `GET /bot/stats`
+
+Bot se ptá při příkazu `/clipshare` (odpověď do 2 s, jinak se zpráva pošle bez statistik):
+
+```json
+{ "clips": 248 }
+```
+
 ## Autentizace bota
 
 ### Princip
@@ -127,15 +135,27 @@ Proč jedna tabulka s jsonb a ne řádek na člověka: report, kdy nikdo není v
 
 ### Auto-tagging klipu
 
-Spouští ho tlačítko **„Otagovat automaticky“** u tagů v okně nahrávání (`POST /api/autotag`, kód v `backend/autotag.py`). Tagy se jen předvyplní, uživatel je může odebrat.
+Tlačítko **„Otagovat automaticky“** v okně nahrávání i v úpravě klipu (`frontend/js/autotag.js`) volá `POST /api/autotag` (`backend/autotag.py`):
 
-Okno klipu je `[konec − délka, konec]`, konec = datum změny souboru (okamžik uložení klipu). Počítá se z reportů v okně a posledního reportu před ním (nejvýš 10 minut starého), **podle času** (ne podle počtu reportů):
+```json
+{ "discord_uid": "<autor klipu>", "start": "2026-11-27T18:24:00Z", "end": "2026-11-27T18:25:00Z" }
+→ { "tags": [ { "id": 7, "label": "VALORANT", "category": "games", ... }, ... ] }
+```
 
-1. Kandidáti = lidé ve stejném kanálu jako autor (v každém úseku podle toho, kde byl autor).
-2. Hra autora = hra, kterou hrál nejdéle (kromě `AUTOTAG_IGNORED_GAMES` v `config.py`).
-3. Hrál hru G → tag G + kandidáti, kteří G kdykoliv hráli. Nehrál nic → kandidáti, kteří měli aspoň chvíli zapnutý mikrofon. Autor dostane svůj tag vždy.
-4. Tag se hledá přes `tag_links`, pak podle názvu ve stejné kategorii (a propojí se), jinak se vytvoří (barvy `AUTOTAG_TAG_COLORS`). Stejný název v jiné kategorii → přeskočí se.
-5. Bez reportů → „bot nic nehlásil“. Autor nebyl ve voicu → „nebyl jsi ve voicu“.
+- Okno nahrávání: autor = kdo nahrává, `end` = datum změny souboru, `start` = `end − délka videa`.
+- Úprava klipu (kdokoliv): autor = majitel klipu, `end` = `clipped_at`, `start` = `end − délka`. Ořez se ignoruje.
+- Vrácené tagy se jen předvyplní, uloží se s klipem. Chybějící tagy endpoint vytvoří a propojí hned.
+
+Výpočet (podle času, ne podle počtu reportů):
+
+1. Reporty v rozsahu + poslední report před ním (nejvýš 6 minut starý; bot posílá stav aspoň každých 5 minut).
+2. Každý report platí do dalšího → úseky. Úseky, kdy autor nebyl ve voicu, se přeskočí.
+3. Hra = ta, kterou autor hrál nejdéle (bez `AUTOTAG_IGNORED_GAMES`); při shodě ta hraná později.
+4. Lidé = kdo byl ve stejném kanálu jako autor ve stejném úseku (při přechodu do jiného kanálu z obou).
+5. Hrál hru G → lidé, kteří G hráli. Nehrál nic → lidé, kteří aspoň chvíli měli zapnutý mikrofon. Autor vždy.
+6. Tag: propojený → stejný název ve stejné kategorii a nepatří nikomu jinému (propojí se) → nový. Jinak se tiše přeskočí.
+
+Nic nenalezeno (bot neběžel, starší než 5 dní, autor nebyl ve voicu) → prázdný seznam, FE ukáže „Přidáno 0 tagů“.
 
 ## Nastavení v Discordu
 

@@ -8,6 +8,24 @@
 // ========================================================================
 const editDialog = $("edit");
 const editTags = createTagPicker($("edit-tags"), "edit-tags", { collapsible: true, flat: true });
+
+// Auto-tagging (js/autotag.js): klip už je v DB, takže autor = majitel klipu
+// (může ho spustit kdokoliv), konec = datum klipu, začátek = konec − délka.
+const editAutotag = setupAutotagButton({
+  button: $("edit-autotag"),
+  status: $("edit-autotag-status"),
+  picker: editTags,
+  getRequest() {
+    const clip = ed.clip;
+    if (!clip) return null;
+    const owner = clip.owner_discord_uid ?? clip.owner?.discord_uid;
+    const end = new Date(clip.clipped_at);
+    const duration = Number(clip.duration);
+    if (!owner || isNaN(end) || !(duration > 0)) return { error: tx("autotag.noClipData") };
+    const start = new Date(end.getTime() - duration * 1000);
+    return { discord_uid: String(owner), start: start.toISOString(), end: end.toISOString() };
+  },
+});
 const ed = { clip: null, initial: null, thumb: null, previewUrl: null, busy: false, returnFocus: null };
 
 function editSnapshot() {
@@ -87,6 +105,7 @@ function openEditClip(clip, returnFocus = null, opts = {}) {
   syncVisHint(editDialog);
   editTags.reset();
   editTags.setSelected(clip.tags || []);
+  editAutotag.reset();
   renderPlayerMeta(clip, $("edit-meta"));
   $("edit-title-error").hidden = true;
   $("edit-title-input").removeAttribute("aria-invalid");

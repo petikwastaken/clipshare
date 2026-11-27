@@ -27,68 +27,28 @@ let upItemSeq = 0;
 
 const activeItem = () => up.items.find((i) => i.id === up.activeId) || null;
 
-// ---- Auto-tagging ---------------------------------------------------------
-// Tlačítko „Otagovat automaticky“ u tagů: backend podle reportů z Discord bota
-// zjistí, co autor v době klipu hrál a kdo s ním byl ve voicu, a vrátí tagy
-// (chybějící rovnou vytvoří). Tady se jen přidají do výběru, uživatel je může
-// odebrat. Čas klipu = datum změny souboru (konec nahrávky), okno = délka videa.
-const autotagBtn = $("up-autotag");
-const autotagStatus = $("up-autotag-status");
-
-function setAutotagStatus(text, type = "info") {
-  autotagStatus.hidden = !text;
-  autotagStatus.className = `autotag-status is-${type}`;
-  autotagStatus.replaceChildren(...(text ? [icon(type === "error" ? "alert" : "sparkles", "icon-sm"), text] : []));
-}
-
-function setAutotagBusy(busy) {
-  autotagBtn.disabled = busy;
-  autotagBtn.replaceChildren(...(busy
-    ? [el("span", { class: "spinner", "aria-hidden": "true" }), tx("autotag.working")]
-    : [icon("sparkles", "icon-sm"), tx("autotag.button")]));
-}
-
-autotagBtn.title = tx("autotag.title");
-autotagBtn.addEventListener("click", async () => {
-  const item = activeItem();
-  if (!item) return;
-  if (!item.duration) { setAutotagStatus(tx("autotag.waitDuration"), "error"); return; }
-  const { clipped_at: clippedAt } = clippedAtFromFile(item.file);
-  if (!clippedAt) { setAutotagStatus(tx("autotag.noTime"), "error"); return; }
-
-  setAutotagBusy(true);
-  setAutotagStatus("");
-  try {
-    const data = await api("/api/autotag", {
-      method: "POST",
-      body: JSON.stringify({ clipped_at: clippedAt, duration: item.duration }),
-    });
-    if (activeItem() !== item) return; // mezitím přepnul na jiný klip
-
-    if (data.reason === "no_reports") { setAutotagStatus(tx("autotag.noReports"), "error"); return; }
-    if (data.reason === "not_in_voice") { setAutotagStatus(tx("autotag.notInVoice"), "error"); return; }
-
-    // Nové tagy musí znát i seznam tagů (výběr podle něj vykresluje štítky).
-    if (data.created?.length) await loadTags(true);
-
-    const current = upTags.getSelectedTags();
-    const added = (data.tags || []).filter((t) => !current.some((c) => c.id === t.id));
-    upTags.setSelected([...current, ...added]);
-    syncFormToItem(item);
-    renderMoreHints(item);
+// ---- Auto-tagging (js/autotag.js) -------------------------------------------
+// Klip ještě nemusí být nahraný: autor = ten, kdo nahrává, konec = datum
+// změny souboru (kdy se klip uložil), začátek = konec − délka videa.
+const upAutotag = setupAutotagButton({
+  button: $("up-autotag"),
+  status: $("up-autotag-status"),
+  picker: upTags,
+  getRequest() {
+    const item = activeItem();
+    if (!item) return null;
+    if (!item.duration) return { error: tx("autotag.waitDuration") };
+    const { clipped_at: clippedAt } = clippedAtFromFile(item.file);
+    if (!clippedAt) return { error: tx("autotag.noTime") };
+    const end = new Date(clippedAt);
+    const start = new Date(end.getTime() - item.duration * 1000);
+    return { discord_uid: state.user.id, start: start.toISOString(), end: end.toISOString() };
+  },
+  onApplied() {
+    const item = activeItem();
+    if (item) { syncFormToItem(item); renderMoreHints(item); }
     renderUploadFooter();
-
-    if (!data.tags?.length) setAutotagStatus(tx("autotag.nothing"), "error");
-    else if (!added.length) setAutotagStatus(tx("autotag.allThere"));
-    else setAutotagStatus(data.game
-      ? tx("autotag.addedGame", { n: added.length, game: data.game })
-      : tx("autotag.added", { n: added.length }), "success");
-  } catch (err) {
-    if (err.status === 401) return;
-    setAutotagStatus(tx("autotag.err", { msg: err.message }), "error");
-  } finally {
-    setAutotagBusy(false);
-  }
+  },
 });
 const uploadsRunning = () => up.items.some((i) => i.state === "queued" || i.state === "uploading" || i.state === "saving");
 const needsDescription = (i) => !i.described && i.state !== "done";
@@ -679,7 +639,7 @@ function setActive(id, { focusTitle = false } = {}) {
   syncVisHint(uploadDialog);
   upTags.reset();
   upTags.setSelected(item.tags);
-  setAutotagStatus(""); // hláška auto-taggingu patří k předchozímu klipu
+  upAutotag.reset(); // hláška auto-taggingu patří k předchozímu klipu
   $("up-title-error").hidden = true;
   $("up-title").removeAttribute("aria-invalid");
   $("up-thumb-error").hidden = true;

@@ -221,6 +221,27 @@ class Backend:
         self.members.session = session
         self.session = session
 
+    async def get_stats(self) -> dict | None:
+        """Statistiky z backendu (GET /bot/stats), např. {"clips": 248}.
+
+        Volá se při příkazu /clipshare. Když backend neodpoví do 2 s,
+        vrátí None a zpráva se pošle bez statistik.
+        """
+        try:
+            async with self.session.get(
+                f"{config.BACKEND_URL}/bot/stats",
+                ssl=not config.DEV_MODE,
+                allow_redirects=False,
+                timeout=aiohttp.ClientTimeout(total=2),
+            ) as response:
+                if response.status != 200:
+                    log.warning("Backend odmítl /bot/stats (%s)", response.status)
+                    return None
+                return await response.json()
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as error:
+            log.warning("Statistiky se nepodařilo načíst: %s", error)
+            return None
+
     async def close(self):
         if self.session:
             await self.session.close()

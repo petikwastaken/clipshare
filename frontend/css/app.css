@@ -1752,3 +1752,5 @@ a.person-row:hover { border-color: var(--color-border-hover); }
 .autotag-status .icon-sm { flex: none; margin-top: 2px; }
 .autotag-status.is-success { color: var(--color-success); }
 .autotag-status.is-error { color: var(--color-warning); }
+.edit-autotag { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-top: calc(var(--space-2) * -1); }
+.edit-autotag .btn { margin-left: -10px; }

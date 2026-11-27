@@ -209,3 +209,19 @@ TAG_LINK_KINDS = {
     "game":      {"category": "games",   "one_per_tag": False},  # ID hry na Discordu
     "game_name": {"category": "games",   "one_per_tag": False},  # název hry malými písmeny
 }
+
+# ==============================================================================
+# Auto-tagging (autotag.py)
+# ==============================================================================
+# Hry, které auto-tagging ignoruje (běží na pozadí, nejde o hraní).
+# Shoda podle ID hry na Discordu ("id") nebo podle názvu bez ohledu na
+# velikost písmen ("name"). Stačí vyplnit jedno z nich.
+AUTOTAG_IGNORED_GAMES = [
+    {"id": None, "name": "Wallpaper Engine"},
+]
+
+# Barvy tagů, které auto-tagging vytvoří (stejné jako výchozí barvy na webu).
+AUTOTAG_TAG_COLORS = {
+    "members": {"text": "#ffffff", "background": "#6a3eff"},
+    "games": {"text": "#ffffff", "background": "#1d4ed8"},
+}

@@ -160,3 +160,12 @@ def members_update():
             )
 
     return jsonify({"ok": True, "members": len(rows)}), 200
+
+@bp.route("/bot/stats", methods=["GET"])
+@bot_required
+def stats():
+    """Statistiky pro příkaz /clipshare v Discordu: kolik je na Clipshare klipů."""
+    with config.pool.connection() as c:
+        row = c.execute("SELECT count(*) AS clips FROM clips").fetchone()
+
+    return jsonify({"clips": row["clips"]}), 200
