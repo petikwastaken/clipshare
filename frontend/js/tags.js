@@ -144,7 +144,10 @@ function renderCategorySeg(box, tags, current, onPick) {
   if (focused) box.querySelector(`[data-cat="${focused}"]`)?.focus();
 }
 
-function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat = false } = {}) {
+// barExtra: prvky (např. tlačítko auto-taggingu), které patří do lišty
+// s hledáním. Jsou vidět jen při úpravě tagů (u skládací varianty až po rozbalení).
+// belowBar: prvky hned pod lištou (např. chybová hláška auto-taggingu).
+function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat = false, barExtra = [], belowBar = [] } = {}) {
   const selected = new Set();
   const known = new Map();  // tagy předané přes setSelected (než se načte seznam)
   let query = "";
@@ -168,7 +171,8 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
   const list = el("div", { class: "tag-list", id: `${idPrefix}-list`, role: "group", "aria-label": tx("tags.picker.available") });
   const hint = el("p", { class: "hint", id: `${idPrefix}-hint` });
   const panel = el("div", { class: "tag-picker-panel", id: `${idPrefix}-panel` }, [
-    el("div", { class: "tag-picker-bar" }, [el("div", { class: "tag-search" }, [icon("search", "icon-sm"), search]), manageBtn]),
+    el("div", { class: "tag-picker-bar" }, [el("div", { class: "tag-search" }, [icon("search", "icon-sm"), search]), ...barExtra, manageBtn]),
+    ...belowBar,
     list,
     hint,
   ]);

@@ -233,7 +233,7 @@ async def clipshare_command(interaction: discord.Interaction):
         "a pošli kamarádům odkaz."
     )
     if stats and isinstance(stats.get("clips"), int):
-        description += f"\n\n📼 Na Clipshare už {clips_text(stats['clips'])}."
+        description += f"\n\n<:clipshare:1575953056334483587> Na Clipshare už {clips_text(stats['clips'])}."
 
     embed = discord.Embed(
         title="Clipshare",

@@ -8,6 +8,7 @@ from flask import Flask, jsonify, redirect, request
 from flask_cors import CORS
 import ssl
 
+import autotag
 import clips
 import bot
 import config
@@ -30,6 +31,7 @@ app.config.update(
 CORS(app, origins=config.ALLOWED_CORS_ORIGINS, supports_credentials=True)
 
 for blueprint in (
+    autotag.bp,
     users.bp,
     clips.bp,
     bot.bp,

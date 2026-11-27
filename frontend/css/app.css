@@ -433,7 +433,10 @@ h1, h2, h3, p { margin: 0; }
   font-size: var(--text-caption); font-weight: 500;
   background: var(--color-elevated); color: var(--color-text-secondary);
   max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  /* Tenký obrys z barvy textu tagu: na tmavém tagu světlejší, na světlém tmavší. */
+  box-shadow: var(--tag-ring);
 }
+:root { --tag-ring: inset 0 0 0 1px color-mix(in srgb, currentColor 24%, transparent); }
 
 .clip-actions { flex: none; display: flex; margin-top: -6px; margin-right: -8px; }
 
@@ -670,6 +673,7 @@ dialog.modal.modal-sm { width: min(480px, calc(100% - 32px)); }
 /* ---- Picker: správa tagů ---- */
 .tag-picker-bar { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .tag-picker-bar .tag-search { flex: 1 1 220px; }
+.tag-picker-bar .btn-magic { height: 40px; }
 .tag-manage-row {
   display: inline-flex; align-items: center; gap: 2px; max-width: 100%;
   height: 34px; padding: 0 2px 0 3px;
@@ -897,7 +901,7 @@ dialog.is-swapping .clip-side-body, dialog.is-swapping .cp-stage { animation: fa
 
 /* ---- Detail klipu: video vlevo, popis vpravo ---- */
 dialog.clip-dialog {
-  width: min(1240px, calc(100% - 32px));
+  width: min(1480px, calc(100% - 32px));
   max-height: calc(100vh - 32px);
   padding: 0; overflow: hidden;
   border: 1px solid var(--color-border); border-radius: var(--radius-xl);
@@ -905,10 +909,10 @@ dialog.clip-dialog {
 }
 dialog.clip-dialog[open] { display: block; }
 .clip-layout {
-  display: grid; grid-template-columns: minmax(0, 1fr) 360px;
+  display: grid; grid-template-columns: minmax(0, 1fr) 400px;
   max-height: calc(100vh - 34px); min-height: 0;
 }
-.clip-dialog-edit .clip-layout { grid-template-columns: minmax(0, 1fr) 400px; }
+.clip-dialog-edit .clip-layout { grid-template-columns: minmax(0, 1fr) 460px; }
 .modal form.clip-layout { display: grid; }
 .clip-media { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--color-sidebar); overflow-y: auto; }
 .clip-media .cp-stage { max-height: calc(100vh - 220px); }
@@ -1127,8 +1131,8 @@ dialog.is-closing .kbd-hud { opacity: 0; transition: opacity 120ms var(--ease-in
 }
 
 /* ---- Nahrávání: více klipů = svislé taby vlevo ---- */
-dialog.upload-dialog { width: min(720px, calc(100% - 32px)); transition: width 320ms var(--ease-out); }
-dialog.upload-dialog.is-multi { width: min(1000px, calc(100% - 32px)); }
+dialog.upload-dialog { width: min(880px, calc(100% - 32px)); transition: width 320ms var(--ease-out); }
+dialog.upload-dialog.is-multi { width: min(1180px, calc(100% - 32px)); }
 .up-layout {
   display: grid; grid-template-columns: 0px minmax(0, 1fr);
   flex: 1; min-height: 0; max-height: calc(100vh - 34px);
@@ -1253,6 +1257,7 @@ dialog:not(.is-multi) .up-tabs { border-right-width: 0; }
   border-radius: var(--radius-full);
   background: var(--color-surface); color: var(--color-text);
   font-size: var(--text-small); font-weight: 500;
+  box-shadow: var(--tag-ring);
 }
 .tag-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tag-chip button {
@@ -1316,7 +1321,8 @@ dialog:not(.is-multi) .up-tabs { border-right-width: 0; }
   display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2);
   padding: 10px; min-height: 56px; max-height: 208px; overflow-y: auto;
 }
-.tag-col-body > * { max-width: 100%; }
+/* flex-shrink: 0 → při hodně tazích se štítky nesmáčknou, sloupec se začne rolovat. */
+.tag-col-body > * { max-width: 100%; flex-shrink: 0; }
 .tag-col-empty { color: var(--color-text-muted); font-size: var(--text-small); }
 .tag-group h4 {
   margin: 0 0 var(--space-2);
@@ -1334,7 +1340,7 @@ dialog:not(.is-multi) .up-tabs { border-right-width: 0; }
 }
 .tag-option > .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tag-option:hover { filter: brightness(1.15); }
-.tag-option[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--color-surface), 0 0 0 4px var(--color-primary-tint); }
+.tag-option[aria-pressed="true"] { box-shadow: var(--tag-ring), 0 0 0 2px var(--color-surface), 0 0 0 4px var(--color-primary-tint); }
 .tag-option:focus-visible { outline-offset: 6px; }
 .tag-list-empty { color: var(--color-text-secondary); font-size: var(--text-small); padding: var(--space-2) 0; }
 .tag-create-btn {
@@ -1748,9 +1754,45 @@ a.person-row:hover { border-color: var(--color-border-hover); }
 /* ---- Auto-tagging v okně nahrávání (js/upload.js) ---- */
 .field-label-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
 .field-label-row > label { font-size: var(--text-label); font-weight: 600; }
-.autotag-status { display: flex; align-items: flex-start; gap: var(--space-2); margin: 0; font-size: var(--text-small); color: var(--color-text-secondary); }
+/* ---- Auto-tagging: „kouzelné“ tlačítko v liště výběru tagů ----
+   Duhový obrys (fialová značky → žlutá), který pomalu proudí, třpytivá ikona
+   a při hledání přelétající odlesk. Výsledek se ukáže přímo v textu. */
+.autotag-status { display: flex; align-items: flex-start; gap: var(--space-2); margin: 0; font-size: var(--text-small); color: var(--color-warning); }
 .autotag-status .icon-sm { flex: none; margin-top: 2px; }
-.autotag-status.is-success { color: var(--color-success); }
-.autotag-status.is-error { color: var(--color-warning); }
-.edit-autotag { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-top: calc(var(--space-2) * -1); }
-.edit-autotag .btn { margin-left: -10px; }
+.btn-magic {
+  --magic: linear-gradient(110deg, #7C5CFF, #A894FF 30%, #EFE521 50%, #A894FF 70%, #7C5CFF);
+  position: relative; overflow: hidden; flex: none;
+  border: 1px solid transparent;
+  /* Vnitřek: jemný fialový nádech přes plochu, obrys: proudící --magic. */
+  background:
+    linear-gradient(135deg, rgba(124, 92, 255, .16), rgba(239, 229, 33, .05)) padding-box,
+    linear-gradient(var(--color-surface), var(--color-surface)) padding-box,
+    var(--magic) border-box;
+  background-size: 100% 100%, 100% 100%, 250% 100%;
+  color: var(--color-text);
+  animation: magic-flow 6s linear infinite;
+  transition: box-shadow var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard);
+}
+.btn-magic .icon-sm { color: #C9BCFF; filter: drop-shadow(0 0 4px rgba(168, 148, 255, .7)); }
+.btn-magic-label { position: relative; z-index: 1; }
+.btn-magic:hover:not(:disabled) { box-shadow: 0 0 0 3px rgba(124, 92, 255, .18), 0 0 18px rgba(168, 148, 255, .35); }
+.btn-magic:hover:not(:disabled) .icon-sm { animation: magic-twinkle 900ms var(--ease-out); }
+.btn-magic:active:not(:disabled) { transform: scale(.97); }
+/* Hledá: odlesk přes tlačítko, obrys proudí rychleji. */
+.btn-magic[data-state="busy"] { animation-duration: 1.6s; cursor: progress; opacity: 1; }
+.btn-magic[data-state="busy"]::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, .16) 50%, transparent 70%);
+  transform: translateX(-100%); animation: magic-sweep 1.2s var(--ease-standard) infinite;
+}
+/* Hotovo: krátce zazáří. */
+.btn-magic[data-state="done"] { animation: magic-flow 6s linear infinite, magic-glow 1.4s var(--ease-out); }
+.btn-magic[data-state="done"] .icon-sm { color: var(--color-accent); filter: drop-shadow(0 0 6px rgba(239, 229, 33, .8)); }
+@keyframes magic-flow { to { background-position: 0 0, 0 0, 250% 0; } }
+@keyframes magic-sweep { to { transform: translateX(100%); } }
+@keyframes magic-twinkle { 40% { transform: scale(1.25) rotate(18deg); } }
+@keyframes magic-glow { 30% { box-shadow: 0 0 0 4px rgba(239, 229, 33, .22), 0 0 26px rgba(239, 229, 33, .45); } }
+@media (prefers-reduced-motion: reduce) {
+  .btn-magic, .btn-magic[data-state="done"] { animation: none; }
+  .btn-magic[data-state="busy"]::after, .btn-magic:hover .icon-sm { animation: none; }
+}

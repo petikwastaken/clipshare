@@ -106,13 +106,24 @@ function clipCard(clip) {
   const thumbBtn = el("button", { class: "clip-thumb", type: "button", "aria-label": tx("clip.playNamed", { title }), onclick: open });
   if (clip.thumbnail_url) {
     const gif = isGifUrl(clip.thumbnail_url);
+    // Už načtený náhled použijeme znovu (stejný <img>). Při přepnutí filtru
+    // se karty skládají znovu a nový <img> by na chvíli problikl prázdný.
+    const reused = clip._thumbImg?._url === clip.thumbnail_url && !clip._thumbImg._failed ? clip._thumbImg : null;
     // GIF: napřed jen první snímek, animace až po najetí (gif-thumb.js)
-    const img = el("img", gif ? { alt: "", decoding: "async" } : { src: clip.thumbnail_url, alt: "", loading: "lazy", decoding: "async" });
+    const img = reused || el("img", gif ? { alt: "", decoding: "async" } : { src: clip.thumbnail_url, alt: "", loading: "lazy", decoding: "async" });
+    img._url = clip.thumbnail_url;
+    clip._thumbImg = img;
     if (gif) setupGifThumb(img, clip.thumbnail_url, thumbBtn);
-    img.addEventListener("error", () => {
-      img.remove();
-      thumbBtn.prepend(el("span", { class: "thumb-fallback" }, icon("video")));
-    }, { once: true });
+    // Chyba se hlídá na aktuální kartě (img._thumbBtn), i když je <img> převzatý ze starší.
+    img._thumbBtn = thumbBtn;
+    if (!reused) {
+      img.addEventListener("error", () => {
+        img._failed = true;
+        const btn = img._thumbBtn;
+        img.remove();
+        btn.prepend(el("span", { class: "thumb-fallback" }, icon("video")));
+      }, { once: true });
+    }
     thumbBtn.append(img);
   } else {
     thumbBtn.append(el("span", { class: "thumb-fallback" }, icon("video")));

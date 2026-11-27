@@ -56,7 +56,7 @@
     "api.offline": "Nepodařilo se spojit se serverem. Zkontroluj připojení a zkus to znovu.",
     "api.unauthorized": "Nejsi přihlášený.",
 
-    "autotag.added": {"one": "Přidán {n} tag.", "few": "Přidány {n} tagy.", "many": "Přidáno {n} tagů.", "other": "Přidáno {n} tagů."},
+    "autotag.added": {"one": "Přidán {n} tag", "few": "Přidány {n} tagy", "many": "Přidáno {n} tagů", "other": "Přidáno {n} tagů"},
     "autotag.button": "Otagovat automaticky",
     "autotag.err": "Auto-tagging se nepovedl. {msg}",
     "autotag.error.autotagging_failed": "Auto-tagging se nepovedl. Zkus to znovu.",

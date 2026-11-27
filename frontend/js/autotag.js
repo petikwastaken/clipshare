@@ -1,5 +1,6 @@
 // Clipshare SPA – autotag.js
-// Tlačítko „Otagovat automaticky“ (okno nahrávání i úprava klipu).
+// Tlačítko „Otagovat automaticky“ v liště výběru tagů (nahrávání i úprava klipu).
+// Výsledek („Přidány 3 tagy“) ukáže na pár sekund přímo v textu tlačítka.
 // Backend (POST /api/autotag) podle reportů z Discord bota zjistí, co autor
 // klipu v daném čase hrál a kdo s ním byl ve voicu, a vrátí vhodné tagy.
 // Tady se jen přidají do výběru tagů, jako by je tam dal uživatel sám.
@@ -21,31 +22,47 @@ function autotagErrorText(err) {
   return tx("autotag.err", { msg: err.message });
 }
 
-function setupAutotagButton({ button, status, picker, getRequest, onApplied }) {
-  let request = 0; // ochrana proti pozdní odpovědi pro předchozí klip
+// Jak dlouho tlačítko ukazuje výsledek („Přidány 3 tagy“), než se vrátí k popisku.
+const AUTOTAG_RESULT_MS = 4000;
 
-  function setStatus(text, type = "info") {
-    status.hidden = !text;
-    status.className = `autotag-status is-${type}`;
-    status.replaceChildren(...(text ? [icon(type === "error" ? "alert" : "sparkles", "icon-sm"), text] : []));
+function setupAutotagButton({ button, status, picker, getRequest, onApplied }) {
+  let request = 0;    // ochrana proti pozdní odpovědi pro předchozí klip
+  let resultTimer = 0;
+
+  // Stav tlačítka: "idle" (popisek), "busy" (hledá), "done" (výsledek v textu).
+  // Ikona je jen jedna, mění se jen text a efekt kolem tlačítka.
+  function setButton(mode, text = tx("autotag.button")) {
+    clearTimeout(resultTimer);
+    button.dataset.state = mode;
+    button.disabled = mode === "busy";
+    button.setAttribute("aria-busy", String(mode === "busy"));
+    button.replaceChildren(
+      mode === "busy" ? el("span", { class: "spinner", "aria-hidden": "true" }) : icon("sparkles", "icon-sm"),
+      el("span", { class: "btn-magic-label", text }),
+    );
+    if (mode === "done") resultTimer = setTimeout(() => setButton("idle"), AUTOTAG_RESULT_MS);
   }
 
-  function setBusy(busy) {
-    button.disabled = busy;
-    button.replaceChildren(...(busy
-      ? [el("span", { class: "spinner", "aria-hidden": "true" }), tx("autotag.working")]
-      : [icon("sparkles", "icon-sm"), tx("autotag.button")]));
+  // Pod lištou se ukazují jen chyby (výsledek je v tlačítku).
+  function setError(text) {
+    status.hidden = !text;
+    status.className = "autotag-status is-error";
+    status.replaceChildren(...(text ? [icon("alert", "icon-sm"), text] : []));
   }
 
   button.title = tx("autotag.title");
+  // Výsledek se mění v tlačítku: čtečka obrazovky ho přečte díky aria-live.
+  button.setAttribute("aria-live", "polite");
+  setButton("idle");
+
   button.addEventListener("click", async () => {
     const body = getRequest();
     if (!body) return;
-    if (body.error) { setStatus(body.error, "error"); return; }
+    if (body.error) { setError(body.error); return; }
 
     const mine = ++request;
-    setBusy(true);
-    setStatus("");
+    setButton("busy", tx("autotag.working"));
+    setError("");
     try {
       const data = await api("/api/autotag", { method: "POST", body: JSON.stringify(body) });
       if (mine !== request) return;
@@ -59,12 +76,11 @@ function setupAutotagButton({ button, status, picker, getRequest, onApplied }) {
       const added = tags.filter((t) => !current.some((c) => c.id === t.id));
       picker.setSelected([...current, ...added]);
       onApplied?.();
-      setStatus(tx("autotag.added", { n: added.length }), added.length ? "success" : "info");
+      setButton("done", tx("autotag.added", { n: added.length }));
     } catch (err) {
-      if (err.status === 401 || mine !== request) return;
-      setStatus(autotagErrorText(err), "error");
-    } finally {
-      if (mine === request) setBusy(false);
+      if (mine !== request) return;
+      setButton("idle");
+      if (err.status !== 401) setError(autotagErrorText(err));
     }
   });
 
@@ -72,8 +88,8 @@ function setupAutotagButton({ button, status, picker, getRequest, onApplied }) {
     // Při přepnutí na jiný klip: smazat hlášku a zapomenout běžící dotaz.
     reset() {
       request++;
-      setBusy(false);
-      setStatus("");
+      setButton("idle");
+      setError("");
     },
   };
 }

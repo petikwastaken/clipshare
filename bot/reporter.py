@@ -123,6 +123,43 @@ def build_members_payload(guild: discord.Guild) -> dict:
 
 
 # ==============================================================================
+# Čitelné chyby z backendu
+# ==============================================================================
+# Backend je za Cloudflare Tunnelem. Když backend nebo `cloudflared` neběží,
+# neodpoví backend, ale Cloudflare: kódem 5xx a celou HTML stránkou.
+# Tu do logu nechceme, jen krátké vysvětlení.
+CLOUDFLARE_ERRORS = {
+    502: "Cloudflare: backend za tunelem neodpovídá (502)",
+    503: "Cloudflare: služba je nedostupná (503)",
+    504: "Cloudflare: backend neodpověděl včas (504)",
+    521: "Cloudflare: backend odmítl spojení (521)",
+    522: "Cloudflare: spojení s backendem vypršelo (522)",
+    523: "Cloudflare: backend je nedosažitelný (523)",
+    524: "Cloudflare: backend neodpověděl včas (524)",
+    530: "Cloudflare: tunel není připojený, neběží `cloudflared` nebo backend (530)",
+}
+
+
+async def describe_error(response: aiohttp.ClientResponse) -> str:
+    """Krátký popis chybné odpovědi pro log (bez HTML stránek)."""
+    known = CLOUDFLARE_ERRORS.get(response.status)
+    if known:
+        return known
+
+    # Backend vrací chyby jako JSON {"error": "..."}.
+    if response.content_type == "application/json":
+        try:
+            data = await response.json()
+            if isinstance(data, dict) and "error" in data:
+                return f"{response.status}: {data['error']}"
+        except (aiohttp.ContentTypeError, ValueError):
+            pass
+
+    # Cokoliv jiného (HTML, prázdná odpověď): jen kód a jeho název.
+    return f"{response.status} {response.reason or ''}".strip()
+
+
+# ==============================================================================
 # Odesílání na backend s limitem 15 s
 # ==============================================================================
 class ThrottledSender:
@@ -160,22 +197,38 @@ class ThrottledSender:
 
     async def _send_later(self, wait: float):
         try:
-            if wait > 0:
-                log.debug("%s za %.1f s", self.path, wait)
-                await asyncio.sleep(wait)
+            # Opakujeme, dokud se odeslání nepovede. `pending` je celou dobu
+            # nastavené, takže změny mezitím nic dalšího neplánují: každý
+            # pokus si stav serveru přečte znovu a pobere je.
+            failures = 0
+            while True:
+                if wait > 0:
+                    log.debug("%s za %.1f s", self.path, wait)
+                    await asyncio.sleep(wait)
 
-            guild = self.client.get_guild(config.DISCORD_GUILD_ID)
-            if guild is None:
-                return
+                guild = self.client.get_guild(config.DISCORD_GUILD_ID)
+                if guild is None:
+                    return
 
-            # Stav čteme až teď, těsně před odesláním.
-            await self._post(self.build(guild))
-            self.last_sent = time.monotonic()
+                # Stav čteme až teď, těsně před odesláním.
+                sent = await self._post(self.build(guild))
+                self.last_sent = time.monotonic()
+                if sent:
+                    if failures:
+                        log.info("Backend je zase dostupný (%s).", self.path)
+                    return
+
+                # Nepovedlo se: další pokus za 15 s, pak 30 s, 60 s…
+                # nejvýš po intervalu pravidelné synchronizace.
+                failures += 1
+                wait = min(config.REPORT_INTERVAL_SECONDS * 2 ** (failures - 1), config.RESYNC_MINUTES * 60)
+                log.info("%s zkusím znovu za %.0f s.", self.path, wait)
         finally:
             # Ať to dopadne jakkoliv, uvolníme místo pro další plánování.
             self.pending = None
 
-    async def _post(self, payload: dict):
+    async def _post(self, payload: dict) -> bool:
+        """Pošle JSON na backend. Vrátí True, když ho backend přijal."""
         url = f"{config.BACKEND_URL}{self.path}"
         try:
             # ssl=True: certifikát backendu se musí ověřit (jen v testovacím
@@ -189,14 +242,14 @@ class ThrottledSender:
                 allow_redirects=False,
             ) as response:
                 if response.status >= 300:
-                    body = await response.text()
-                    log.warning("Backend odmítl %s (%s): %s", self.path, response.status, body[:200])
-                else:
-                    log.info("Odesláno %s", self.path)
+                    log.warning("Backend odmítl %s: %s", self.path, await describe_error(response))
+                    return False
+                log.info("Odesláno %s", self.path)
+                return True
         except (aiohttp.ClientError, asyncio.TimeoutError) as error:
-            # Backend neběží nebo neodpovídá. Nevadí: nejpozději při
-            # pravidelné synchronizaci (každých pár minut) se stav pošle znovu.
-            log.warning("%s se nepodařilo odeslat: %s", self.path, error)
+            # Backend neběží nebo neodpovídá (výpadek internetu, DNS…).
+            log.warning("%s se nepodařilo odeslat: %s", self.path, error or type(error).__name__)
+            return False
 
 
 class Backend:
@@ -235,7 +288,7 @@ class Backend:
                 timeout=aiohttp.ClientTimeout(total=2),
             ) as response:
                 if response.status != 200:
-                    log.warning("Backend odmítl /bot/stats (%s)", response.status)
+                    log.warning("Backend odmítl /bot/stats: %s", await describe_error(response))
                     return None
                 return await response.json()
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as error:

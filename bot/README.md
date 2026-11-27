@@ -38,7 +38,7 @@ Každý report obsahuje **kompletní stav celého serveru**: všechny lidi ve v�
 
 | Situace | Co se stane | Kdy se to spraví |
 |---|---|---|
-| Backend neběží nebo neodpovídá | report se ztratí, bot zaloguje varování | dalším reportem, nejpozději za 5 minut |
+| Backend neběží nebo neodpovídá (např. Cloudflare 530: neběží tunel nebo backend) | bot zaloguje krátké varování a zkusí to znovu za 15 s, 30 s, 60 s… | jakmile backend zase odpoví, nejpozději za 5 minut |
 | Bot neběží | žádné reporty | hned po startu bota. Backend report starší než ~10 minut nepovažuje za platný |
 | Kanál smazán | v dalším reportu už není | dalším reportem |
 

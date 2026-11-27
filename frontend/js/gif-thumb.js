@@ -9,6 +9,7 @@
 "use strict";
 
 const gifFirstFrames = new Map(); // cesta URL → Promise<objectURL | null> (presigned URL se mění, cesta ne)
+const gifStills = new Map();      // cesta URL → objectURL už načteného prvního snímku (pro okamžité zobrazení)
 const gifHoverOk = () => !matchMedia("(prefers-reduced-motion: reduce)").matches;
 // Lokální GIFy (blob: URL z nahrávání / úprav) koncovku nemají → evidujeme je zvlášť.
 const gifBlobUrls = new Set();
@@ -95,13 +96,18 @@ async function fetchGifFirstFrame(url) {
   }
 }
 
+const gifKey = (url) => (url.startsWith("blob:") ? url : new URL(url, location.href).pathname);
+
 function gifFirstFrame(url) {
-  const key = url.startsWith("blob:") ? url : new URL(url, location.href).pathname;
+  const key = gifKey(url);
   let p = gifFirstFrames.get(key);
   if (!p) {
     p = fetchGifFirstFrame(url);
     gifFirstFrames.set(key, p);
-    p.then((r) => { if (!r) gifFirstFrames.delete(key); }); // zkusit znovu příště
+    p.then((r) => {
+      if (r) gifStills.set(key, r);
+      else gifFirstFrames.delete(key); // zkusit znovu příště
+    });
   }
   return p;
 }
@@ -119,7 +125,9 @@ const gifVisible = typeof IntersectionObserver === "function"
 
 // img: prvek náhledu (bez src), url: GIF, hoverEl: prvek, nad kterým se přehrává.
 function setupGifThumb(img, url, hoverEl) {
-  let still = null;      // objectURL prvního snímku
+  // objectURL prvního snímku. Když už ho máme (karta se jen překreslila),
+  // ukáže se hned, bez čekání na observer, takže náhled neproblikne.
+  let still = gifStills.get(gifKey(url)) || null;
   let hovering = false;
 
   const showStill = () => { if (still) img.src = still; };
@@ -130,6 +138,13 @@ function setupGifThumb(img, url, hoverEl) {
   };
   const stop = () => { hovering = false; showStill(); };
 
+  hoverEl.addEventListener("mouseenter", play);
+  hoverEl.addEventListener("mouseleave", stop);
+  hoverEl.addEventListener("focus", () => { if (hoverEl.matches(":focus-visible")) play(); }); // ne po kliknutí myší
+  hoverEl.addEventListener("blur", stop);
+
+  if (still) { showStill(); return; }
+
   // Sleduje se obal (hoverEl): <img> bez src má nulovou velikost a observer by ho nezachytil.
   hoverEl._gifStart = async () => {
     still = await gifFirstFrame(url);
@@ -138,11 +153,6 @@ function setupGifThumb(img, url, hoverEl) {
     else img.src = url; // bez CORS na úložišti → alespoň ukázat (animovaně)
     if (hovering) play();
   };
-
-  hoverEl.addEventListener("mouseenter", play);
-  hoverEl.addEventListener("mouseleave", stop);
-  hoverEl.addEventListener("focus", () => { if (hoverEl.matches(":focus-visible")) play(); }); // ne po kliknutí myší
-  hoverEl.addEventListener("blur", stop);
 
   if (gifVisible) { gifVisible.unobserve(hoverEl); gifVisible.observe(hoverEl); }
   else hoverEl._gifStart();

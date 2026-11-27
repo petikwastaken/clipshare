@@ -7,7 +7,10 @@
 // Úprava a mazání klipu
 // ========================================================================
 const editDialog = $("edit");
-const editTags = createTagPicker($("edit-tags"), "edit-tags", { collapsible: true, flat: true });
+const editTags = createTagPicker($("edit-tags"), "edit-tags", {
+  collapsible: true, flat: true,
+  barExtra: [$("edit-autotag")], belowBar: [$("edit-autotag-status")],
+});
 
 // Auto-tagging (js/autotag.js): klip už je v DB, takže autor = majitel klipu
 // (může ho spustit kdokoliv), konec = datum klipu, začátek = konec − délka.

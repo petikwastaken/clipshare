@@ -54,7 +54,7 @@
     "api.offline": "Couldn't reach the server. Check your connection and try again.",
     "api.unauthorized": "You're not signed in.",
 
-    "autotag.added": {"one": "Added {n} tag.", "other": "Added {n} tags."},
+    "autotag.added": {"one": "Added {n} tag", "other": "Added {n} tags"},
     "autotag.button": "Auto-tag",
     "autotag.err": "Auto-tagging failed. {msg}",
     "autotag.error.autotagging_failed": "Auto-tagging failed. Try again.",

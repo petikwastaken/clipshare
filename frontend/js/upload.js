@@ -21,7 +21,10 @@ const VIDEO_EXT = /\.(mp4|webm)$/i;
 const THUMB_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 
 const uploadDialog = $("upload");
-const upTags = createTagPicker($("up-tags"), "up-tags", { onChange: () => { const i = activeItem(); if (i) { syncFormToItem(i); renderMoreHints(i); } renderUploadFooter(); } });
+const upTags = createTagPicker($("up-tags"), "up-tags", {
+  onChange: () => { const i = activeItem(); if (i) { syncFormToItem(i); renderMoreHints(i); } renderUploadFooter(); },
+  barExtra: [$("up-autotag")], belowBar: [$("up-autotag-status")],
+});
 const up = { items: [], activeId: null, minimized: false, returnFocus: null };
 let upItemSeq = 0;
 
