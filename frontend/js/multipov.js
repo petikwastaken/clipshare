@@ -355,6 +355,19 @@ const MP_MAX_DOWNLOAD = 600 * 1024 * 1024; // větší video se nestahuje, jen s
 const mpMedia = new Map(); // public_id → { pct, blob, url, error, promise }
 let mpMediaAbort = new AbortController();
 let mpDlChain = Promise.resolve(); // fronta: další stahování začne, až skončí předchozí
+// Adresa videa: přehrávání i stahování ji sdílí (jeden dotaz na klip).
+// Podepsaná URL z backendu platí 5 min, proto se znovu použije jen 4 min.
+const MP_STREAM_REUSE_MS = 4 * 60 * 1000;
+const mpStreams = new Map(); // public_id → { at, promise }
+
+function mpStream(id) {
+  const hit = mpStreams.get(id);
+  if (hit && Date.now() - hit.at < MP_STREAM_REUSE_MS) return hit.promise;
+  const promise = api(`/api/clip/stream?c=${encodeURIComponent(id)}`);
+  promise.catch(() => { if (mpStreams.get(id)?.promise === promise) mpStreams.delete(id); }); // chyba: příště znovu
+  mpStreams.set(id, { at: Date.now(), promise });
+  return promise;
+}
 
 function mpDownload(id) {
   let m = mpMedia.get(id);
@@ -364,7 +377,7 @@ function mpDownload(id) {
   const signal = mpMediaAbort.signal;
   const run = async () => {
     if (signal.aborted) throw new DOMException("aborted", "AbortError");
-    const { stream_url: src } = await api(`/api/clip/stream?c=${encodeURIComponent(id)}`);
+    const { stream_url: src } = await mpStream(id);
     const res = await fetch(src, { signal, priority: "low" });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const total = Number(res.headers.get("Content-Length")) || 0;
@@ -403,6 +416,7 @@ function mpReleaseMedia() {
   mpDlChain = Promise.resolve();
   for (const m of mpMedia.values()) if (m.url) URL.revokeObjectURL(m.url);
   mpMedia.clear();
+  mpStreams.clear();
   mpAudioCache.clear();
 }
 
@@ -476,7 +490,7 @@ async function mpAttachVideo(v, token, isCurrent) {
   v.video.addEventListener("loadeddata", queue, { once: true });
   setTimeout(queue, 4000);
   try {
-    const data = await api(`/api/clip/stream?c=${encodeURIComponent(v.id)}`);
+    const data = await mpStream(v.id);
     if (!stillCurrent() || v.video.src) return;
     v.video.src = data.stream_url; // mezitím stream
   } catch (err) {

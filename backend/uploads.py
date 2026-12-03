@@ -2,6 +2,7 @@ import hashlib
 import os
 import uuid
 from datetime import datetime, timezone
+from urllib.parse import quote, unquote
 
 from botocore.exceptions import ClientError
 from flask import Blueprint, jsonify, request
@@ -39,7 +40,7 @@ def start_upload():
             Bucket=config.S3_BUCKET,
             Key=key,
             Metadata={
-                "original-filename": str(filename),
+                "original-filename": quote(str(filename), safe=""),
                 "duration": str(duration),
             },
         )
@@ -138,6 +139,8 @@ def complete_upload():
         s3_metadata = config.s3_client.head_object(Bucket=config.S3_BUCKET, Key=key)
         metadata_dict = s3_metadata.get("Metadata", {})
         filename = metadata_dict.get("original-filename")
+        if filename:
+            filename = unquote(filename)  # při startu se ukládá zakódované (S3 bere jen ASCII)
         duration_raw = metadata_dict.get("duration")
         if not duration_raw:
             return jsonify({"error": "Chybí metadata s délkou videa."}), 400

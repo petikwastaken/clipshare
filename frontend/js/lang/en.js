@@ -55,7 +55,7 @@
     "api.unauthorized": "You're not signed in.",
 
     "autotag.added": {"one": "Added {n} tag", "other": "Added {n} tags"},
-    "autotag.button": "Auto-tag",
+    "autotag.button": "Tags from Discord",
     "autotag.err": "Auto-tagging failed. {msg}",
     "autotag.error.autotagging_failed": "Auto-tagging failed. Try again.",
     "autotag.error.invalid_discord_uid": "The clip has no valid author.",
@@ -65,7 +65,6 @@
     "autotag.noTime": "The file has no valid modified date, so the clip time is unknown.",
     "autotag.title": "Adds the game and the people who were in voice with the clip author, using the Discord bot",
     "autotag.waitDuration": "Wait until the video length is loaded.",
-    "autotag.working": "Searching…",
     "boot.loading": "Loading Clipshare…",
 
     "celebrate.head": { one: "Clip is out!", other: "{n} clips are out!" },

@@ -57,7 +57,7 @@
     "api.unauthorized": "Nejsi přihlášený.",
 
     "autotag.added": {"one": "Přidán {n} tag", "few": "Přidány {n} tagy", "many": "Přidáno {n} tagů", "other": "Přidáno {n} tagů"},
-    "autotag.button": "Otagovat automaticky",
+    "autotag.button": "Tagy z Discordu",
     "autotag.err": "Auto-tagging se nepovedl. {msg}",
     "autotag.error.autotagging_failed": "Auto-tagging se nepovedl. Zkus to znovu.",
     "autotag.error.invalid_discord_uid": "Klip nemá platného autora.",
@@ -67,7 +67,6 @@
     "autotag.noTime": "Soubor nemá platné datum změny, takže nejde poznat, kdy klip vznikl.",
     "autotag.title": "Podle Discord bota přidá hru a lidi, kteří byli s autorem klipu ve voicu",
     "autotag.waitDuration": "Počkej, než se načte délka videa.",
-    "autotag.working": "Hledám…",
     "boot.loading": "Načítám Clipshare…",
 
     "celebrate.head": { one: "Klip je venku!", few: "{n} klipy venku!", many: "{n} klipů venku!", other: "{n} klipů venku!" },
