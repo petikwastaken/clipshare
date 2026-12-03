@@ -273,6 +273,27 @@ function tagNode(tag) {
 // ========================================================================
 // Toasty
 // ========================================================================
+// Toasty musí být vidět (a jít kliknout) i nad otevřeným modálním dialogem.
+// Modální dialog je v „top layer“ nad vším ostatním a zbytek stránky je
+// pod ním inertní (nejde kliknout). Proto je kontejner toastů popover,
+// s každým toastem se do top layer přesune znovu (nahoru) a dočasně se
+// přestěhuje do horního modálního dialogu. Po jeho zavření se vrátí do body.
+function raiseToasts() {
+  const box = $("toasts");
+  if (!box.showPopover) return; // starý prohlížeč: toasty pod dialogem
+  const focused = document.activeElement?.closest?.("dialog[open]");
+  const modals = [...document.querySelectorAll("dialog[open]")].filter((d) => d.matches(":modal") && !d._closing);
+  const host = focused && modals.includes(focused) ? focused : modals[modals.length - 1] || document.body;
+  if (box.parentElement !== host) {
+    host.append(box);
+    if (host !== document.body) host.addEventListener("close", () => { document.body.append(box); raiseToasts(); }, { once: true });
+  }
+  try {
+    if (box.matches(":popover-open")) box.hidePopover();
+    box.showPopover();
+  } catch { /* nevadí */ }
+}
+
 function toast(message, type = "success") {
   const node = el("div", { class: `toast toast-${type}` }, [
     icon(type === "success" ? "check" : "alert", "icon-sm"),
@@ -281,6 +302,7 @@ function toast(message, type = "success") {
   const box = $("toasts");
   while (box.children.length >= 3) box.firstElementChild.remove();
   box.append(node);
+  raiseToasts();
   setTimeout(() => {
     node.classList.add("is-leaving");
     node.addEventListener("animationend", () => node.remove(), { once: true });

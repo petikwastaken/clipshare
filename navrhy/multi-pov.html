@@ -1,0 +1,1440 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multi-POV – návrhy UI</title>
+<!--
+  Prototyp multi-POV (více pohledů na stejnou chvíli). NENÍ součástí appky:
+  leží mimo frontend/, takže se nenasadí. Otevři ho přímo v prohlížeči
+  (soubor), styly bere z ../frontend/css/app.css.
+
+  Místo videí kreslí <canvas> jednoduchou „hru“. Co se ve hře děje, závisí
+  na SKUTEČNÉM čase (POVS[].trueStart). Kde se klip v momentu zobrazí, určuje
+  ODHADNUTÝ/upravený posun (state.offsets). Když posun nesedí, výbuchy
+  („HEADSHOT“) nejsou na všech pohledech naráz – přesně to uživatel ladí.
+
+  Pojmy:
+    moment      = skupina propojených klipů, POVS[0] je zakládající klip
+    offsets[i]  = kde na ose momentu klip i začíná (sekundy)
+    audioMarks  = značky zvuku [{ t, pov }]: od času t hraje zvuk klipu pov
+                  (před první značkou hraje zakládající klip)
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../frontend/css/app.css">
+<style>
+  html, body { height: auto; min-height: 100%; }
+  body { overflow-x: hidden; }
+
+  /* ---------- Rám prototypu ---------- */
+  .proto-head {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3);
+    padding: var(--space-3) var(--space-6);
+    background: var(--color-sidebar); border-bottom: 1px solid var(--color-border);
+  }
+  .proto-head h1 { margin: 0 var(--space-4) 0 0; font-size: var(--text-h4); }
+  .seg { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+  .seg button {
+    height: 34px; padding: 0 var(--space-3); border: 1px solid transparent; border-radius: var(--radius-md);
+    background: transparent; color: var(--color-text-secondary); font: inherit; font-weight: 600; font-size: var(--text-small); cursor: pointer;
+  }
+  .seg.sm button { height: 28px; padding: 0 10px; font-size: var(--text-caption); }
+  .seg button:hover { background: var(--color-surface); color: var(--color-text); }
+  .seg button[aria-pressed="true"], .seg button[aria-selected="true"] { background: var(--color-elevated); border-color: var(--color-border-hover); color: var(--color-text); }
+  .proto-main { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--space-6); padding: var(--space-6); max-width: 1900px; margin: 0 auto; }
+  .proto-main > div { min-width: 0; }
+  @media (max-width: 1100px) { .proto-main { grid-template-columns: 1fr; } }
+  .proto-notes { font-size: var(--text-small); color: var(--color-text-secondary); }
+  .proto-notes h2 { font-size: var(--text-label); color: var(--color-text); margin: 0 0 var(--space-2); }
+  .proto-notes h3 { font-size: var(--text-small); color: var(--color-text); margin: var(--space-5) 0 var(--space-1); }
+  .proto-notes ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+  .proto-notes .q { color: var(--color-warning); }
+  .screen[hidden] { display: none !important; }
+  .proto-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); font-size: var(--text-small); color: var(--color-text-muted); }
+
+  /* ---------- Společné ---------- */
+  .stage { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); overflow: hidden; }
+  .stage-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-border); min-height: 57px; }
+  .stage-head h2 { margin: 0; font-size: var(--text-h4); }
+  .spacer { flex: 1; }
+  .pov-badge {
+    display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px;
+    border-radius: var(--radius-full); background: var(--color-primary-soft, rgba(106, 62, 255, .18));
+    color: var(--color-primary-tint, #C2B2FF); font-size: var(--text-caption); font-weight: 600;
+  }
+  /* Avatar = profilovka (v prototypu nakreslená, v appce z Discordu) */
+  .avatar.c { overflow: hidden; background: var(--color-elevated); }
+  .avatar.c img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .muted { color: var(--color-text-muted); }
+  .linked-avatars { display: inline-flex; }
+  .linked-avatars .avatar { margin-left: -6px; box-shadow: 0 0 0 2px var(--c-ring, #000); }
+  .linked-avatars .avatar:first-child { margin-left: 0; }
+
+  /* Ikona multi-POV: dvě kamery */
+  .pov-grid { width: 16px; height: 16px; flex: none; }
+
+  /* Dlaždice s videem */
+  .tile { position: relative; background: #000; overflow: hidden; outline: 2px solid transparent; outline-offset: -2px; transition: outline-color var(--motion-fast); }
+  .tile canvas { display: block; width: 100%; aspect-ratio: 16 / 9; }
+  .tile.round { border-radius: var(--radius-md); }
+  /* Zvuk: jen žlutý obrys. Ručně přepnutý = silnější obrys se září. */
+  .tile.is-audio { outline-color: var(--color-accent); }
+  .tile.is-audio.is-manual { outline-width: 3px; outline-offset: -3px; box-shadow: 0 0 18px rgba(239, 229, 33, .35); }
+  /* Připnutý zvuk (nepřepíná se podle střihu): malý připínáček v rohu */
+  .tile .pin { position: absolute; right: 8px; top: 8px; display: none; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--color-accent); color: #111; box-shadow: 0 2px 8px rgba(0, 0, 0, .5); }
+  .tile .pin .icon-xs { width: 14px; height: 14px; }
+  .tile.is-audio.is-manual .pin { display: grid; }
+
+  .cap { display: grid; gap: 4px; padding: var(--space-2) 2px 0; min-width: 0; }
+  .cap-who { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-caption); color: var(--color-text-muted); }
+  .cap-title { font-weight: 600; color: var(--color-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tags { display: flex; flex-wrap: wrap; gap: 4px; }
+  .tags .tag { height: 22px; font-size: var(--text-caption); }
+
+  /* ---------- Ovládání času (multi-POV) ---------- */
+  .transport { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--color-border); }
+  .time { font-family: var(--font-mono); font-size: var(--text-small); color: var(--color-text-secondary); min-width: 110px; }
+  /* Jedna osa: úseky podle toho, čí zvuk je slyšet, v barvě z profilovky */
+  .axis { position: relative; flex: 1 1 240px; height: 20px; border-radius: 6px; background: rgba(255, 255, 255, .05); cursor: pointer; user-select: none; touch-action: none; }
+  .axis-seg { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; padding: 0 6px; overflow: hidden; background: var(--c); color: #141413; font-size: 11px; font-weight: 600; white-space: nowrap; box-shadow: inset -1px 0 0 rgba(0, 0, 0, .35); }
+  .axis-seg:first-child { border-radius: 6px 0 0 6px; }
+  .axis-seg:last-of-type { border-radius: 0 6px 6px 0; }
+  .axis-seg span { overflow: hidden; text-overflow: ellipsis; }
+  .playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; border-radius: 1px; pointer-events: none; box-shadow: 0 0 6px rgba(255, 255, 255, .6); }
+  .speed { display: flex; gap: 2px; }
+  .speed button { height: 28px; min-width: 40px; border: 1px solid var(--color-border); border-radius: 6px; background: transparent; color: var(--color-text-secondary); font: 500 11px var(--font-mono); cursor: pointer; }
+  .speed button[aria-pressed="true"] { border-color: var(--color-accent); color: var(--color-accent); }
+
+  /* ---------- 1: přehrávač klipu ---------- */
+  .entry { display: grid; grid-template-columns: minmax(0, 1fr) 380px; }
+  .entry-media { background: #000; display: flex; flex-direction: column; justify-content: center; }
+  .entry-media .tile { width: 100%; }
+  .entry-side { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4); border-left: 1px solid var(--color-border); min-height: 440px; }
+  .entry-side h2 { margin: 0; font-size: var(--text-h3); }
+  .title-row { display: flex; align-items: flex-start; gap: var(--space-2); flex-wrap: wrap; }
+  .entry-meta { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-small); color: var(--color-text-muted); }
+  .entry-actions { margin-top: auto; display: grid; gap: var(--space-2); }
+  .entry-actions .btn { width: 100%; }
+  @media (max-width: 900px) { .entry { grid-template-columns: 1fr; } .entry-side { border-left: 0; } }
+
+  /* Čára s textem uprostřed (kandidáti) */
+  .divider-link {
+    all: unset; box-sizing: border-box; cursor: pointer;
+    display: flex; align-items: center; gap: var(--space-3); width: 100%; padding: 6px 0;
+    color: var(--color-text-muted); font-size: var(--text-caption); font-weight: 500; white-space: nowrap;
+    transition: color var(--motion-fast);
+  }
+  .divider-link::before, .divider-link::after { content: ""; flex: 1; height: 1px; background: var(--color-border); transition: background var(--motion-fast); }
+  .divider-link:hover, .divider-link:focus-visible { color: var(--color-text); }
+  .divider-link:hover::before, .divider-link:hover::after { background: var(--color-border-hover); }
+  .divider-link .dl-in { display: inline-flex; align-items: center; gap: 6px; }
+  .divider-link .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--color-primary-tint, #C2B2FF); }
+
+  /* Tlačítko multi-POV v přehrávači: ikona, název, kdo to natočil taky
+     a živé miniatury ostatních pohledů (je hned vidět, co se otevře) */
+  .mp-btn {
+    all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 8px 10px 8px 14px;
+    border-radius: var(--radius-md); border: 1px solid var(--color-border-hover); background: var(--color-elevated);
+    transition: border-color var(--motion-fast), background var(--motion-fast);
+  }
+  .mp-btn:hover { border-color: var(--color-text-muted); background: #2a2a2e; }
+  .mp-btn:focus-visible { outline: 1.5px dashed var(--color-focus, #A894FF); outline-offset: 3px; }
+  .mp-btn > .pov-grid { width: 20px; height: 20px; color: var(--color-text); }
+  .mp-btn .txt { display: grid; gap: 2px; min-width: 0; }
+  .mp-btn .txt strong { font-size: var(--text-small); color: var(--color-text); }
+  .mp-btn .txt span { font-size: var(--text-caption); color: var(--color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mp-thumbs { margin-left: auto; display: flex; flex: none; }
+  .mp-thumbs .mt { position: relative; width: 64px; border-radius: 5px; overflow: hidden; box-shadow: 0 0 0 2px var(--color-elevated); transition: transform var(--motion-normal); }
+  .mp-thumbs .mt + .mt { margin-left: -22px; }
+  .mp-thumbs canvas { display: block; width: 100%; aspect-ratio: 16 / 9; }
+  .mp-thumbs .avatar { position: absolute; left: 3px; bottom: 3px; width: 14px; height: 14px; }
+  .mp-btn:hover .mt + .mt { transform: translateX(16px); }
+  .mp-btn:hover .mp-thumbs { margin-right: 16px; transition: margin var(--motion-normal); }
+
+  /* ---------- 2: srovnání času a zvuk ---------- */
+  .al-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-3); padding: var(--space-4); }
+  .al-tiles .tile { cursor: pointer; }
+  .al-tiles .tile.is-sel { outline-color: var(--color-primary-tint, #C2B2FF); }
+  .al-tiles .tile.is-audio { outline-color: var(--color-accent); }
+  .al-tiles { padding-bottom: var(--space-2); }
+  .al-ruler { position: relative; height: 22px; margin-left: calc(var(--space-4) + 220px + var(--space-4)); margin-right: var(--space-4); font-family: var(--font-mono); font-size: 10px; color: var(--color-text-muted); cursor: pointer; }
+  .al-ruler span { position: absolute; top: 4px; transform: translateX(-50%); pointer-events: none; }
+  .al-rows { position: relative; display: grid; gap: var(--space-2); padding: 0 var(--space-4) var(--space-4); }
+  .al-row { display: grid; grid-template-columns: 220px 1fr; gap: var(--space-4); align-items: center; }
+  .al-label { position: relative; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 8px; font-size: var(--text-small); color: var(--color-text-secondary); border-radius: var(--radius-md); }
+  .al-row.is-sel .al-label { background: var(--color-elevated); color: var(--color-text); }
+  .al-label .who { display: flex; align-items: center; gap: 6px; font-weight: 600; flex: none; }
+  .al-off { font-family: var(--font-mono); font-size: 11px; white-space: nowrap; margin-left: auto; color: var(--color-text-muted); }
+  .al-cand input { accent-color: var(--color-primary-tint, #C2B2FF); }
+  /* Hlasitost: jen při najetí myší / fokusu (místo posunu) */
+  .al-vol { position: absolute; inset: 0 8px 0 auto; display: flex; align-items: center; gap: 6px; padding-left: 8px; background: var(--color-elevated); opacity: 0; pointer-events: none; transition: opacity var(--motion-fast); }
+  .al-row:hover .al-vol, .al-vol:focus-within { opacity: 1; pointer-events: auto; }
+  .al-vol input { width: 80px; accent-color: var(--color-primary-tint, #C2B2FF); }
+  .al-vol .vol { font-family: var(--font-mono); font-size: 11px; min-width: 36px; text-align: right; }
+  .al-track { position: relative; height: 44px; border-radius: var(--radius-md); background: rgba(255, 255, 255, .03); }
+  .al-bar {
+    position: absolute; top: 4px; bottom: 4px; border-radius: 8px; cursor: copy; touch-action: none; background: #34343a;
+    display: flex; align-items: center; padding: 0 10px; color: #fff; font-size: var(--text-caption); font-weight: 600; overflow: hidden; white-space: nowrap;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .15);
+  }
+  .al-bar.is-bad { box-shadow: inset 0 0 0 2px var(--color-error); }
+  .al-bar:not(.is-ref) { cursor: grab; }
+  .al-bar:not(.is-ref):active { cursor: grabbing; }
+  .al-bar .grip { position: relative; flex: none; width: 14px; height: 14px; margin: 0 4px 0 -4px; opacity: .7; pointer-events: none; }
+  .al-track { touch-action: none; }
+  .al-head { position: absolute; top: 0; bottom: var(--space-4); width: 2px; background: #fff; pointer-events: none; box-shadow: 0 0 6px rgba(255, 255, 255, .6); z-index: 2; }
+
+  /* Zvuk v pruzích: pruh je šedý, slyšitelná část v barvě z profilovky */
+  .al-bar.is-anim { transition: left 450ms cubic-bezier(.2, .8, .2, 1); }
+  .al-bar-text { position: relative; pointer-events: none; text-shadow: 0 1px 2px rgba(0, 0, 0, .6); }
+  /* Průběh hlasitosti (ve skutečnosti z audia klipu): špičky = hlasité zvuky, podle nich se srovnává */
+  .wave { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .wave { opacity: 0; transition: opacity 400ms; }
+  .wave.is-on { opacity: 1; }
+  .wave path { fill: rgba(255, 255, 255, .45); }
+  .aud-layer { position: absolute; inset: 0; pointer-events: none; }
+  .aud-layer span { position: absolute; top: 0; bottom: 0; background: var(--c); opacity: .85; }
+  .al-bar:not(.is-ref):active { cursor: grabbing; }
+  .cut-preview { position: absolute; top: 0; bottom: 0; width: 0; display: flex; align-items: flex-start; gap: 2px; padding: 2px 0 0 4px; border-left: 2px dashed var(--color-accent); color: var(--color-accent); font-size: 10px; font-weight: 700; white-space: nowrap; pointer-events: none; }
+  .cut-preview[hidden] { display: none; }
+  .cuts { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+  .cut-line { position: absolute; width: 0; border-left: 2px solid var(--color-accent); margin-left: -1px; }
+  .cut-line.is-auto { border-left-style: dashed; opacity: .6; }
+  .cut-handle { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; cursor: ew-resize; touch-action: none; }
+  .cut-handle .avatar { width: 22px; height: 22px; font-size: 10px; box-shadow: 0 0 0 2px var(--color-accent), 0 2px 6px rgba(0,0,0,.5); }
+  .cut-handle .x { position: absolute; top: -8px; right: -10px; display: none; width: 16px; height: 16px; border-radius: 50%; border: 0; padding: 0; background: var(--color-error); color: #fff; font: 700 11px/16px var(--font-sans); cursor: pointer; }
+  .cut-handle:hover .x { display: block; }
+  .al-off.is-drift { color: var(--color-warning); }
+
+  /* Klávesové zkratky: nenápadný řádek úplně dole */
+  .keys { display: flex; flex-wrap: wrap; gap: 4px var(--space-4); padding: var(--space-2) var(--space-4); border-top: 1px solid var(--color-border); font-size: var(--text-caption); color: var(--color-text-muted); }
+  .keys span { display: inline-flex; align-items: center; gap: 4px; }
+  .keys .kbd { font-size: 10px; }
+  .al-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--color-border); }
+  #al-auto:disabled { opacity: 1; color: var(--color-text-muted); cursor: progress; }
+  #al-auto .prog { font-family: var(--font-mono); font-size: 11px; }
+  #al-auto.is-done { color: var(--color-success, #42D9A0); border-color: var(--color-success, #42D9A0); }
+  .al-warn { color: var(--color-error); font-size: var(--text-small); display: flex; align-items: center; gap: 6px; }
+
+  /* ---------- 3: multi-POV ---------- */
+  .mp-body { position: relative; overflow: hidden; height: calc(100vh - 285px); min-height: 360px; background: #000; display: flex; flex-wrap: wrap; justify-content: center; align-content: center; gap: 4px; padding: 4px; }
+  .mp-body .tile { width: var(--tile-w, 100%); }
+  .mp-body .tile { cursor: pointer; }
+  .mp-body .tile.is-audio { outline-color: var(--color-accent); }
+  .mp-body .tile:not(.is-audio):hover { outline-color: rgba(255, 255, 255, .25); }
+  .mp-title {
+    position: absolute; left: 8px; top: 8px; max-width: calc(100% - 16px);
+    display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px 4px 4px;
+    border: 0; border-radius: var(--radius-full); background: rgba(0, 0, 0, .65); color: #fff;
+    font: inherit; font-size: var(--text-small); font-weight: 600; cursor: pointer;
+    opacity: 0; transform: translateY(-4px); transition: opacity var(--motion-normal), transform var(--motion-normal), background var(--motion-fast);
+  }
+  .mp-title span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mp-title:hover, .mp-title:focus-visible { background: rgba(0, 0, 0, .85); text-decoration: underline; }
+  .mp-title .icon-xs { flex: none; opacity: .7; }
+  .tile:hover .mp-title, .mp-title:focus-visible { opacity: 1; transform: none; }
+  .solo { display: grid; grid-template-columns: minmax(0, 1fr) 340px; height: calc(100vh - 285px); min-height: 360px; }
+  .solo-media { background: #000; display: grid; place-items: center; position: relative; }
+  .solo-media .tile { width: 100%; max-height: 100%; }
+  .solo-side { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border-left: 1px solid var(--color-border); overflow: auto; }
+  .solo-side h2 { margin: 0; font-size: var(--text-h3); }
+  .solo-others { display: flex; gap: 6px; }
+  .solo-others button { all: unset; cursor: pointer; width: 72px; border-radius: 6px; overflow: hidden; outline: 1px solid var(--color-border); }
+  .solo-others canvas { display: block; width: 100%; aspect-ratio: 16 / 9; }
+
+  /* Plynulý přechod klip → multi-POV (View Transitions API) */
+  ::view-transition-group(*) { animation-duration: 320ms; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+
+  /* ---------- 4: seznam klipů ---------- */
+  .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: var(--space-6) var(--space-5); padding: var(--space-5) var(--space-4) var(--space-4); }
+  .card { min-width: 0; }
+  .thumb { position: relative; border-radius: var(--radius-md); overflow: hidden; aspect-ratio: 16 / 9; background: #111; }
+  .thumb canvas { display: block; width: 100%; height: 100%; }
+  .thumb .fake { position: absolute; inset: 0; display: grid; place-items: center; color: rgba(255,255,255,.35); font-size: 12px; }
+  .thumb .dur { position: absolute; right: 6px; bottom: 6px; padding: 1px 5px; border-radius: 4px; background: rgba(0,0,0,.7); color: #fff; font: 500 11px var(--font-mono); }
+  /* Klip z multi-POV: jen malý štítek v rohu náhledu, jinak normální karta */
+  .pov-tag {
+    position: absolute; left: 6px; top: 6px; display: inline-flex; align-items: center; height: 20px; padding: 0 7px;
+    border-radius: var(--radius-full); background: rgba(10, 10, 14, .72); color: #fff; font-size: 10px; font-weight: 600;
+    backdrop-filter: blur(4px);
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-discord-login" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></symbol>
+      <symbol id="i-logout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+      <symbol id="i-video" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.98-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14Z"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+      <symbol id="i-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></symbol>
+      <symbol id="i-image" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+      <symbol id="i-tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+      <symbol id="i-pencil" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/></symbol>
+      <symbol id="i-tag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/></symbol>
+      <symbol id="i-arrow-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+      <symbol id="i-arrow-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></symbol>
+      <symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+      <symbol id="i-scissors" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/></symbol>
+      <symbol id="i-chevron-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></symbol>
+      <symbol id="i-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></symbol>
+      <symbol id="i-share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98"/><path d="m15.41 6.51-6.82 3.98"/></symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></symbol>
+      <symbol id="i-volume" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></symbol>
+      <symbol id="i-volume-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="m22 9-6 6"/><path d="m16 9 6 6"/></symbol>
+      <symbol id="i-maximize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
+      <symbol id="i-minimize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/></symbol>
+      <symbol id="i-grip" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></symbol>
+      <symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+      <symbol id="i-gavel" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m14 13-8.5 8.5a2.12 2.12 0 1 1-3-3L11 10"/><path d="m16 16 6-6"/><path d="m8 8 6-6"/><path d="m9 7 8 8"/><path d="m21 11-8-8"/></symbol>
+      <symbol id="i-film" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/></symbol>
+      <symbol id="i-sparkles" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/></symbol>
+      <symbol id="i-merge" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 6 4-4 4 4"/><path d="M12 2v10.3a4 4 0 0 1-1.172 2.872L4 22"/><path d="m20 22-5-5"/></symbol>
+    </defs>
+    <symbol id="i-arrow-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></symbol>
+  <symbol id="i-multipov" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7.5V6a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v1.2l3.2-2v7.6L18 11"/><rect x="2" y="10" width="13" height="10" rx="2"/><path d="m15 13.8 4.2-2.6v7.6L15 16.2"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></symbol>
+  </svg>
+
+<header class="proto-head">
+  <h1>Multi-POV <span class="pov-badge">návrh</span></h1>
+  <nav class="seg" role="tablist" aria-label="Obrazovky prototypu" id="tabs">
+    <button role="tab" data-screen="entry">1 · Přehrávač klipu</button>
+    <button role="tab" data-screen="align">2 · Srovnání času a zvuk</button>
+    <button role="tab" data-screen="view">3 · Multi-POV</button>
+    <button role="tab" data-screen="list">4 · Seznam klipů</button>
+  </nav>
+</header>
+
+<main class="proto-main">
+  <div>
+    <!-- ================= 1. Přehrávač klipu ================= -->
+    <section class="screen" id="screen-entry">
+      <div class="proto-bar" id="entry-bar"></div>
+      <div class="stage">
+        <div class="entry">
+          <div class="entry-media" id="entry-media"></div>
+          <aside class="entry-side" id="entry-side"></aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 2. Srovnání času a zvuk ================= -->
+    <section class="screen" id="screen-align" hidden>
+      <div class="proto-bar" id="align-bar"></div>
+      <div class="stage">
+        <div class="stage-head">
+          <h2>Propojit pohledy</h2>
+          <span class="pov-badge" id="al-count"></span>
+          <span class="spacer"></span>
+          <button class="icon-btn" type="button" aria-label="Zavřít" data-go="entry"><svg class="icon"><use href="#i-x"/></svg></button>
+        </div>
+        <div class="al-tiles" id="al-tiles"></div>
+        <div class="al-ruler" id="al-ruler" title="Klik = přetočit sem"></div>
+        <div class="al-rows" id="al-rows"></div>
+        <div class="al-foot">
+          <button class="btn btn-secondary btn-sm" type="button" id="al-play"></button>
+          <span class="time" id="al-time"></span>
+          <button class="btn btn-secondary btn-sm" type="button" id="al-auto" disabled></button>
+          <button class="btn btn-ghost btn-sm" type="button" id="al-reset" title="Zahodit všechny změny od otevření" disabled><svg class="icon-sm" aria-hidden="true"><use href="#i-refresh"/></svg>Reset</button>
+          <span class="al-warn" id="al-warn" hidden></span>
+          <span class="spacer"></span>
+          <button class="btn btn-primary" type="button" id="al-save">Propojit</button>
+        </div>
+        <div class="keys">
+          <span><kbd class="kbd">Mezerník</kbd> přehrát</span>
+          <span><kbd class="kbd">←</kbd><kbd class="kbd">→</kbd> přetočit o 5 s</span>
+          <span><kbd class="kbd">,</kbd><kbd class="kbd">.</kbd> posunout vybraný klip o 0,1 s</span>
+          <span><kbd class="kbd">Ctrl</kbd>+<kbd class="kbd">Z</kbd> zpět</span>
+          <span><kbd class="kbd">Ctrl</kbd>+<kbd class="kbd">Y</kbd> znovu</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 3. Multi-POV ================= -->
+    <section class="screen" id="screen-view" hidden>
+      <div class="stage">
+        <div class="stage-head" id="mp-head"></div>
+        <div id="mp-body"></div>
+        <div class="transport">
+          <button class="icon-btn" type="button" id="v-play" aria-label="Přehrát"></button>
+          <span class="time" id="v-time"></span>
+          <div class="axis" id="v-axis"></div>
+          <div class="speed" id="v-speed" role="group" aria-label="Rychlost"></div>
+          <button class="icon-btn" type="button" id="v-fs" aria-label="Celá obrazovka" title="Celá obrazovka (F)"><svg class="icon"><use href="#i-maximize"/></svg></button>
+        </div>
+        <div class="keys">
+          <span><kbd class="kbd">Mezerník</kbd> přehrát</span>
+          <span><kbd class="kbd">←</kbd><kbd class="kbd">→</kbd> přetočit o 5 s</span>
+          <span><kbd class="kbd">1</kbd>–<kbd class="kbd">3</kbd> připnout zvuk</span>
+          <span><kbd class="kbd">F</kbd> celá obrazovka</span>
+          <span><kbd class="kbd">Esc</kbd> zpět</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 4. Seznam klipů ================= -->
+    <section class="screen" id="screen-list" hidden>
+      <div class="stage">
+        <div class="stage-head"><h2>Nejnovější klipy</h2></div>
+        <div class="list" id="list"></div>
+      </div>
+    </section>
+  </div>
+
+  <aside class="proto-notes" id="notes"></aside>
+</main>
+
+<script>
+"use strict";
+// ==========================================================================
+// Data
+// ==========================================================================
+// trueStart = kdy klip OPRAVDU začal (jen pro kreslení „hry“).
+// estStart  = odhad z clipped_at − duration (spočítá backend), o kus vedle.
+// POVS[0] je zakládající klip momentu: jeho zvuk hraje, dokud značka neřekne jinak.
+const POVS = [
+  { owner: "Petík", hue: 255, title: "Ace v poslední rundě", desc: "Poslední runda, 1v5, nikdo nevěřil.", tags: [["CS2", "#1f2937", "#fff"], ["ace", "#f59e0b", "#111"]], dur: 20, trueStart: 0, estStart: 0 },
+  { owner: "Pepa", hue: 200, title: "Z mého pohledu: Petík je cheater", desc: "Já byl mrtvý a koukal na to z balkonu.", tags: [["CS2", "#1f2937", "#fff"], ["fail", "#be123c", "#fff"]], dur: 15, trueStart: 3, estStart: 4.2 },
+  { owner: "Eva", hue: 150, title: "lol", desc: "", tags: [["CS2", "#1f2937", "#fff"]], dur: 25, trueStart: -4, estStart: -3.4 },
+];
+// ==========================================================================
+// Profilovky a barvy z nich
+// ==========================================================================
+// V prototypu si profilovky nakreslíme. V appce je to <img> z Discord CDN
+// (crossOrigin="anonymous"), barva se spočítá stejnou funkcí z obrázku.
+const PFP_DRAW = {
+  "Petík": (g, S) => { g.fillStyle = "#1c1a29"; g.fillRect(0, 0, S, S); g.fillStyle = "#e4572e"; g.beginPath(); g.arc(S * .5, S * .55, S * .32, 0, 7); g.fill(); g.fillStyle = "#f6f1e9"; g.fillRect(S * .36, S * .45, S * .08, S * .1); g.fillRect(S * .56, S * .45, S * .08, S * .1); },
+  "Pepa": (g, S) => { const gr = g.createLinearGradient(0, 0, S, S); gr.addColorStop(0, "#0b3140"); gr.addColorStop(1, "#1e8c99"); g.fillStyle = gr; g.fillRect(0, 0, S, S); g.fillStyle = "#e8f1f2"; g.beginPath(); g.moveTo(S * .2, S); g.lineTo(S * .5, S * .35); g.lineTo(S * .8, S); g.fill(); },
+  "Eva": (g, S) => { g.fillStyle = "#efe9de"; g.fillRect(0, 0, S, S); g.fillStyle = "#3f8f4e"; g.beginPath(); g.ellipse(S * .5, S * .5, S * .18, S * .36, .6, 0, 7); g.fill(); },
+  "Adam": (g, S) => { const gr = g.createLinearGradient(0, 0, 0, S); gr.addColorStop(0, "#9a9a9a"); gr.addColorStop(1, "#2b2b2b"); g.fillStyle = gr; g.fillRect(0, 0, S, S); g.fillStyle = "#d9d9d9"; g.beginPath(); g.arc(S * .5, S * .42, S * .2, 0, 7); g.fill(); },
+};
+const PFP = {};
+for (const [name, draw] of Object.entries(PFP_DRAW)) {
+  const c = document.createElement("canvas"); c.width = c.height = 64;
+  draw(c.getContext("2d"), 64);
+  PFP[name] = { canvas: c, url: c.toDataURL() };
+}
+
+// Barva z profilovky:
+//  1. zmenšit na 24×24 a projít pixely (průhledné přeskočit),
+//  2. každý pixel do HSL; váha = sytost × „ne moc tmavé/světlé“, šedé se ignorují,
+//  3. histogram odstínů po 15° (vyhlazený se sousedy), nejsilnější přihrádky = kandidáti,
+//  4. odstín se vezme, ale sytost a jas se srovnají na jednu tlumenou hodnotu,
+//     takže všechny barvy jsou stejně klidné a čitelné (nic nesvítí),
+//  5. šedá / výchozí profilovka → odstín z hashe ID uživatele.
+// Výsledek: seznam kandidátních odstínů (nejlepší první).
+function hueCandidates(source, userId) {
+  const N = 24, c = document.createElement("canvas"); c.width = c.height = N;
+  const g = c.getContext("2d", { willReadFrequently: true });
+  g.drawImage(source, 0, 0, N, N);
+  const px = g.getImageData(0, 0, N, N).data;
+  const bins = new Array(24).fill(0), sums = new Array(24).fill(0);
+  let total = 0;
+  for (let k = 0; k < px.length; k += 4) {
+    if (px[k + 3] < 128) continue;
+    const r = px[k] / 255, gg = px[k + 1] / 255, b = px[k + 2] / 255;
+    const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), l = (mx + mn) / 2, d = mx - mn;
+    if (d < .12) continue; // šedá
+    const sat = d / (1 - Math.abs(2 * l - 1));
+    let hue = mx === r ? ((gg - b) / d) % 6 : mx === gg ? (b - r) / d + 2 : (r - gg) / d + 4;
+    hue = (hue * 60 + 360) % 360;
+    const w = sat * (1 - Math.abs(2 * l - 1));
+    const bin = Math.floor(hue / 15) % 24;
+    bins[bin] += w; sums[bin] += w * hue; total += w;
+  }
+  if (total < 3) return [hashHue(userId)];
+  const smooth = bins.map((v, k) => v + .5 * (bins[(k + 23) % 24] + bins[(k + 1) % 24]));
+  return smooth.map((v, k) => ({ v, k })).filter((x) => bins[x.k] > 0).sort((a, b) => b.v - a.v)
+    .map((x) => sums[x.k] / bins[x.k]);
+}
+function hashHue(id) { let x = 0; for (const ch of String(id)) x = (x * 31 + ch.charCodeAt(0)) >>> 0; return x % 360; }
+const hueDist = (a, b) => { const d = Math.abs(a - b) % 360; return Math.min(d, 360 - d); };
+const tone = (hue) => `hsl(${Math.round(hue)} 42% 62%)`;
+// V jednom momentu musí jít pohledy rozlišit: když jsou si dva odstíny moc
+// blízko (< 40°), vezme se další kandidát z profilovky, jinak se odstín pootočí.
+function assignColors(list) {
+  const used = [];
+  for (const p of list) {
+    const cands = hueCandidates(PFP[p.owner].canvas, p.owner);
+    let hue = cands.find((hc) => used.every((u) => hueDist(hc, u) >= 40));
+    if (hue == null) { hue = cands[0]; while (used.some((u) => hueDist(hue, u) < 40)) hue = (hue + 47) % 360; }
+    used.push(hue);
+    p.color = tone(hue);
+  }
+}
+assignColors(POVS);
+const EVENTS = [5, 11.5];   // výbuchy ve hře (skutečný čas)
+const MAX_SHIFT = 30;       // max posun proti odhadu (s)
+const MIN_OVERLAP = 1;      // min překryv s ostatními (s)
+const SPEEDS = [0.25, 0.5, 1, 1.5, 2];
+const FOUNDER = 0;
+
+const state = {
+  screen: "entry",
+  t: 0, playing: false, speed: 1,
+  // --- uložené v momentu (DB) ---
+  offsets: POVS.map((p) => p.estStart),
+  volumes: POVS.map(() => 100),
+  include: POVS.map(() => true),
+  audioMarks: [],                 // [{ t, pov }] seřazené podle t
+  linked: false,
+  // --- jen v prohlížeči ---
+  draft: null,                    // rozpracované nastavení při srovnávání
+  manual: null,                   // ruční přepnutí zvuku (index klipu) nebo null = podle značek
+  audio: FOUNDER,                 // co právě hraje
+  sel: 1, solo: null,
+};
+
+// ==========================================================================
+// Pomocné funkce
+// ==========================================================================
+const $ = (id) => document.getElementById(id);
+function h(tag, attrs = {}, kids = []) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === "text") n.textContent = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of [].concat(kids)) if (c != null) n.append(c);
+  return n;
+}
+const ico = (name, cls = "icon-sm") => {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("class", cls); s.setAttribute("aria-hidden", "true");
+  const u = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  u.setAttribute("href", `#i-${name}`); s.append(u); return s;
+};
+const fmt = (s) => {
+  const sign = s < 0 ? "−" : ""; s = Math.abs(s);
+  return `${sign}${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")},${Math.floor((s * 10) % 10)}`;
+};
+const fmtOff = (s) => `${s >= 0 ? "+" : "−"}${Math.abs(s).toFixed(1).replace(".", ",")} s`;
+const avatar = (p, cls = "avatar-sm") => h("span", { class: `avatar ${cls} c`, title: p.owner }, h("img", { src: PFP[p.owner].url, alt: "" }));
+const tagList = (p) => h("div", { class: "tags" }, p.tags.map(([l, bg, fg]) => h("span", { class: "tag", style: `background:${bg};color:${fg}`, text: l })));
+// Ikona multi-POV: dvě kamery za sebou (= víc pohledů), ne mřížka (ta vypadá jako menu).
+const povGrid = () => ico("multipov", "pov-grid");
+
+const cur = () => state.draft || state;              // aktuálně platné nastavení
+const offs = () => cur().offsets;
+const linkedIds = () => POVS.map((p, i) => i).filter((i) => state.include[i]);
+const members = () => POVS.map((p, i) => i).filter((i) => state.draft || state.include[i]);
+const covers = (i, t, o = offs()) => t >= o[i] && t <= o[i] + POVS[i].dur;
+
+function span(o = offs()) {
+  if (state.screen === "entry" || state.screen === "list") return { s: o[0], e: o[0] + POVS[0].dur, len: POVS[0].dur };
+  if (state.screen === "view" && state.solo != null) { const i = state.solo; return { s: o[i], e: o[i] + POVS[i].dur, len: POVS[i].dur }; }
+  const m = members();
+  const s = Math.min(...m.map((i) => o[i])), e = Math.max(...m.map((i) => o[i] + POVS[i].dur));
+  return { s, e, len: e - s };
+}
+
+// ==========================================================================
+// Zvuk podle značek
+// ==========================================================================
+// Komu patří zvuk v čase t podle střihu: poslední značka před t, jinak
+// zakládající klip. Když ten klip v čase t nenahrává, zkusí zakládající
+// a pak kterýkoliv jiný, co v tu chvíli běží.
+function plannedAudio(t, marks = cur().audioMarks) {
+  let pov = FOUNDER;
+  for (const m of marks) if (m.t <= t) pov = m.pov;
+  return pov;
+}
+function audioAtWith(t, o, marks, ids) {
+  const want = plannedAudio(t, marks);
+  if (ids.includes(want) && covers(want, t, o)) return want;
+  if (covers(FOUNDER, t, o)) return FOUNDER;
+  return ids.find((i) => covers(i, t, o)) ?? FOUNDER;
+}
+function audioAt(t) {
+  const ids = state.draft ? includedIds(state.draft) : linkedIds();
+  return audioAtWith(t, offs(), cur().audioMarks, ids);
+}
+// Celý „střih zvuku“ jako úseky [{ a, b, pov }]: hranice jsou značky
+// a začátky/konce klipů, v každém úseku platí audioAtWith.
+function audioPlan(o, marks, ids) {
+  const cuts = new Set();
+  for (const i of ids) { cuts.add(o[i]); cuts.add(o[i] + POVS[i].dur); }
+  for (const m of marks) cuts.add(m.t);
+  const ts = [...cuts].sort((x, y) => x - y);
+  const out = [];
+  for (let k = 0; k < ts.length - 1; k++) {
+    const a = ts[k], b = ts[k + 1];
+    if (b - a < 1e-6) continue;
+    const pov = audioAtWith((a + b) / 2, o, marks, ids);
+    if (!covers(pov, (a + b) / 2, o)) continue; // nikdo nenahrává
+    const prev = out[out.length - 1];
+    if (prev && prev.pov === pov && Math.abs(prev.b - a) < 1e-6) prev.b = b;
+    else out.push({ a, b, pov });
+  }
+  return out;
+}
+// Klik na video: ruční přepnutí. Klik znovu na stejné (právě hrající) = zpět podle značek.
+function clickAudio(i) {
+  state.manual = state.manual === i ? null : i;
+  syncAudio(true);
+}
+function syncAudio(force = false) {
+  const want = state.manual ?? audioAt(state.t);
+  if (want !== state.audio || force) setAudio(want);
+}
+// Ruční přepnutí platí jen do konce připnutého klipu, pak zvuk zase jede
+// podle střihu. (V zobrazení jednoho klipu je připnutý pořád.)
+function releaseManual() {
+  const m = state.manual;
+  if (m == null || state.solo != null) return;
+  if (state.t > offs()[m] + POVS[m].dur) state.manual = null;
+}
+
+// ==========================================================================
+// „Video“
+// ==========================================================================
+let canvases = [];
+function povCanvas(i, w = 640) {
+  const c = h("canvas", { width: w, height: Math.round(w * 9 / 16) });
+  canvases.push({ canvas: c, i });
+  return c;
+}
+function povTile(i, { w = 640, extra = [], cls = "", vt = null } = {}) {
+  const pin = h("span", { class: "pin", title: "Zvuk připnutý: nepřepne se podle střihu, dokud klip neskončí. Klik = zpět." }, ico("pin", "icon-xs"));
+  const t = h("div", { class: `tile ${cls}`, "data-pov": i }, [povCanvas(i, w), pin, ...extra]);
+  if (vt) t.style.viewTransitionName = vt;
+  return t;
+}
+
+function drawPov(ctx, i, local) {
+  const p = POVS[i];
+  const W = ctx.canvas.width, H = ctx.canvas.height;
+  if (local < 0 || local > p.dur) {
+    ctx.fillStyle = "#0b0b10"; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "rgba(255,255,255,.55)";
+    ctx.font = `600 ${Math.round(H / 14)}px Onest, sans-serif`; ctx.textAlign = "center";
+    ctx.fillText(local < 0 ? `${p.owner} začne nahrávat za ${(-local).toFixed(1).replace(".", ",")} s` : `Klip od ${p.owner} skončil`, W / 2, H / 2);
+    return;
+  }
+  const real = local + p.trueStart;
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, `hsl(${p.hue} 35% 22%)`); g.addColorStop(.6, `hsl(${p.hue} 25% 12%)`); g.addColorStop(1, `hsl(${p.hue} 20% 7%)`);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = `hsl(${p.hue} 18% 16%)`;
+  for (let k = 0; k < 6; k++) { const x = ((k * 173 + i * 61) % 640) / 640 * W; ctx.fillRect(x, H * .45, W * .09, H * .55); }
+  const ex = W / 2 + Math.sin(real * 1.1 + i * 1.7) * W * .32;
+  const ey = H * .55 + Math.cos(real * .7 + i) * H * .06;
+  ctx.fillStyle = "#e11d48"; ctx.beginPath(); ctx.arc(ex, ey - H * .08, H * .035, 0, Math.PI * 2); ctx.fill();
+  ctx.fillRect(ex - H * .03, ey - H * .045, H * .06, H * .12);
+  const c = H / 36;
+  ctx.strokeStyle = "rgba(160,255,160,.9)"; ctx.lineWidth = Math.max(1, H / 180);
+  ctx.beginPath(); ctx.moveTo(W / 2 - c, H / 2); ctx.lineTo(W / 2 + c, H / 2); ctx.moveTo(W / 2, H / 2 - c); ctx.lineTo(W / 2, H / 2 + c); ctx.stroke();
+  for (const ev of EVENTS) {
+    const d = real - ev;
+    if (d >= 0 && d < .5) {
+      const a = 1 - d / .5;
+      ctx.fillStyle = `rgba(255,240,180,${a * .85})`; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = `rgba(20,10,0,${a})`; ctx.font = `800 ${Math.round(H / 7)}px Onest, sans-serif`; ctx.textAlign = "center";
+      ctx.fillText("HEADSHOT", W / 2, H / 2 + H / 20);
+    }
+  }
+  ctx.textAlign = "right"; ctx.fillStyle = "rgba(255,255,255,.85)"; ctx.font = `500 ${Math.round(H / 20)}px "IBM Plex Mono", monospace`;
+  ctx.fillText(fmt(local), W - 12, H - 12);
+}
+
+let ac = null;
+function beep(i) {
+  try {
+    ac ||= new AudioContext();
+    const vol = cur().volumes[i] / 100;
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.frequency.value = [440, 587, 740][i % 3]; o.type = "triangle";
+    g.gain.setValueAtTime(.15 * vol + .0001, ac.currentTime); g.gain.exponentialRampToValueAtTime(.0001, ac.currentTime + .25);
+    o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + .26);
+  } catch { /* bez zvuku */ }
+}
+
+// ==========================================================================
+// Hlavní smyčka
+// ==========================================================================
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(.1, (now - last) / 1000); last = now;
+  const o = offs();
+  const { s, e } = span(o);
+  if (state.playing) {
+    const prev = state.t;
+    state.t += dt * state.speed;
+    if (state.t > e) { state.t = s; if (state.solo == null) state.manual = null; }
+    if (state.screen === "view" || state.screen === "align") {
+      releaseManual();
+      syncAudio();
+      const ai = state.audio, p = POVS[ai];
+      for (const ev of EVENTS) {
+        const at = ev - p.trueStart + o[ai];
+        if (prev < at && state.t >= at && covers(ai, state.t)) beep(ai);
+      }
+    }
+  }
+  if (state.t < s || state.t > e) state.t = s;
+  if (!state.playing && (state.screen === "view" || state.screen === "align")) { releaseManual(); syncAudio(); }
+  canvases = canvases.filter((c) => c.canvas.isConnected);
+  // V seznamu je každá karta samostatný klip: náhled běží ve vlastní smyčce.
+  for (const { canvas, i } of canvases) {
+    const local = state.screen === "list" ? (state.t - o[0]) % POVS[i].dur : state.t - o[i];
+    drawPov(canvas.getContext("2d"), i, local);
+  }
+  updatePlayheads();
+  requestAnimationFrame(frame);
+}
+
+function setPlaying(v) {
+  state.playing = v;
+  const vp = $("v-play"), ap = $("al-play");
+  vp.replaceChildren(ico(v ? "pause" : "play", "icon")); vp.setAttribute("aria-label", v ? "Pauza" : "Přehrát");
+  ap.replaceChildren(ico(v ? "pause" : "play"), v ? "Pauza" : "Přehrát");
+}
+function setAudio(i) {
+  state.audio = i;
+  document.querySelectorAll(".tile[data-pov]").forEach((t) => {
+    const on = Number(t.dataset.pov) === i;
+    t.classList.toggle("is-audio", on);
+    t.classList.toggle("is-manual", on && state.manual != null);
+  });
+  if (state.screen === "view") renderAxis();
+}
+
+function updatePlayheads() {
+  const { s, len } = span();
+  const head = $("v-head");
+  if (head) head.style.left = `${(state.t - s) / len * 100}%`;
+  const txt = `${fmt(state.t - s)} / ${fmt(len)}`;
+  $("v-time").textContent = txt; $("al-time").textContent = txt;
+  const ah = $("al-head"), track = document.querySelector(".al-track");
+  if (ah && track && state.draft) {
+    const sp = alScale || alignScale();
+    const rows = $("al-rows").getBoundingClientRect(), tr = track.getBoundingClientRect();
+    ah.style.left = `${tr.left - rows.left + (state.t - sp.s) / sp.len * tr.width}px`;
+  }
+}
+
+// ==========================================================================
+// 1: přehrávač klipu (kandidáti / ukazatel multi-POV)
+// ==========================================================================
+function openMultiPov() {
+  // Plynulý přechod: stejné video „odjede“ na své místo v mřížce, čas běží dál.
+  if (document.startViewTransition) document.startViewTransition(() => go("view"));
+  else go("view");
+}
+
+function renderEntry() {
+  const p = POVS[0];
+  const ids = linkedIds();
+  const others = ids.filter((i) => i !== 0);
+  $("entry-bar").replaceChildren(
+    h("span", { text: state.linked ? "Propojeno – tlačítko Multi-POV nad Upravit." : "Zatím nepropojeno – vidíš kandidáty." }),
+    h("span", { class: "spacer" }),
+    h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: () => { state.linked = !state.linked; renderEntry(); } }, state.linked ? "Ukázat stav před propojením" : "Ukázat stav po propojení"),
+  );
+  $("entry-media").replaceChildren(povTile(0, { vt: "pov-0" }));
+
+  let lineOrBtn;
+  if (!state.linked) {
+    // Kandidáti: tenká čára s textem nad „Upravit a oříznout“.
+    lineOrBtn = h("button", { class: "divider-link", type: "button", onclick: () => go("align"), title: "Klipy jiných lidí, které se časem překrývají s tímhle" },
+      h("span", { class: "dl-in" }, [h("span", { class: "dot", "aria-hidden": "true" }), `Kandidáti na propojení (${POVS.length - 1})`]));
+  } else {
+    const names = others.map((i) => POVS[i].owner);
+    const who = names.length === 1 ? `${names[0]} to natočil/a taky` : `${names.slice(0, -1).join(", ")} a ${names[names.length - 1]} to natočili taky`;
+    lineOrBtn = h("button", { class: "mp-btn", type: "button", onclick: openMultiPov, "aria-label": `Multi-POV: ${ids.length} pohledy. ${who}` }, [
+      povGrid(),
+      h("span", { class: "txt" }, [h("strong", { text: `Multi-POV · ${ids.length} pohledy` }), h("span", { text: who })]),
+      h("span", { class: "mp-thumbs", "aria-hidden": "true" }, others.slice(0, 3).map((i) => h("span", { class: "mt" }, [povCanvas(i, 128), avatar(POVS[i])]))),
+    ]);
+  }
+
+  $("entry-side").replaceChildren(
+    h("div", { class: "title-row" }, h("h2", { text: p.title })), tagList(p),
+    h("div", { class: "entry-meta" }, [avatar(p), "Petík · dnes 21:14 · 0:20"]),
+    h("p", { style: "margin:0;color:var(--color-text-secondary)", text: p.desc }),
+    h("div", { class: "entry-actions" }, [
+      lineOrBtn,
+      h("button", { class: "btn btn-secondary", type: "button" }, [ico("pencil"), "Upravit a oříznout"]),
+      h("button", { class: "btn btn-accent", type: "button" }, [ico("link"), "Zkopírovat odkaz"]),
+    ]),
+  );
+}
+
+// ==========================================================================
+// 2: srovnání času a zvuk
+// ==========================================================================
+function alignErrors(d) {
+  const o = d.offsets, inc = d.include;
+  const errs = new Map();
+  POVS.forEach((p, i) => {
+    if (!inc[i]) return;
+    // Posun smí být nejvýš MAX_SHIFT od odhadu z času klipu, NEBO od dřív
+    // uloženého srovnání (když někdo čas klipnutí později změní, uložené
+    // srovnání zůstává platné).
+    if (Math.abs(o[i] - p.estStart) > MAX_SHIFT && Math.abs(o[i] - state.offsets[i]) > MAX_SHIFT) errs.set(i, `${p.owner}: posun víc než ${MAX_SHIFT} s`);
+    const overlaps = POVS.some((q, j) => j !== i && inc[j] && Math.min(o[i] + p.dur, o[j] + q.dur) - Math.max(o[i], o[j]) >= MIN_OVERLAP);
+    if (!overlaps) errs.set(i, `${p.owner}: klip se s ostatními nepřekrývá`);
+  });
+  d.audioMarks.forEach((m, k) => {
+    if (!inc[m.pov]) errs.set(`m${k}`, `Značka zvuku: ${POVS[m.pov].owner} není mezi propojenými`);
+  });
+  if (inc.filter(Boolean).length < 2) errs.set(-1, "Vyber aspoň jeden klip k propojení");
+  return errs;
+}
+
+// Simulace: někdo po propojení změní Pepovi čas klipnutí o +2 min.
+let driftSim = false;
+function renderAlignBar() {
+  $("align-bar").replaceChildren(
+    h("span", { text: "Simulace:" }),
+    h("button", { class: `btn btn-sm ${driftSim ? "btn-secondary" : "btn-ghost"}`, type: "button", onclick: () => {
+      driftSim = !driftSim;
+      POVS[1].estStart += driftSim ? 120 : -120;
+      renderAlignBar(); refreshAlign();
+    } }, driftSim ? "Vrátit Pepovi původní čas klipnutí" : "Pepa po propojení změní čas klipnutí o +2 min"),
+  );
+}
+function renderAlign() {
+  renderAlignBar();
+  state.draft = {
+    offsets: state.offsets.slice(), include: state.include.slice(),
+    volumes: state.volumes.slice(), audioMarks: state.audioMarks.map((m) => ({ ...m })),
+  };
+  state.manual = null;
+  undoStack = []; redoStack = []; initialSnap = snap(state.draft); flashAuto(null);
+  if (!alLoad) startAudioLoad(); else renderAutoBtn();
+  $("al-count").textContent = `${POVS.length} klipy`;
+  $("al-tiles").replaceChildren(...POVS.map((p, i) => {
+    const t = povTile(i, { w: 400, cls: "round" });
+    t.addEventListener("click", () => { selectAlign(i); clickAudio(i); refreshAlign(); });
+    return t;
+  }));
+  renderAlignRows();
+  selectAlign(state.sel);
+  syncAudio(true);
+}
+
+let alScale = null;
+let alRows = [];
+
+function alignScale() {
+  const o = state.draft.offsets;
+  const s = Math.min(...POVS.map((p, i) => o[i])), e = Math.max(...POVS.map((p, i) => o[i] + p.dur));
+  return { s: s - 5, len: e - s + 10 };
+}
+function selectAlign(i) {
+  state.sel = i;
+  document.querySelectorAll("#al-tiles .tile").forEach((t) => t.classList.toggle("is-sel", Number(t.dataset.pov) === i));
+}
+// Převod x (px na stránce) → čas na ose podle stopy.
+function xToTime(clientX, track, sp) {
+  const r = track.getBoundingClientRect();
+  return sp.s + (clientX - r.left) / r.width * sp.len;
+}
+
+// Falešný průběh hlasitosti klipu: tichý šum + výrazné špičky u výbuchů.
+// Ve skutečnosti by se počítal z audia (peaky po ~0,1 s) při nahrání.
+function waveSvg(i) {
+  const p = POVS[i], step = .1, n = Math.round(p.dur / step);
+  let seed = i * 9301 + 49297;
+  const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
+  const amp = [];
+  for (let k = 0; k <= n; k++) {
+    const real = k * step + p.trueStart;
+    let a = .08 + rnd() * .14;
+    for (const ev of EVENTS) { const d = real - ev; if (d >= -.05 && d < 1) a = Math.max(a, .95 * Math.exp(-Math.max(0, d) * 5)); }
+    amp.push(a * 45);
+  }
+  const top = amp.map((a, k) => `${k},${50 - a}`), bot = amp.map((a, k) => `${k},${50 + a}`).reverse();
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "wave"); svg.setAttribute("viewBox", `0 0 ${n} 100`); svg.setAttribute("preserveAspectRatio", "none"); svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", `M${top.join("L")}L${bot.join("L")}Z`);
+  svg.append(path);
+  return svg;
+}
+
+// Zpět / znovu (Ctrl+Z / Ctrl+Y): snímky rozpracovaného nastavení.
+// Reset = zpět na stav při otevření (jde vrátit přes Ctrl+Z).
+let undoStack = [], redoStack = [], initialSnap = "";
+const snap = (d) => JSON.stringify({ offsets: d.offsets, include: d.include, volumes: d.volumes, audioMarks: d.audioMarks });
+function pushUndo() {
+  const s = snap(state.draft);
+  if (undoStack[undoStack.length - 1] !== s) undoStack.push(s);
+  if (undoStack.length > 100) undoStack.shift();
+  redoStack = [];
+}
+function restore(s) {
+  Object.assign(state.draft, JSON.parse(s));
+  flashAuto(null);
+  renderAlignRows();
+}
+function undo() {
+  const s = undoStack.pop(); if (!s) return;
+  redoStack.push(snap(state.draft)); restore(s);
+}
+function redo() {
+  const s = redoStack.pop(); if (!s) return;
+  undoStack.push(snap(state.draft)); restore(s);
+}
+function resetAlign() {
+  if (snap(state.draft) === initialSnap) return;
+  pushUndo(); restore(initialSnap);
+}
+// Krátké potvrzení přímo na tlačítku (cca 2 s), pak zase normální text.
+let flashTimer = 0;
+function flashAuto(text) {
+  const b = $("al-auto");
+  clearTimeout(flashTimer);
+  if (!text) { b.classList.remove("is-done"); renderAutoBtn(); return; }
+  b.classList.add("is-done");
+  b.replaceChildren(ico("tick"), text);
+  flashTimer = setTimeout(() => flashAuto(null), 2200);
+}
+// Simulace automatického srovnání: ve skutečnosti křížová korelace
+// průběhů hlasitosti přímo v prohlížeči (Web Audio), tady rovnou skutečný posun.
+// Srovnání podle zvuku potřebuje celé klipy (zvuk se dekóduje v prohlížeči).
+// Do té doby je tlačítko šedé a ukazuje průběh; průběh hlasitosti v pruhu
+// se objeví, jakmile se načte ten klip.
+let alLoad = null;
+function startAudioLoad() {
+  clearInterval(alLoad?.timer);
+  const need = [1.4, 2.6, 3.6]; // s – jak dlouho se který klip „stahuje“
+  const t0 = performance.now();
+  alLoad = { done: POVS.map(() => false), pct: 0 };
+  const tick = () => {
+    const el = (performance.now() - t0) / 1000;
+    const prog = POVS.map((p, i) => Math.min(1, el / need[i % need.length]));
+    alLoad.pct = Math.round(prog.reduce((a, b) => a + b, 0) / prog.length * 100);
+    prog.forEach((v, i) => {
+      if (v >= 1 && !alLoad.done[i]) { alLoad.done[i] = true; alRows[i]?.bar.querySelector(".wave")?.classList.add("is-on"); }
+    });
+    renderAutoBtn();
+    if (alLoad.done.every(Boolean)) clearInterval(alLoad.timer);
+  };
+  alLoad.timer = setInterval(tick, 100);
+  tick();
+}
+function renderAutoBtn() {
+  const b = $("al-auto"), ready = alLoad?.done.every(Boolean);
+  b.disabled = !ready;
+  b.title = ready ? "Najde stejné zvuky (výstřely, hlasy) ve všech klipech a srovná je" : "Čekám, až se načtou celé klipy";
+  b.replaceChildren(ico("sparkles"), "Srovnat podle zvuku", ...(ready ? [] : [h("span", { class: "prog", text: `${alLoad?.pct ?? 0} %` })]));
+}
+
+function autoAlign() {
+  const d = state.draft;
+  pushUndo();
+  const moved = [];
+  if ($("al-auto").classList.contains("is-done")) return;
+  POVS.forEach((p, i) => {
+    if (i === FOUNDER || !d.include[i]) return;
+    const want = Math.round((d.offsets[FOUNDER] + p.trueStart - POVS[FOUNDER].trueStart) * 10) / 10;
+    if (Math.abs(want - d.offsets[i]) >= .05) moved.push(`${p.owner} ${fmtOff(want - d.offsets[i])}`);
+    d.offsets[i] = want;
+  });
+  alRows.forEach(({ bar }) => bar.classList.add("is-anim"));
+  refreshAlign();
+  setTimeout(() => alRows.forEach(({ bar }) => bar.classList.remove("is-anim")), 500);
+  // Přetočit kousek před první výbuch, ať je výsledek hned vidět.
+  state.t = EVENTS[0] - POVS[FOUNDER].trueStart + d.offsets[FOUNDER] - 1.5;
+  setPlaying(true);
+  flashAuto(moved.length ? "Srovnáno" : "Už to sedí");
+}
+
+// Řádky se postaví jednou; tažení a posuny je jen aktualizují (refreshAlign).
+// Zvuk se nastavuje přímo v pruzích klipů: klik do pruhu = „od tady hraje
+// zvuk tohohle klipu“. Slyšitelná část pruhu je plná se žlutou linkou dole,
+// zbytek ztlumený. Přepnutí mezi klipy ukazuje svislá žlutá spojnice
+// s úchytem (tažením posunout, křížkem smazat).
+function renderAlignRows() {
+  const d = state.draft;
+  cutHandles.clear();
+  alRows = POVS.map((p, i) => {
+    const ref = i === 0;
+    const audible = h("span", { class: "aud-layer" });
+    const preview = h("span", { class: "cut-preview", hidden: true }, [ico("volume", "icon-xs"), "zvuk odsud"]);
+    const wave = waveSvg(i);
+    wave.classList.toggle("is-on", !!alLoad?.done[i]);
+    const bar = h("div", { class: `al-bar${ref ? " is-ref" : ""}`, style: `--c:${p.color}` }, [audible, wave, ref ? null : ico("grip", "grip"), h("span", { class: "al-bar-text", text: p.title }), preview]);
+    bar.title = ref
+      ? `Zakládající klip (neposouvá se) · klik = od tohoto místa hraje zvuk ${p.owner}`
+      : `Klik = od tohoto místa hraje zvuk ${p.owner} · tažení = posun v čase`;
+    const off = h("span", { class: "al-off", text: ref ? "zakládající" : "" });
+
+    // Náhled místa střihu pod myší (jen když se netáhne).
+    bar.addEventListener("pointermove", (e) => {
+      if (e.buttons) return;
+      const r = bar.getBoundingClientRect();
+      preview.hidden = false;
+      preview.style.left = `${e.clientX - r.left}px`;
+    });
+    bar.addEventListener("pointerleave", () => { preview.hidden = true; });
+
+    // Krátký klik = značka zvuku, tažení = posun klipu (zakládající se neposouvá).
+    bar.addEventListener("pointerdown", (e) => {
+      selectAlign(i);
+      if (state.playing) setPlaying(false);
+      alScale = alignScale();
+      const track = bar.parentElement;
+      const tr = track.getBoundingClientRect();
+      const startX = e.clientX, startOff = d.offsets[i];
+      let moved = false;
+      bar.setPointerCapture(e.pointerId);
+      bar.onpointermove = (ev) => {
+        if (!moved && Math.abs(ev.clientX - startX) > 4) { moved = true; if (!ref) pushUndo(); }
+        if (!moved || ref) return;
+        preview.hidden = true;
+        d.offsets[i] = Math.round((startOff + (ev.clientX - startX) / tr.width * alScale.len) * 10) / 10;
+        refreshAlign();
+      };
+      bar.onpointerup = bar.onpointercancel = (ev) => {
+        bar.onpointermove = null;
+        const t = Math.round(xToTime(ev.clientX, track, alScale) * 10) / 10;
+        alScale = null;
+        if (!moved && ev.type === "pointerup") addMark(t, i);
+        else refreshAlign();
+      };
+    });
+
+    // Hlasitost: vyjede při najetí myší přes řádek.
+    const vol = h("span", { class: "vol", text: `${d.volumes[i]} %` });
+    const range = h("input", { type: "range", min: "0", max: "150", step: "5", value: String(d.volumes[i]), "aria-label": `${p.owner}: hlasitost` });
+    range.addEventListener("input", () => { d.volumes[i] = Number(range.value); vol.textContent = `${range.value} %`; });
+    const include = ref ? null : h("input", { type: "checkbox", checked: d.include[i], "aria-label": `Propojit klip od ${p.owner}` });
+    include?.addEventListener("change", () => { pushUndo(); d.include[i] = include.checked; refreshAlign(); });
+    range.addEventListener("pointerdown", pushUndo);
+    const row = h("div", { class: "al-row" }, [
+      h("div", { class: "al-label" }, [
+        include ? h("label", { class: "al-cand", title: "Propojit tenhle klip" }, include) : null,
+        h("span", { class: "who" }, [avatar(p), p.owner]),
+        off,
+        h("div", { class: "al-vol" }, [ico("volume", "icon-xs"), range, vol]),
+      ]),
+      h("div", { class: "al-track", title: "Klik = přetočit sem" }, bar),
+    ]);
+    // Klik/tažení do prázdné části stopy = přetáčení.
+    const track = row.lastChild;
+    track.addEventListener("pointerdown", (e) => {
+      if (e.target !== track) return;
+      const sp = alignScale();
+      const seek = (ev) => { state.t = xToTime(ev.clientX, track, sp); };
+      track.setPointerCapture(e.pointerId); seek(e);
+      track.onpointermove = seek;
+      track.onpointerup = track.onpointercancel = () => { track.onpointermove = null; };
+    });
+    row.addEventListener("pointerdown", (e) => { if (!e.target.closest("input, .al-bar, label")) { selectAlign(i); refreshAlign(); } });
+    return { row, bar, off, audible };
+  });
+  $("al-rows").replaceChildren(...alRows.map((r) => r.row), h("div", { class: "cuts", id: "al-cuts" }), h("span", { class: "al-head", id: "al-head" }));
+  refreshAlign();
+}
+
+function addMark(t, pov) {
+  const d = state.draft;
+  // Klik do části, kde už je slyšet tenhle klip, nic nemění.
+  if (audioAtWith(t, d.offsets, d.audioMarks, includedIds(d)) === pov) { refreshAlign(); return; }
+  pushUndo();
+  const near = d.audioMarks.find((m) => Math.abs(m.t - t) < .3);
+  if (near) near.pov = pov; else d.audioMarks.push({ t, pov });
+  normalizeMarks();
+  refreshAlign();
+}
+function normalizeMarks() {
+  const d = state.draft;
+  d.audioMarks.sort((a, b) => a.t - b.t);
+  // Značka, která nic nemění (stejný člověk jako před ní), je zbytečná.
+  d.audioMarks = d.audioMarks.filter((m, k, arr) => m.pov !== (k ? arr[k - 1].pov : FOUNDER));
+}
+const includedIds = (d) => POVS.map((p, i) => i).filter((i) => d.include[i]);
+
+// Spojnice přepnutí zvuku mezi pruhy (vrstva přes všechny řádky).
+// Úchyty se mezi překresleními znovu používají (podle objektu značky)
+// a nevyndávají se z DOM – jinak by se při tažení ztratil pointer capture.
+const cutHandles = new Map(); // značka → prvek úchytu
+function renderCuts(sp, plan) {
+  const d = state.draft;
+  const box = $("al-cuts");
+  const rows = $("al-rows").getBoundingClientRect();
+  const track0 = alRows[0].bar.parentElement;
+  const tr = track0.getBoundingClientRect();
+  const x = (t) => tr.left - rows.left + (t - sp.s) / sp.len * tr.width;
+  const cy = (i) => { const r = alRows[i].bar.parentElement.getBoundingClientRect(); return r.top - rows.top + r.height / 2; };
+  let lines = box.querySelector(".cut-lines");
+  if (!lines) { lines = h("div", { class: "cut-lines" }); box.append(lines); }
+  const lineNodes = [];
+  const used = new Set();
+  for (let k = 1; k < plan.length; k++) {
+    const a = plan[k - 1], b = plan[k];
+    if (a.pov === b.pov) continue;
+    const mark = d.audioMarks.find((m) => Math.abs(m.t - b.a) < 1e-6);
+    const y1 = cy(a.pov), y2 = cy(b.pov);
+    lineNodes.push(h("span", {
+      class: `cut-line${mark ? "" : " is-auto"}`,
+      style: `left:${x(b.a)}px;top:${Math.min(y1, y2)}px;height:${Math.abs(y2 - y1)}px`,
+    }));
+    if (!mark) continue;
+    used.add(mark);
+    let handle = cutHandles.get(mark);
+    if (!handle) { handle = makeCutHandle(mark); cutHandles.set(mark, handle); }
+    handle.replaceChildren(avatar(POVS[b.pov]), handle._x);
+    handle.style.left = `${x(b.a)}px`; handle.style.top = `${y2}px`;
+    handle.title = `Od ${fmt(b.a - sp.s)} hraje ${POVS[b.pov].owner} · táhni = posun`;
+    if (handle.parentElement !== box) box.append(handle);
+  }
+  lines.replaceChildren(...lineNodes);
+  for (const [mark, handle] of cutHandles) {
+    if (!used.has(mark)) { handle.remove(); cutHandles.delete(mark); }
+  }
+}
+function makeCutHandle(mark) {
+  const d = () => state.draft;
+  const handle = h("span", { class: "cut-handle" });
+  handle._x = h("button", { class: "x", type: "button", "aria-label": "Smazat přepnutí zvuku", text: "×", onclick: (e) => {
+    e.stopPropagation(); pushUndo(); d().audioMarks.splice(d().audioMarks.indexOf(mark), 1); refreshAlign();
+  } });
+  handle.addEventListener("pointerdown", (e) => {
+    if (e.target.closest(".x")) return;
+    e.preventDefault();
+    alScale = alScale || alignScale();
+    handle.setPointerCapture(e.pointerId);
+    let first = true;
+    handle.onpointermove = (ev) => {
+      if (first) { first = false; pushUndo(); }
+      mark.t = Math.round(xToTime(ev.clientX, alRows[0].bar.parentElement, alScale) * 10) / 10;
+      refreshAlign();
+    };
+    handle.onpointerup = handle.onpointercancel = () => { handle.onpointermove = null; alScale = null; normalizeMarks(); refreshAlign(); };
+  });
+  return handle;
+}
+
+function refreshAlign() {
+  const d = state.draft;
+  const sp = alScale || alignScale();
+  const errs = alignErrors(d);
+  const ruler = $("al-ruler"); ruler.replaceChildren();
+  for (let t = Math.ceil(sp.s / 5) * 5; t <= sp.s + sp.len; t += 5) ruler.append(h("span", { style: `left:${(t - sp.s) / sp.len * 100}%`, text: `${t} s` }));
+  ruler.onpointerdown = (e) => {
+    const seek = (ev) => { state.t = xToTime(ev.clientX, ruler, sp); };
+    ruler.setPointerCapture(e.pointerId); seek(e);
+    ruler.onpointermove = seek;
+    ruler.onpointerup = ruler.onpointercancel = () => { ruler.onpointermove = null; };
+  };
+  const ids = includedIds(d);
+  const plan = audioPlan(d.offsets, d.audioMarks, ids);
+  alRows.forEach(({ row, bar, off, audible }, i) => {
+    const p = POVS[i];
+    bar.style.left = `${(d.offsets[i] - sp.s) / sp.len * 100}%`;
+    bar.style.width = `${p.dur / sp.len * 100}%`;
+    bar.style.opacity = d.include[i] ? "1" : ".25";
+    bar.classList.toggle("is-bad", errs.has(i));
+    row.classList.toggle("is-sel", i === state.sel);
+    // Slyšitelné úseky tohoto klipu (v % pruhu).
+    audible.replaceChildren(...plan.filter((s) => s.pov === i).map((s) => h("span", {
+      style: `left:${(s.a - d.offsets[i]) / p.dur * 100}%;width:${(s.b - s.a) / p.dur * 100}%`,
+    })));
+    // Čas klipnutí se změnil (odhad je daleko od uloženého posunu).
+    const drift = p.estStart - d.offsets[i];
+    if (i > 0) {
+      off.textContent = Math.abs(drift) > MAX_SHIFT ? `čas klipu ${drift > 0 ? "+" : "−"}${fmt(Math.abs(drift))} ⚠` : fmtOff(-drift);
+      off.classList.toggle("is-drift", Math.abs(drift) > MAX_SHIFT);
+      off.title = Math.abs(drift) > MAX_SHIFT ? "Čas klipnutí se po propojení změnil. Srovnání v momentu platí dál." : "";
+    }
+  });
+  renderCuts(sp, plan);
+  document.querySelectorAll("#al-tiles .tile").forEach((t) => { t.style.opacity = d.include[Number(t.dataset.pov)] ? "1" : ".35"; });
+  const warn = $("al-warn");
+  warn.hidden = !errs.size;
+  warn.replaceChildren(...(errs.size ? [ico("alert"), [...errs.values()][0]] : []));
+  $("al-save").disabled = errs.size > 0;
+  $("al-reset").disabled = snap(d) === initialSnap;
+  syncAudio(true);
+}
+
+// ==========================================================================
+// 3: multi-POV
+// ==========================================================================
+function fitGrid(box, n) {
+  const gap = 4, W = box.clientWidth - 8, H = box.clientHeight - 8;
+  let best = { cols: 1, w: 0 };
+  for (let cols = 1; cols <= n; cols++) {
+    const rows = Math.ceil(n / cols);
+    const w = Math.min((W - gap * (cols - 1)) / cols, (H - gap * (rows - 1)) / rows * 16 / 9);
+    if (w > best.w) best = { cols, w };
+  }
+  box.style.setProperty("--tile-w", `${Math.floor(best.w)}px`);
+}
+
+function renderView() {
+  const ids = members();
+  const head = $("mp-head"), body = $("mp-body");
+  const solo = state.solo;
+  if (solo == null) {
+    head.replaceChildren(
+      povGrid(ids),
+      h("h2", { text: POVS[0].title }),
+      h("span", { class: "pov-badge" }, `Multi-POV · ${ids.length} pohledy`),
+      h("span", { class: "spacer" }),
+      h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: () => go("align") }, [ico("clock"), "Upravit čas a zvuk"]),
+      h("button", { class: "icon-btn", type: "button", "aria-label": "Zavřít", onclick: () => go("entry") }, ico("x", "icon")),
+    );
+    body.className = "mp-body";
+    body.replaceChildren(...ids.map((i) => {
+      const p = POVS[i];
+      const title = h("button", { class: "mp-title", type: "button", title: "Zobrazit jen tenhle klip", onclick: (e) => { e.stopPropagation(); openSolo(i); } },
+        [avatar(p), h("span", { text: p.title }), ico("arrow-right", "icon-xs")]);
+      const t = povTile(i, { extra: [title], vt: `pov-${i}` });
+      t.addEventListener("click", () => clickAudio(i));
+      t.addEventListener("dblclick", () => openSolo(i));
+      return t;
+    }));
+    fitGrid(body, ids.length);
+  } else {
+    const p = POVS[solo];
+    head.replaceChildren(
+      h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: () => openSolo(null) }, [ico("arrow-left"), "Všechny pohledy"]),
+      h("span", { class: "spacer" }),
+      h("button", { class: "icon-btn", type: "button", "aria-label": "Zavřít", onclick: () => go("entry") }, ico("x", "icon")),
+    );
+    body.className = "solo";
+    body.replaceChildren(
+      h("div", { class: "solo-media" }, povTile(solo, { vt: `pov-${solo}` })),
+      h("aside", { class: "solo-side" }, [
+        h("h2", { text: p.title }), tagList(p),
+        h("div", { class: "entry-meta" }, [avatar(p), `${p.owner} · dnes 21:14 · 0:${String(p.dur).padStart(2, "0")}`]),
+        p.desc ? h("p", { style: "margin:0;color:var(--color-text-secondary)", text: p.desc }) : null,
+        h("span", { class: "muted", style: "font-size:var(--text-caption)", text: "Další pohledy" }),
+        h("div", { class: "solo-others" }, ids.filter((i) => i !== solo).map((i) => h("button", { type: "button", title: POVS[i].title, onclick: () => openSolo(i) }, povCanvas(i, 160)))),
+        h("div", { class: "entry-actions" }, [
+          h("button", { class: "btn btn-secondary", type: "button" }, [ico("pencil"), "Upravit a oříznout"]),
+          h("button", { class: "btn btn-accent", type: "button" }, [ico("link"), "Zkopírovat odkaz"]),
+        ]),
+      ]),
+    );
+  }
+  renderAxis();
+  syncAudio(true);
+}
+function openSolo(i) {
+  const run = () => {
+    state.solo = i;
+    // Jeden klip = jeho zvuk; zpět v mřížce zase podle střihu.
+    state.manual = i;
+    if (i == null) state.manual = null;
+    renderView();
+  };
+  if (document.startViewTransition) document.startViewTransition(run); else run();
+}
+
+// Jedna osa pod videi: úseky podle toho, čí zvuk je v tu chvíli slyšet,
+// v barvě z profilovky. Jméno se vypíše, když se do úseku vejde, jinak je
+// v tooltipu. Připnutý zvuk přebíjí střih od teď do konce připnutého klipu.
+function viewPlan() {
+  const o = state.offsets, m = state.manual;
+  if (state.solo != null) return [{ a: o[state.solo], b: o[state.solo] + POVS[state.solo].dur, pov: state.solo }];
+  let plan = audioPlan(o, state.audioMarks, linkedIds());
+  if (m != null) {
+    const a = Math.min(state.t, o[m] + POVS[m].dur), b = o[m] + POVS[m].dur;
+    plan = plan.flatMap((sg) => sg.b <= a || sg.a >= b ? [sg] : [
+      sg.a < a ? { ...sg, b: a } : null, sg.b > b ? { ...sg, a: b } : null,
+    ].filter(Boolean));
+    plan.push({ a, b, pov: m });
+    plan.sort((x, y) => x.a - y.a);
+  }
+  return plan;
+}
+function renderAxis() {
+  const box = $("v-axis");
+  const { s, len } = span();
+  const W = box.clientWidth || 600;
+  box.replaceChildren(...viewPlan().map((sg) => {
+    const p = POVS[sg.pov], w = (sg.b - sg.a) / len;
+    const seg = h("span", { class: "axis-seg", style: `left:${(sg.a - s) / len * 100}%;width:${w * 100}%;--c:${p.color}`, title: `${p.owner}: ${p.title}` });
+    if (w * W > p.owner.length * 7 + 14) seg.append(h("span", { text: p.owner }));
+    return seg;
+  }), h("span", { class: "playhead", id: "v-head" }));
+  const seek = (ev) => {
+    const r = box.getBoundingClientRect(), sp = span();
+    state.t = sp.s + Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * sp.len;
+  };
+  box.onpointerdown = (ev) => { box.setPointerCapture(ev.pointerId); seek(ev); box.onpointermove = seek; };
+  box.onpointerup = () => { box.onpointermove = null; };
+}
+
+$("v-speed").replaceChildren(...SPEEDS.map((v) => h("button", {
+  type: "button", "aria-pressed": String(v === 1), text: `${String(v).replace(".", ",")}×`,
+  onclick: (e) => {
+    state.speed = v;
+    $("v-speed").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget)));
+  },
+})));
+function toggleFullscreen() {
+  if (document.fullscreenElement) { document.exitFullscreen(); return; }
+  const target = state.solo != null ? document.querySelector("#mp-body .tile") : $("mp-body");
+  target?.requestFullscreen?.();
+}
+$("v-fs").addEventListener("click", toggleFullscreen);
+
+// ==========================================================================
+// 4: seznam klipů (K1 + K2)
+// ==========================================================================
+// Ostatní (nepropojené) klipy v seznamu – jen šedé obdélníky s popiskem.
+const OTHER = [
+  { owner: "Adam", title: "Minecraft speedrun fail", tags: [["Minecraft", "#065f46", "#fff"]], dur: "0:42", hue: 40 },
+  { owner: "Eva", color: "#10B981", title: "Valorant clutch 1v3", tags: [["Valorant", "#be123c", "#fff"]], dur: "0:18", hue: 340 },
+  { owner: "Pepa", color: "#0EA5E9", title: "LAN – pizza dorazila", tags: [["LAN", "#7c3aed", "#fff"]], dur: "1:05", hue: 280 },
+  { owner: "Adam", title: "Když zapomeneš granát", tags: [["CS2", "#1f2937", "#fff"], ["fail", "#be123c", "#fff"]], dur: "0:12", hue: 210 },
+];
+function renderList() {
+  const ids = linkedIds();
+  // Každý klip svou kartou, klipy z momentu mají jen malý štítek „3 POV“.
+  const povCard = (i) => {
+    const p = POVS[i];
+    return h("div", { class: "card" }, [
+      h("div", { class: "thumb" }, [povCanvas(i, 320),
+        h("span", { class: "pov-tag", title: `Multi-POV: stejná chvíle z ${ids.length} pohledů` }, `${ids.length} POV`),
+        h("span", { class: "dur", text: `0:${String(p.dur).padStart(2, "0")}` })]),
+      h("div", { class: "cap" }, [h("div", { class: "cap-who" }, [avatar(p), p.owner]), h("div", { class: "cap-title", text: p.title }), tagList(p)]),
+    ]);
+  };
+  const otherCard = (c) => h("div", { class: "card" }, [
+    h("div", { class: "thumb", style: `background:linear-gradient(160deg,hsl(${c.hue} 30% 22%),hsl(${c.hue} 25% 9%))` }, [h("span", { class: "dur", text: c.dur })]),
+    h("div", { class: "cap" }, [h("div", { class: "cap-who" }, [avatar(c), c.owner]), h("div", { class: "cap-title", text: c.title }), tagList(c)]),
+  ]);
+  // Seřazeno podle data nahrání: propojené klipy byly nahrané krátce po sobě.
+  $("list").replaceChildren(otherCard(OTHER[0]), povCard(1), povCard(0), otherCard(OTHER[1]), povCard(2), otherCard(OTHER[2]), otherCard(OTHER[3]));
+}
+
+// ==========================================================================
+// Poznámky
+// ==========================================================================
+const NOTES = {
+  entry: `<h2>1 · Přehrávač klipu</h2>
+    <ul>
+      <li><strong>Před propojením:</strong> tenká čára „Kandidáti na propojení“ nad Upravit. Klik = srovnání času a zvuku.</li>
+      <li><strong>Po propojení:</strong> tlačítko Multi-POV nad Upravit: ikona dvou kamer, kolik je pohledů, kdo to natočil taky a živé miniatury ostatních pohledů s avatarem. Při najetí se miniatury rozestoupí.</li>
+      <li>Ikona multi-POV = dvě kamery za sebou (mřížka vypadala jako menu).</li>
+      <li><strong>Přechod:</strong> video plynule odjede na své místo v mřížce, ostatní se objeví kolem. Čas i zvuk běží dál.</li>
+    </ul>`,
+  align: `<h2>2 · Srovnání času a zvuk</h2>
+    <ul>
+      <li>Žádný vysvětlující text v UI: co jde dělat, ukazují samy prvky. Úchyt (⋮⋮) = pruh jde táhnout (zakládající ho nemá, ten stojí), při najetí čárkovaná čára „zvuk odsud“ = klik přepne zvuk.</li>
+      <li><strong>Srovnat podle zvuku</strong> běží celé v prohlížeči (Web Audio: dekódovat zvuk, průběh hlasitosti, křížová korelace v okně ±30 s). Backend netřeba, jen CORS na R2.</li>
+      <li><strong>Průběh hlasitosti v pruzích:</strong> ruční srovnání = táhnout, dokud špičky nejsou pod sebou.</li>
+      <li><strong>Reset</strong> zahodí všechny změny od otevření. <kbd class="kbd">Ctrl</kbd>+<kbd class="kbd">Z</kbd> / <kbd class="kbd">Ctrl</kbd>+<kbd class="kbd">Y</kbd> zpět a znovu (i reset jde vrátit). Zkratky jsou v řádku úplně dole.</li>
+      <li>Pruhy jsou šedé, barvu z profilovky má jen část, kde je slyšet zvuk toho klipu. Žádné barevné proužky na videích.</li>
+      <li><strong>Srovnat podle zvuku</strong> je šedé s procenty, dokud se nenačtou celé klipy. Po kliknutí na chvíli ukáže „✓ Srovnáno“ přímo na sobě. Průběh hlasitosti se v pruhu objeví, jakmile je ten klip stažený.</li>
+      <li><strong>Zvuk bez nové stopy:</strong> klik do pruhu klipu = od toho místa hraje jeho zvuk.</li>
+      <li>Na začátku hraje vždy zakládající klip.</li>
+      <li>Přepnutí = žlutá svislá spojnice mezi pruhy s avatarem. Táhnout = posunout, × = smazat. Čárkovaná spojnice = zvuk přešel sám, protože klip skončil.</li>
+      <li>Krátký klik = zvuk, tažení = posun v čase (zakládající se neposouvá). Hlasitost vyjede při najetí na řádek.</li>
+      <li>Klik na video = připnout jeho zvuk (připínáček v rohu) do konce klipu, znovu = zpět podle střihu.</li>
+    </ul>
+    <h3>Změna času klipnutí</h3>
+    <ul>
+      <li>Zkus tlačítko „Simulace“ nahoře. Pruh se <strong>nepohne</strong>: moment si pamatuje vlastní posun, ne <code>clipped_at</code>.</li>
+      <li>U řádku se ukáže „čas klipu +2:00 ⚠“. Ochrana ±30 s platí i proti uloženému posunu, takže staré srovnání jde uložit dál.</li>
+    </ul>`,
+  view: `<h2>3 · Multi-POV</h2>
+    <ul>
+      <li><strong>Jedna osa</strong> místo pruhu pro každý klip: úseky ukazují, čí zvuk je kdy slyšet. Jméno je v úseku, když se vejde, jinak v tooltipu.</li>
+      <li>Co je slyšet teď: žlutý obrys videa. Žádný text.</li>
+      <li>Klik na video = <strong>připnout jeho zvuk</strong>: silnější obrys a žlutý připínáček v rohu (= samo se to nepřepne). Osa hned ukáže, že až do konce klipu hraje on.</li>
+      <li>Když připnutý klip skončí (nebo se přehrávání vrátí na začátek), zvuk se sám vrátí na střih. Klik znovu na video = zpět hned.</li>
+      <li><strong>Barva = z profilovky.</strong> Převládající odstín (šedé pixely se ignorují), ale sytost a jas jsou pro všechny stejné a tlumené. Šedá nebo výchozí profilovka → odstín z hashe ID. Když jsou si v momentu dva lidi moc podobní, druhý dostane další odstín ze své profilovky. Počítá se v prohlížeči, nic se neukládá.</li>
+      <li>Název vlevo nahoře při najetí → jen ten klip. Zkratky jsou v řádku pod ovládáním.</li>
+      <li>Při lichém počtu pohledů je poslední řada vycentrovaná, žádné prázdné černé pole.</li>
+    </ul>`,
+  list: `<h2>4 · Seznam klipů</h2>
+    <ul>
+      <li>Každý klip má svou kartu, nic se neslučuje ani neskrývá.</li>
+      <li>Klip z multi-POV má jen malý štítek „3 POV“ v rohu náhledu. Jinak je to normální karta.</li>
+      <li>Backend k tomu potřebuje u klipu jen počet pohledů v momentu (např. <code>pov_count</code>).</li>
+    </ul>`,
+};
+
+// ==========================================================================
+// Přepínání obrazovek
+// ==========================================================================
+function go(screen) {
+  if (screen !== "align") state.draft = null;
+  if (screen !== "view") state.solo = null;
+  if (screen === "view") state.manual = null;
+  state.screen = screen;
+  document.querySelectorAll("#tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.screen === screen)));
+  for (const s of ["entry", "align", "view", "list"]) $(`screen-${s}`).hidden = s !== screen;
+  if (screen === "entry") renderEntry();
+  if (screen === "align") { state.sel = 1; renderAlign(); }
+  if (screen === "view") renderView();
+  if (screen === "list") renderList();
+  if (screen !== "align" || !state.playing) setPlaying(screen !== "align");
+  $("notes").innerHTML = NOTES[screen];
+}
+document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => go(b.dataset.screen)));
+document.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
+$("v-play").addEventListener("click", () => setPlaying(!state.playing));
+$("al-play").addEventListener("click", () => setPlaying(!state.playing));
+$("al-auto").addEventListener("click", autoAlign);
+$("al-reset").addEventListener("click", resetAlign);
+$("al-save").addEventListener("click", () => {
+  const d = state.draft;
+  Object.assign(state, { offsets: d.offsets.slice(), include: d.include.slice(), volumes: d.volumes.slice(), audioMarks: d.audioMarks.map((m) => ({ ...m })), linked: true });
+  go("view");
+});
+new ResizeObserver(() => { if (state.screen === "view" && state.solo == null) fitGrid($("mp-body"), members().length); }).observe($("mp-body"));
+new ResizeObserver(() => { if (state.screen === "view") renderAxis(); }).observe($("v-axis"));
+
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest("input, textarea")) return;
+  if (e.key === " ") { e.preventDefault(); setPlaying(!state.playing); return; }
+  if (state.screen === "align" && (e.ctrlKey || e.metaKey)) {
+    const k = e.key.toLowerCase();
+    if (k === "z" && !e.shiftKey) { e.preventDefault(); undo(); return; }
+    if (k === "y" || (k === "z" && e.shiftKey)) { e.preventDefault(); redo(); return; }
+  }
+  if ((state.screen === "view" || state.screen === "align") && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+    e.preventDefault();
+    const sp = span();
+    state.t = Math.max(sp.s, Math.min(sp.e, state.t + (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1 : 5)));
+    return;
+  }
+  if (state.screen === "view") {
+    const n = Number(e.key);
+    if (n >= 1 && n <= members().length) { clickAudio(members()[n - 1]); return; }
+    if (e.key === "f" || e.key === "F") { toggleFullscreen(); return; }
+    if (e.key === "Escape" && !document.fullscreenElement) { if (state.solo != null) openSolo(null); else go("entry"); return; }
+  }
+  if (state.screen === "align" && [",", ".", "<", ">"].includes(e.key) && state.sel > 0) {
+    const d = (e.key === "," || e.key === "<" ? -1 : 1) * (e.shiftKey ? 1 : .1);
+    pushUndo();
+    state.draft.offsets[state.sel] = Math.round((state.draft.offsets[state.sel] + d) * 10) / 10;
+    refreshAlign();
+  }
+});
+window.addEventListener("resize", updatePlayheads);
+
+go("entry");
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

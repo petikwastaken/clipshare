@@ -133,6 +133,8 @@ function clipCard(clip) {
   if (clip.can_be_public === false) {
     thumbBtn.append(el("span", { class: "badge badge-private" }, [icon("lock", "icon-sm"), tx("vis.private")]));
   }
+  const povBadge = mpCardBadge(clip); // multi-POV: „3 POV“ (multipov.js)
+  if (povBadge) thumbBtn.append(povBadge);
 
   const meta = el("div", { class: "clip-meta" }, [
     el("span", { class: "owner" }, [avatarNode(clip.owner, "avatar avatar-sm"), el("span", { text: displayName(clip.owner), title: displayName(clip.owner) })]),

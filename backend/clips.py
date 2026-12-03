@@ -6,6 +6,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from flask import Blueprint, current_app, jsonify, request
 
 import config
+import moments
 from auth_helpers import discord_avatar_url, login_required
 
 bp = Blueprint("clips", __name__)
@@ -38,9 +39,13 @@ def clips_get():
         SELECT
             c.id, c.public_id, c.owner_discord_uid, c.title, c.description,
             c.duration, c.start_time, c.end_time, c.clipped_at, c.uploaded_at, c.filename, c.status, c.can_be_public, c.thumbnail_key,
-            u.username AS owner_username, u.global_name AS owner_global_name, u.avatar_hash AS owner_avatar_hash
+            u.username AS owner_username, u.global_name AS owner_global_name, u.avatar_hash AS owner_avatar_hash,
+            -- Multi-POV: moment klipu a kolik klipů v něm je (NULL = klip v žádném není)
+            mc.moment_id,
+            (SELECT count(*) FROM moment_clips m2 WHERE m2.moment_id = mc.moment_id) AS pov_count
         FROM clips c
         LEFT JOIN users u ON u.discord_uid = c.owner_discord_uid
+        LEFT JOIN moment_clips mc ON mc.clip_id = c.id
         WHERE (%s::timestamptz IS NULL OR c.uploaded_at < %s)
         ORDER BY c.uploaded_at DESC
         LIMIT %s
@@ -81,6 +86,14 @@ def clips_get():
                 clip[field] = clip[field].isoformat()
 
         clip["tags"] = tags_by_clip.get(clip["id"], [])
+
+        # Multi-POV: jen ID momentu a počet pohledů (na štítek „3 POV“ v seznamu)
+        moment_id = clip.pop("moment_id")
+        pov_count = clip.pop("pov_count")
+        if moment_id is None:
+            clip["moment"] = None
+        else:
+            clip["moment"] = {"id": moment_id, "pov_count": pov_count}
 
         clip["owner"] = {
             "discord_uid": clip["owner_discord_uid"],
@@ -241,6 +254,12 @@ def clip_info():
             ORDER BY t.category, t.label
         """, (clip["id"],)).fetchall()
 
+        # 4b. Multi-POV: moment, ve kterém klip je (nebo None), a kandidáti.
+        #     Musí běžet před převodem clipped_at na text (krok 5).
+        moment, moment_clip_ids = moments.moment_for_clip(c, clip["id"])
+        clip["moment"] = moment
+        clip["candidates"] = moments.candidates_for_clip(c, clip, moment_clip_ids)
+
     # 5. Interní ID klipu do odpovědi neposíláme
     clip.pop("id", None)
     # Prevod datumu na iso format 
@@ -288,6 +307,16 @@ def clip_delete():
     # 4. Kontrola, jestli klip patří přihlášenému uživateli
     if str(clip["owner_discord_uid"]) != discord_uid:
         return jsonify({"error": "Nemáš oprávnění tento klip smazat."}), 403
+
+    # 4b. Klip v multi-POV smazat nejde, FE ho musí nejdřív z momentu odebrat.
+    #     Kontrola musí být PŘED mazáním souborů z R2.
+    with config.pool.connection() as c:
+        link = c.execute(
+            "SELECT moment_id FROM moment_clips WHERE clip_id = %s",
+            (clip["id"],),
+        ).fetchone()
+    if link is not None:
+        return jsonify({"error": "clip_in_moment", "moment_id": link["moment_id"]}), 409
 
     # 5. Smazání videa a thumbnailu z Cloudflare R2
     try:

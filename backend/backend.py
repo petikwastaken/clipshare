@@ -13,6 +13,7 @@ import clips
 import bot
 import config
 import health
+import moments
 import shares
 import tags
 import thumbnails
@@ -34,6 +35,7 @@ for blueprint in (
     autotag.bp,
     users.bp,
     clips.bp,
+    moments.bp,
     bot.bp,
     uploads.bp,
     tags.bp,

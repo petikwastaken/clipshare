@@ -225,3 +225,19 @@ AUTOTAG_TAG_COLORS = {
     "members": {"text": "#ffffff", "background": "#6a3eff"},
     "games": {"text": "#ffffff", "background": "#1d4ed8"},
 }
+
+# ==============================================================================
+# Multi-POV (moments.py)
+# ==============================================================================
+# Rezerva při hledání kandidátů (sekundy na každou stranu). Kandidát je klip,
+# jehož čas (clipped_at − délka … clipped_at) se s klipem překrývá, když se
+# oba úseky roztáhnou o tuhle rezervu. Hodiny v počítačích nejdou přesně.
+# Moc nesmyslných kandidátů → sniž. Chybí skutečné kandidáty → zvyš.
+MOMENT_CANDIDATE_WINDOW_SEC = 60
+
+# Při uložení momentu se musí každý klip s aspoň jedním dalším překrývat
+# aspoň o tolik sekund (podle posunů z editoru a ořezu klipů).
+MOMENT_MIN_OVERLAP_SEC = 1
+
+# Nejvíc klipů v jednom momentu (víc videí naráz prohlížeč stejně neutáhne).
+MOMENT_MAX_CLIPS = 12

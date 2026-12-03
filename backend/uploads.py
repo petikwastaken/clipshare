@@ -166,7 +166,7 @@ def complete_upload():
                 """,
                 {
                     "owner_discord_uid": discord_uid,
-                    "title": "NEOZNAČENÝ KLIP",
+                    "title": "N/A",
                     "description": None,
                     "storage_key": key,
                     "thumbnail_key": None,

@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/app.css?v=202611272030">
+  <link rel="stylesheet" href="css/app.css?v=202612031103">
 </head>
 <body>
 
@@ -60,6 +60,8 @@
       <symbol id="i-gavel" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m14 13-8.5 8.5a2.12 2.12 0 1 1-3-3L11 10"/><path d="m16 16 6-6"/><path d="m8 8 6-6"/><path d="m9 7 8 8"/><path d="m21 11-8-8"/></symbol>
       <symbol id="i-film" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/></symbol>
       <symbol id="i-sparkles" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/></symbol>
+      <symbol id="i-multipov" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7.5V6a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v1.2l3.2-2v7.6L18 11"/><rect x="2" y="10" width="13" height="10" rx="2"/><path d="m15 13.8 4.2-2.6v7.6L15 16.2"/></symbol>
+      <symbol id="i-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></symbol>
       <symbol id="i-merge" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 6 4-4 4 4"/><path d="M12 2v10.3a4 4 0 0 1-1.172 2.872L4 22"/><path d="m20 22-5-5"/></symbol>
     </defs>
   </svg>
@@ -781,6 +783,7 @@
           <p class="player-desc" id="player-desc" hidden></p>
         </div>
         <div class="clip-side-actions">
+          <div class="player-mp" id="player-mp" hidden></div>
           <button class="btn btn-secondary" type="button" id="player-edit" data-i18n="clip.editTrim">
             <svg class="icon-sm" aria-hidden="true"><use href="#i-pencil"/></svg>
             Upravit a oříznout
@@ -818,37 +821,38 @@
   </div>
 
 
-  <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+  <div class="toasts" id="toasts" role="status" aria-live="polite" popover="manual"></div>
   <div class="sr-only" id="sr-status" role="status" aria-live="polite"></div>
 
   <!-- Aplikace: pořadí souborů je důležité (sdílený obor, žádný build) -->
-  <script src="js/config.js?v=202611272030"></script>
-  <script src="js/lang/cs.js?v=202611272030"></script>
-  <script src="js/lang/en.js?v=202611272030"></script>
-  <script src="js/i18n.js?v=202611272030"></script>
-  <script src="js/activity-env.js?v=202611272030"></script>
-  <script src="js/core.js?v=202611272030"></script>
-  <script src="js/celebrate.js?v=202611272030"></script>
-  <script src="js/gif-thumb.js?v=202611272030"></script>
-  <script src="js/clip-player.js?v=202611272030"></script>
-  <script src="js/views.js?v=202611272030"></script>
-  <script src="js/player.js?v=202611272030"></script>
-  <script src="js/share-page.js?v=202611272030"></script>
-  <script src="js/tags.js?v=202611272030"></script>
-  <script src="js/gif.js?v=202611272030"></script>
-  <script src="js/autotag.js?v=202611272030"></script>
-  <script src="js/upload.js?v=202611272030"></script>
-  <script src="js/clip-index.js?v=202611272030"></script>
-  <script src="js/tag-links.js?v=202611272030"></script>
-  <script src="js/dialogs.js?v=202611272030"></script>
-  <script src="js/tag-migrate.js?v=202611272030"></script>
-  <script src="js/tags-page.js?v=202611272030"></script>
-  <script src="js/router.js?v=202611272030"></script>
-  <script src="js/edit-clip.js?v=202611272030"></script>
-  <script src="js/search.js?v=202611272030"></script>
-  <script src="js/people.js?v=202611272030"></script>
-  <script src="js/sidebar.js?v=202611272030"></script>
-  <script src="js/install.js?v=202611272030"></script>
-  <script src="js/app.js?v=202611272030"></script>
+  <script src="js/config.js?v=202612031103"></script>
+  <script src="js/lang/cs.js?v=202612031103"></script>
+  <script src="js/lang/en.js?v=202612031103"></script>
+  <script src="js/i18n.js?v=202612031103"></script>
+  <script src="js/activity-env.js?v=202612031103"></script>
+  <script src="js/core.js?v=202612031103"></script>
+  <script src="js/celebrate.js?v=202612031103"></script>
+  <script src="js/gif-thumb.js?v=202612031103"></script>
+  <script src="js/clip-player.js?v=202612031103"></script>
+  <script src="js/views.js?v=202612031103"></script>
+  <script src="js/player.js?v=202612031103"></script>
+  <script src="js/share-page.js?v=202612031103"></script>
+  <script src="js/tags.js?v=202612031103"></script>
+  <script src="js/gif.js?v=202612031103"></script>
+  <script src="js/autotag.js?v=202612031103"></script>
+  <script src="js/upload.js?v=202612031103"></script>
+  <script src="js/clip-index.js?v=202612031103"></script>
+  <script src="js/tag-links.js?v=202612031103"></script>
+  <script src="js/dialogs.js?v=202612031103"></script>
+  <script src="js/tag-migrate.js?v=202612031103"></script>
+  <script src="js/tags-page.js?v=202612031103"></script>
+  <script src="js/router.js?v=202612031103"></script>
+  <script src="js/edit-clip.js?v=202612031103"></script>
+  <script src="js/search.js?v=202612031103"></script>
+  <script src="js/people.js?v=202612031103"></script>
+  <script src="js/multipov.js?v=202612031103"></script>
+  <script src="js/sidebar.js?v=202612031103"></script>
+  <script src="js/install.js?v=202612031103"></script>
+  <script src="js/app.js?v=202612031103"></script>
 </body>
 </html>

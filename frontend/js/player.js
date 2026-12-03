@@ -144,6 +144,7 @@ async function openPlayer(clip, opts = {}) {
     $("player-close").focus();
   }
   renderPlayerNav();
+  mpPlayerOpened(clip); // multi-POV: tlačítko / kandidáti (multipov.js)
 
   try {
     const data = await api(`/api/clip/stream?c=${encodeURIComponent(clip.public_id)}&play=1`);
@@ -200,6 +201,8 @@ player.addEventListener("close", () => {
   playerToken++;
   if (document.fullscreenElement) document.exitFullscreen?.();
   mainPlayer.clear();
+  mpPlayerClosed();
+  $("player-mp").hidden = true;
   if (playerClip?._fromShare) clearShareToken();
   playerClip = null;
   playerList = [];

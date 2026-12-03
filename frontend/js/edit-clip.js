@@ -452,15 +452,21 @@ $("edit-revoke-copy").addEventListener("click", (e) => { if (ed.clip) copyShareL
 
 async function deleteClipFlow(clip) {
   const title = clip.title?.trim() || clip.filename || tx("clip.untitled");
+  // Klip v multi-POV: varovat a před smazáním ho z momentu odebrat (multipov.js).
+  const moment = await mpMomentOfClip(clip);
+  const others = moment ? moment.clips.length - 1 : 0;
+  const warn = !moment ? "" : others >= 2 ? tx("mp.delWarn", { n: others }) : tx("mp.delWarnDissolve");
   const ok = await confirmAction({
     title: tx("clipdel.title"),
-    body: tx("clipdel.body", { title }),
+    body: warn ? `${tx("clipdel.body", { title })} ${warn}` : tx("clipdel.body", { title }),
     confirmLabel: tx("clip.delete"),
     action: async () => {
+      if (moment) await mpUnlinkClip(moment, clip.public_id);
       try {
         await api(`/api/clip/delete?c=${encodeURIComponent(clip.public_id)}`, { method: "DELETE" });
       } catch (err) {
         if (err.status === 404) return; // už je pryč
+        if (err.data?.error === "clip_in_moment") throw Object.assign(new Error(tx("mp.delInMoment")), { status: 409 });
         const msg = {
           403: tx("clipdel.err.403"),
           409: tx("clipdel.err.409"),

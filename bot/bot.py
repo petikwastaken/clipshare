@@ -226,7 +226,7 @@ async def clipshare_command(interaction: discord.Interaction):
     stats = await bot.backend.get_stats()
 
     description = (
-        "**Každý clutch, fail i hláška na jednom místě.**\n"
+        "**Každý klip clutche, hlášky i failu pod jednou střechou.**\n"
         "Klipy v chatu zapadnou. Na Clipshare je najdeš i za rok "
         "podle hry, lidí nebo akce.\n\n"
         "Nahraj klip, nech ho otagovat (bot ví, kdo s tebou hrál a co) "

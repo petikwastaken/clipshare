@@ -29,6 +29,7 @@
 18. [Co backend nedělá a známá omezení](#18-co-backend-nedělá-a-známá-omezení)
 19. [Checklist pro frontend agenta](#19-checklist-pro-frontend-agenta)
 20. [Discord bot a auto-tagging](#20-discord-bot-a-auto-tagging)
+21. [Multi-POV (momenty)](#21-multi-pov-momenty)
 
 ---
 
@@ -510,6 +511,11 @@ Ostatní zařízení dostanou při dalším requestu `401` a cookie si smažou s
 | `DELETE` | `/api/clip/thumbnail?c=<public_id>` | ano | Smaže thumbnail klipu. |
 | `GET` | `/api/clip/thumbnail?c=<public_id>` | ano | Redirect na thumbnail klipu. |
 | `GET` | `/health` | ne | Healthcheck. |
+| `POST` | `/api/moment` | ano | Založení multi-POV momentu. |
+| `PUT` | `/api/moment?id=<id>` | ano | Přepsání celého momentu (klipy, posuny, střih zvuku). |
+| `DELETE` | `/api/moment?id=<id>` | ano | Zrušení momentu (klipy zůstanou). |
+| `POST` | `/api/moment/dismiss` | ano | Odmítnutí kandidátů („Nepatří do tohoto momentu“). |
+| `DELETE` | `/api/moment/dismiss?clip=<public_id>&candidate=<public_id>` | ano | Vrácení odmítnutých kandidátů. |
 | `POST` | `/bot/reportactivity` | bot | Stav hlasových kanálů od Discord bota. |
 | `POST` | `/bot/members` | bot | Seznam členů Discord serveru od bota. |
 | `GET` | `/bot/stats` | bot | Počet klipů pro příkaz `/clipshare`. |
@@ -837,6 +843,7 @@ Poznámky:
 - `owner` je vždy objekt. Jeho pole mohou být `null`, pokud v DB chybí uživatel.
 - Pro další stránku použij `uploaded_at` posledního klipu jako `created_before`.
 - Prázdný výsledek je `[]`, ne `404`.
+- `moment` je `{ "id": 7, "pov_count": 3 }`, když je klip v multi-POV, jinak `null` (štítek „3 POV“). Viz [21](#21-multi-pov-momenty).
 
 ### 7.2 `GET /api/clip/info?c=<public_id>`
 
@@ -894,6 +901,7 @@ Poznámky:
 - Nevrací `thumbnail_url`, `storage_key` ani interní `id`.
 - Pro thumbnail použij `GET /api/clip/thumbnail?c=<public_id>` nebo `thumbnail_url` z `/api/clips/latest`.
 - `clipped_at` a `uploaded_at` jsou v tomto endpointu ve Flask default formátu, ne ISO.
+- Vrací i `moment` (multi-POV, ve kterém klip je, nebo `null`) a `candidates` (klipy, které by do něj mohly patřit). Tvar viz [21.2](#212-moment-a-kandidáti-v-get-apiclipinfo).
 
 ### 7.3 `GET /api/clip/stream?c=<public_id>`
 
@@ -1243,6 +1251,7 @@ DELETE /api/clip/delete?c=1b82b6c8-2f3e-4b55-834a-1874c80d7cbd
 | `403` | Klip patří jinému uživateli. |
 | `404` | Klip neexistuje. |
 | `409` | Klip mezitím zmizel nebo změnil vlastníka. |
+| `409` | `{"error": "clip_in_moment", "moment_id": 7}`: klip je v multi-POV. Nejdřív ho z momentu odeber (viz [21.6](#216-mazání-klipu-v-momentu)). |
 | `500` | Soubory smazány, ale DB záznam ne. |
 | `502` | Nepodařilo se smazat soubory z R2. |
 
@@ -2390,6 +2399,9 @@ curl -sS \
 | `activity_reports` | Reporty od Discord bota. `id`, `reported_at`, `data` (jsonb). Starší než 5 dní maže trigger. |
 | `discord_members` | Kopie členů Discord serveru od bota. `discord_uid` primary key, `username`, `nickname`, `avatar_url`, `updated_at`. |
 | `tag_links` | Propojení tagu s Discordem. `id`, `tag_id` (→ `tags`, `ON DELETE CASCADE`), `kind`, `external_id`, `created_at`. |
+| `moments` | Multi-POV momenty. `id`, `audio_marks` (jsonb), `created_at`, `updated_at`. |
+| `moment_clips` | Klipy v momentu. `clip_id` primary key (→ `clips`, `ON DELETE RESTRICT`: klip je nejvýš v jednom momentu), `moment_id` (→ `moments`, `ON DELETE CASCADE`), `offset_sec`, `volume`. |
+| `moment_dismissed` | Odmítnutí kandidáti. `clip_id`, `candidate_id` (obojí → `clips`, `ON DELETE CASCADE`), `created_at`. |
 
 ### 17.2 Důležité DB předpoklady
 
@@ -2617,3 +2629,138 @@ Když nic nenajde (bot neběžel, rozsah je starší než 5 dní, autor nebyl ve
 | `400` | `invalid_range` | `start >= end` nebo rozsah delší než 1 hodina. |
 | `401` | | Nepřihlášený. |
 | `500` | `autotagging_failed` | Chyba při hledání nebo vytváření tagů. |
+
+---
+
+## 21. Multi-POV (momenty)
+
+Moment = víc klipů stejné chvíle natočené z různých pohledů. Kód je v `backend/moments.py`, tabulky `moments`, `moment_clips` a `moment_dismissed` (viz `deploy/initdb/schema.sql`, migrace `deploy/migrations/2026-12-02_multipov.sql`).
+
+### 21.1 Pojmy
+
+| Pojem | Význam |
+|---|---|
+| `offset` | Kde na ose momentu začíná video klipu (jeho 0. sekunda, **bez ohledu na ořez**). Osa začíná nulou u klipu, který začíná nejdřív. Žádný klip není „hlavní“. |
+| `volume` | Hlasitost klipu v multi-POV, celé číslo 0–100. |
+| `audio_marks` | Střih zvuku `[{ "t": 8.4, "c": "<public_id>" }]` seřazený podle `t`: od času `t` (sekundy na ose) hraje zvuk klipu `c`. Před první značkou, a když klip `c` v tu chvíli nenahrává, hraje klip, který začal nejdřív. |
+| kandidát | Klip jiného člověka se `status = "ready"`, jehož čas (`clipped_at − duration` … `clipped_at`) se překrývá s klipem nebo momentem, s rezervou `MOMENT_CANDIDATE_WINDOW_SEC` (60 s) na obě strany. |
+| `clipped_at` | Okamžik, kdy se klip uložil = **konec** videa. |
+
+Upravovat momenty i odmítat kandidáty smí kdokoli přihlášený. Pro nepřihlášené (share odkazy) multi-POV není.
+
+### 21.2 Moment a kandidáti v `GET /api/clip/info`
+
+Odpověď `/api/clip/info` má navíc:
+
+```json
+{
+  "moment": {
+    "id": 7,
+    "audio_marks": [{ "t": 8.4, "c": "bbbbbbbb-…" }],
+    "clips": [
+      {
+        "public_id": "aaaaaaaa-…",
+        "title": "Ace v poslední rundě",
+        "filename": "clip.mp4",
+        "duration": 20.0,
+        "start_time": 0.0,
+        "end_time": 20.0,
+        "clipped_at": "2026-11-04T18:00:30+00:00",
+        "uploaded_at": "2026-11-04T18:01:30+00:00",
+        "can_be_public": true,
+        "owner": { "discord_uid": "…", "username": "…", "global_name": "…", "avatar_url": "…" },
+        "offset": 0.0,
+        "volume": 100
+      }
+    ]
+  },
+  "candidates": [
+    { "…stejná pole klipu jako výše bez offset/volume…": "",
+      "moment_id": null,
+      "dismissed": false }
+  ]
+}
+```
+
+- `moment` je `null`, když klip v žádném momentu není. `moment.clips` jsou seřazené podle `offset`.
+- `candidates`:
+  - klip **v momentu**: kandidáti celého momentu (překryv s kterýmkoli jeho klipem), jen klipy, které v žádném momentu nejsou (`moment_id` je vždy `null`),
+  - klip **mimo moment**: kandidáti můžou být i z momentu (`moment_id` je jeho ID) → FE nabídne „Přidat do multi-POV“,
+  - `dismissed: true` = odmítnutý kandidát (FE ho ukáže v seznamu „Skryté“, odkud jde vrátit). Počet pro přehrávač = kandidáti s `dismissed: false`.
+- Kandidáti nejsou klipy majitelů, kteří už v momentu jsou (u klipu mimo moment: jiný majitel než klip).
+- `clipped_at` v `moment` a `candidates` je ISO 8601.
+- Náhled (`thumbnail_url`) se neposílá, FE ho bere z `/api/clips/latest`.
+
+### 21.3 `POST /api/moment` a `PUT /api/moment?id=<id>`
+
+Založí moment / přepíše celý moment (bez verzí a kontroly souběhu, poslední vyhrává).
+
+```json
+{
+  "clips": [
+    { "public_id": "aaaaaaaa-…", "offset": 4.0, "volume": 100 },
+    { "public_id": "eeeeeeee-…", "offset": 0.0, "volume": 80 }
+  ],
+  "audio_marks": [{ "t": 9.0, "c": "aaaaaaaa-…" }]
+}
+```
+
+- Aspoň 2 klipy, nejvýš `MOMENT_MAX_CLIPS` (12). `volume` je nepovinné (výchozí 100), `audio_marks` taky (výchozí `[]`).
+- Každý klip se musí s aspoň jedním dalším překrývat aspoň o `MOMENT_MIN_OVERLAP_SEC` (1 s). Počítá se z `offset` a ořezu (`start_time`–`end_time`), ne z `clipped_at`.
+- `PUT` odebere klipy, které v těle nejsou. Zrušení momentu = `DELETE`, ne `PUT` s jedním klipem.
+
+**Úspěch:** `POST` → `201 {"id": 7}`, `PUT` → `200 {"id": 7}`.
+
+**Chyby** (`{"error": "<kód>", …}`):
+
+| Status | `error` | Význam |
+|---|---|---|
+| `400` | `too_few_clips` | Méně než 2 klipy. |
+| `400` | `too_many_clips` | Víc než `max` klipů (`"max": 12`). |
+| `400` | `invalid_clip` | Klip není objekt nebo neplatné `public_id`. |
+| `400` | `duplicate_clip` | Stejný klip dvakrát (`"clip"`). |
+| `400` | `invalid_offset` | `offset` není číslo (`"clip"`). |
+| `400` | `invalid_volume` | `volume` není celé číslo 0–100 (`"clip"`). |
+| `400` | `invalid_audio_marks` | Špatný tvar značek nebo značka na klip mimo moment. |
+| `400` | `no_overlap` | Klip `"clip"` se s ostatními nepřekrývá. |
+| `400` | `clip_not_ready` | Klip nemá délku. |
+| `400` | `invalid_moment_id` | `PUT`: `id` není číslo. |
+| `404` | `clip_not_found` | Klip `"clip"` neexistuje. |
+| `404` | `moment_not_found` | `PUT`: moment neexistuje. |
+| `409` | `clip_in_moment` | Některý klip už je v jiném momentu (někdo ho mezitím propojil). Vrací jen `{"error": "clip_in_moment"}`, FE si stav načte znovu přes `/api/clip/info`. |
+
+### 21.4 `DELETE /api/moment?id=<id>`
+
+Zruší moment, klipy zůstanou. **Úspěch:** `200 {"id": 7}`. **Chyby:** `400 invalid_moment_id`, `404 moment_not_found`.
+
+### 21.5 Odmítnutí kandidáta
+
+`POST /api/moment/dismiss`:
+
+```json
+{ "clip": "<public_id klipu, na který se díváš>", "candidates": ["<public_id>", "…"] }
+```
+
+`DELETE /api/moment/dismiss?clip=<public_id>&candidate=<public_id>&candidate=…` vrátí odmítnuté. Smaže odmítnutí vůči `clip` i vůči všem ostatním klipům jeho momentu.
+
+- Kandidát je skrytý, když je odmítnutý vůči kterémukoli klipu momentu (v obou směrech dvojice).
+- Odmítnout dvakrát není chyba.
+- **Úspěch:** `200 {"dismissed": […]}` / `200 {"restored": […]}`. **Chyby:** `400 invalid_request`, `404 clip_not_found`.
+
+### 21.6 Mazání klipu v momentu
+
+`DELETE /api/clip/delete` klip v momentu odmítne (`409 clip_in_moment`) ještě před mazáním souborů. FE ho nejdřív z momentu odebere:
+
+1. zůstanou aspoň 2 klipy → `PUT /api/moment` bez něj (posuny od nuly, bez jeho značek); když se zbylé klipy nepřekrývají (`no_overlap`) → `DELETE /api/moment`,
+2. zůstal by 1 klip → `DELETE /api/moment`,
+3. potom `DELETE /api/clip/delete`.
+
+### 21.7 Konfigurace (`backend/config.py`)
+
+| Konstanta | Výchozí | Význam |
+|---|---|---|
+| `MOMENT_CANDIDATE_WINDOW_SEC` | `60` | Rezerva při hledání kandidátů (s, na každou stranu). |
+| `MOMENT_MIN_OVERLAP_SEC` | `1` | Minimální překryv klipů při uložení. |
+| `MOMENT_MAX_CLIPS` | `12` | Nejvíc klipů v momentu. |
+
+Na FE je v `frontend/js/config.js` `multiPovDateFixSec` (2 s): o kolik se musí čas klipnutí lišit od času ze srovnání, aby editor nabídl jeho opravu (přes `POST /api/clip/edit` s `clipped_at`).

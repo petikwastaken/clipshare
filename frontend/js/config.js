@@ -32,4 +32,8 @@ window.CLIPSHARE_CONFIG = {
 
   // Výchozí jazyk, když prohlížeč nehlásí žádný podporovaný ("cs" | "en").
   defaultLanguage: "cs",
+
+  // Multi-POV: o kolik sekund se musí čas klipnutí lišit od času ze srovnání,
+  // aby editor nabídl jeho opravu.
+  multiPovDateFixSec: 2,
 };
