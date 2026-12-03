@@ -2634,7 +2634,7 @@ Když nic nenajde (bot neběžel, rozsah je starší než 5 dní, autor nebyl ve
 
 ## 21. Multi-POV (momenty)
 
-Moment = víc klipů stejné chvíle natočené z různých pohledů. Kód je v `backend/moments.py`, tabulky `moments`, `moment_clips` a `moment_dismissed` (viz `deploy/initdb/schema.sql`, migrace `deploy/migrations/2026-12-02_multipov.sql`).
+Moment = víc klipů stejné chvíle natočené z různých pohledů. V UI se jmenuje **multiclip**. Kód je v `backend/moments.py`, tabulky `moments`, `moment_clips` a `moment_dismissed` (viz `deploy/initdb/schema.sql`, migrace `deploy/migrations/2026-12-02_multipov.sql`).
 
 ### 21.1 Pojmy
 
@@ -2643,7 +2643,7 @@ Moment = víc klipů stejné chvíle natočené z různých pohledů. Kód je v 
 | `offset` | Kde na ose momentu začíná video klipu (jeho 0. sekunda, **bez ohledu na ořez**). Osa začíná nulou u klipu, který začíná nejdřív. Žádný klip není „hlavní“. |
 | `volume` | Hlasitost klipu v multi-POV, celé číslo 0–100. |
 | `audio_marks` | Střih zvuku `[{ "t": 8.4, "c": "<public_id>" }]` seřazený podle `t`: od času `t` (sekundy na ose) hraje zvuk klipu `c`. Před první značkou, a když klip `c` v tu chvíli nenahrává, hraje klip, který začal nejdřív. |
-| kandidát | Klip jiného člověka se `status = "ready"`, jehož čas (`clipped_at − duration` … `clipped_at`) se překrývá s klipem nebo momentem, s rezervou `MOMENT_CANDIDATE_WINDOW_SEC` (60 s) na obě strany. |
+| kandidát | Klip (i od stejného člověka) se `status = "ready"`, jehož čas (`clipped_at − duration` … `clipped_at`) se překrývá s klipem nebo momentem, s rezervou `MOMENT_CANDIDATE_WINDOW_SEC` (60 s) na obě strany. |
 | `clipped_at` | Okamžik, kdy se klip uložil = **konec** videa. |
 
 Upravovat momenty i odmítat kandidáty smí kdokoli přihlášený. Pro nepřihlášené (share odkazy) multi-POV není.
@@ -2687,7 +2687,6 @@ Odpověď `/api/clip/info` má navíc:
   - klip **v momentu**: kandidáti celého momentu (překryv s kterýmkoli jeho klipem), jen klipy, které v žádném momentu nejsou (`moment_id` je vždy `null`),
   - klip **mimo moment**: kandidáti můžou být i z momentu (`moment_id` je jeho ID) → FE nabídne „Přidat do multi-POV“,
   - `dismissed: true` = odmítnutý kandidát (FE ho ukáže v seznamu „Skryté“, odkud jde vrátit). Počet pro přehrávač = kandidáti s `dismissed: false`.
-- Kandidáti nejsou klipy majitelů, kteří už v momentu jsou (u klipu mimo moment: jiný majitel než klip).
 - `clipped_at` v `moment` a `candidates` je ISO 8601.
 - Náhled (`thumbnail_url`) se neposílá, FE ho bere z `/api/clips/latest`.
 

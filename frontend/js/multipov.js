@@ -114,20 +114,16 @@ function mpHues(owner) {
   return mpHueCache.get(uid);
 }
 
-// Nastaví v.color všem pohledům (stejný člověk = stejná barva).
+// Nastaví v.color všem pohledům. Každý klip má jiný odstín, i když jich
+// má jeden člověk víc (druhý klip dostane další odstín z profilovky).
 async function mpAssignColors(views) {
   const used = [];
-  const byOwner = new Map();
   for (const v of views) {
-    const uid = v.clip.owner?.discord_uid || v.id;
-    if (!byOwner.has(uid)) {
-      const cands = await mpHues(v.clip.owner);
-      let hue = cands.find((h) => used.every((u) => mpHueDist(h, u) >= 40));
-      if (hue == null) { hue = cands[0]; for (let k = 0; k < 8 && used.some((u) => mpHueDist(hue, u) < 40); k++) hue = (hue + 47) % 360; }
-      used.push(hue);
-      byOwner.set(uid, mpTone(hue));
-    }
-    v.color = byOwner.get(uid);
+    const cands = await mpHues(v.clip.owner);
+    let hue = cands.find((h) => used.every((u) => mpHueDist(h, u) >= 40));
+    if (hue == null) { hue = cands[0]; for (let k = 0; k < 8 && used.some((u) => mpHueDist(hue, u) < 40); k++) hue = (hue + 47) % 360; }
+    used.push(hue);
+    v.color = mpTone(hue);
   }
 }
 
@@ -153,12 +149,6 @@ function mpUpdateCards(ids, moment) {
     c.moment = next;
     return true;
   });
-}
-
-// Náhled klipu ze seznamu klipů (/api/clips/latest). /api/clip/info náhled
-// neposílá; klip, který v načtených seznamech není, má výchozí obrázek.
-function mpThumb(id) {
-  return mpKnownClip(id)?.thumbnail_url || `${location.origin}/default-thumbnail.jpg`;
 }
 
 // Štítek „3 POV“ v rohu náhledu karty (volá clipCard ve views.js).
@@ -367,8 +357,6 @@ async function mpPlayerOpened(clip) {
   try { info = await mpFetchInfo(clip.public_id); } catch { return; }
   if (seq !== mpPlayerSeq || !player.open || playerClip?.public_id !== clip.public_id) return;
   mpPlayerInfo = info;
-  // Náhledy do tlačítka bere ze seznamu klipů: když ještě není načtený, načíst a překreslit.
-  if (info.moment && !clipIndex.clips) loadAllClips().then(() => { if (seq === mpPlayerSeq) mpRenderPlayerEntry(); });
   // Barvy z profilovek načíst předem, ať se multi-POV / editor otevře hned.
   for (const c of [...(info.moment?.clips || []), ...(info.candidates || [])]) mpHues(c.owner);
   // Štítek na kartách může být zastaralý (někdo propojil mezitím).
@@ -405,10 +393,9 @@ function mpRenderPlayerEntry() {
       mpIcon("multipov", "mp-btn-icon"),
       el("span", { class: "mp-btn-txt" }, [el("strong", { text: tx("mp.btn", { n }) }), el("span", { text: mpNamesText(names) })]),
       fresh ? el("span", { class: "mp-new", title: tx("mp.newCandidates", { n: fresh }), text: `+${fresh}` }) : null,
-      el("span", { class: "mp-thumbs", "aria-hidden": "true" }, others.slice(0, 3).map((c) => el("span", { class: "mt" }, [
-        el("img", { src: mpThumb(c.public_id), alt: "", loading: "lazy" }),
-        avatarNode(c.owner, "avatar"),
-      ]))),
+      // Profilovky lidí, kteří to natočili taky (každý člověk jednou, nejvýš 4).
+      el("span", { class: "mp-avatars", "aria-hidden": "true" },
+        [...new Map(others.map((c) => [c.owner?.discord_uid, c.owner])).values()].slice(0, 4).map((o) => avatarNode(o, "avatar"))),
     ]);
   } else if (active.length) {
     const inMoment = active.filter((c) => c.moment_id);
@@ -785,7 +772,7 @@ function mpSelfClip(info, base) {
     ...base,
     ...fields,
     owner: base.owner || mpKnownClip(base.public_id)?.owner || { discord_uid: info.owner_discord_uid },
-    thumbnail_url: base.thumbnail_url || mpThumb(base.public_id),
+    thumbnail_url: base.thumbnail_url || mpKnownClip(base.public_id)?.thumbnail_url,
     public_id: base.public_id,
   };
 }

@@ -5,8 +5,8 @@
 const CELEBRATE_LINES = [tx("celebrate.line1"), tx("celebrate.line2"), tx("celebrate.line3"), tx("celebrate.line4")];
 let celebrateCount = 0, celebrateTimer = 0, celebrateCtx = null;
 
-function queueCelebration() {
-  celebrateCount++;
+function queueCelebration(n = 1) {
+  celebrateCount += n;
   clearTimeout(celebrateTimer);
   // Klipy uložené krátce po sobě oslavíme najednou.
   celebrateTimer = setTimeout(() => { const n = celebrateCount; celebrateCount = 0; celebrateUpload(n); }, 900);

@@ -1805,6 +1805,8 @@ a.person-row:hover { border-color: var(--color-border-hover); }
    ========================================================================== */
 /* Štítek „3 POV“ v rohu náhledu karty */
 .badge-pov { top: var(--space-2); bottom: auto; left: var(--space-2); font-weight: 600; backdrop-filter: blur(4px); }
+/* Štítek POV je vidět pořád, ne jen při najetí myší (jako délka a „Soukromý“). */
+@media (hover: hover) and (pointer: fine) { .clip-card .badge.badge-pov { opacity: 1; } }
 
 /* Přehrávač: čára s textem (kandidáti) a tlačítko Multi-POV */
 .player-mp[hidden] { display: none; }
@@ -1833,14 +1835,12 @@ a.person-row:hover { border-color: var(--color-border-hover); }
 .mp-btn-txt strong { font-size: var(--text-small); color: var(--color-text); }
 .mp-btn-txt span { font-size: var(--text-caption); color: var(--color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mp-new { flex: none; padding: 1px 7px; border-radius: var(--radius-full); background: var(--color-focus); color: #141413; font-size: 11px; font-weight: 700; }
-.mp-thumbs { margin-left: auto; display: flex; flex: none; transition: margin var(--motion-normal); }
-.mp-thumbs .mt { position: relative; width: 64px; aspect-ratio: 16 / 9; border-radius: 5px; overflow: hidden; background: #000; box-shadow: 0 0 0 2px var(--color-surface); transition: transform var(--motion-normal); }
-.mp-thumbs .mt + .mt { margin-left: -22px; }
-.mp-thumbs img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.mp-thumbs .avatar { position: absolute; left: 3px; bottom: 3px; width: 14px; height: 14px; font-size: 8px; }
-.mp-btn:hover .mt + .mt { transform: translateX(16px); }
-.mp-btn:hover .mp-thumbs { margin-right: 16px; }
-@media (prefers-reduced-motion: reduce) { .mp-btn:hover .mt + .mt { transform: none; } .mp-btn:hover .mp-thumbs { margin-right: 0; } }
+/* Profilovky lidí v tlačítku: přes sebe, při najetí se rozestoupí */
+.mp-avatars { margin-left: auto; display: flex; flex: none; padding-right: 2px; }
+.mp-avatars .avatar { width: 30px; height: 30px; font-size: 12px; box-shadow: 0 0 0 2px var(--color-surface); transition: margin var(--motion-normal); }
+.mp-avatars .avatar + .avatar { margin-left: -10px; }
+.mp-btn:hover .mp-avatars .avatar + .avatar { margin-left: 2px; }
+@media (prefers-reduced-motion: reduce) { .mp-avatars .avatar { transition: none; } }
 
 /* Dialogy multi-POV a editoru */
 dialog.mp-dialog {

@@ -384,13 +384,25 @@ async function saveItem(item) {
     item.phase = tx("up.phase.saved");
     touch(item);
     scheduleClipsChanged();
-    queueCelebration();
+    celebrateIfBatchDone();
   } catch (err) {
     if (err.status === 401) return;
     item.state = "error";
     item.error = tx("up.err.save", { msg: err.message });
     touch(item);
   }
+}
+
+// Oslava až po uložení celé dávky (všech klipů, co se nahrávaly naráz).
+// Dřív se slavil každý klip zvlášť (sloučené jen ty uložené do 0,9 s po sobě),
+// takže při 3 klipech přišlo „Klip je venku!“ a pak „2 klipy venku!“.
+function celebrateIfBatchDone() {
+  const busy = up.items.some((i) => ["queued", "uploading", "saving", "uploaded"].includes(i.state));
+  if (busy) return;
+  const fresh = up.items.filter((i) => i.state === "done" && !i.celebrated);
+  if (!fresh.length) return;
+  for (const i of fresh) i.celebrated = true;
+  queueCelebration(fresh.length);
 }
 
 let clipsChangedTimer = 0;
@@ -872,6 +884,7 @@ function removeItem(item) {
   const idx = up.items.indexOf(item);
   up.items.splice(idx, 1);
   item.tab?.remove();
+  celebrateIfBatchDone(); // odebrání posledního nepopsaného klipu může dávku dokončit
   if (!up.items.length) { showUploadPick(); return; }
   const next = up.items[Math.min(idx, up.items.length - 1)];
   up.activeId = null;
@@ -932,6 +945,9 @@ $("up-copy").addEventListener("click", (e) => {
 });
 
 function resetUpload() {
+  // Uložené klipy, které se ještě neoslavily (zbytek dávky se zahodil), oslavit teď.
+  const fresh = up.items.filter((i) => i.state === "done" && !i.celebrated).length;
+  if (fresh) queueCelebration(fresh);
   for (const i of up.items) { i.abort?.abort(); if (i.previewUrl) URL.revokeObjectURL(i.previewUrl); }
   releaseTrim();
   up.items = [];

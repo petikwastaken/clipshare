@@ -165,17 +165,17 @@ def moment_for_clip(c, clip_id):
 
 
 def candidates_for_clip(c, clip, moment_clip_ids):
-    """Klipy jiných lidí, které se časem překrývají s klipem (nebo momentem).
+    """Klipy, které se časem překrývají s klipem (nebo momentem).
 
     clip            = řádek klipu z /api/clip/info (stačí mu `id`)
     moment_clip_ids = interní ID (clips.id) klipů momentu, ve kterém klip je,
                       z moment_for_clip ([] když klip v momentu není).
-                      Klipy, ne lidé: lidi (`owners`) se z nich zjistí v kroku 1.
+                      Klipy, ne lidé.
 
     Pravidla:
       - jen klipy se `status = 'ready'` (do první úpravy má klip jako
         `clipped_at` čas nahrání, takže by se párovaly podle špatného času),
-      - jen klipy jiných lidí, než kteří už v momentu jsou,
+      - kandidát může být i od stejného člověka (víc klipů jedné chvíle),
       - časy se musí překrývat, s rezervou config.MOMENT_CANDIDATE_WINDOW_SEC
         na obě strany (hodiny v počítačích nejdou úplně přesně),
       - klip v momentu: kandidáti jsou jen klipy, které v žádném momentu nejsou,
@@ -188,16 +188,15 @@ def candidates_for_clip(c, clip, moment_clip_ids):
     # „Kotvy“ = klipy, vůči kterým hledáme: celý moment, nebo jen klip sám.
     anchor_ids = moment_clip_ids if in_moment else [clip["id"]]
 
-    # 1. Časové úseky kotev a jejich majitelé (lidé, kteří už v momentu jsou)
+    # 1. Časové úseky kotev
     anchors = c.execute(
-        "SELECT id, owner_discord_uid, clipped_at, duration FROM clips WHERE id = ANY(%s)",
+        "SELECT id, clipped_at, duration FROM clips WHERE id = ANY(%s)",
         (anchor_ids,),
     ).fetchall()
     ranges = [time_range(a) for a in anchors]
     ranges = [r for r in ranges if r is not None]
     if not ranges:
         return []
-    owners = list({a["owner_discord_uid"] for a in anchors})
     window = timedelta(seconds=config.MOMENT_CANDIDATE_WINDOW_SEC)
 
     # 2. Hrubý výběr z DB podle `clipped_at` (rychlé díky indexu clips_clipped_at_idx).
@@ -216,9 +215,8 @@ def candidates_for_clip(c, clip, moment_clip_ids):
           AND c.status = 'ready'
           AND c.duration IS NOT NULL
           AND c.id <> ALL(%s)
-          AND c.owner_discord_uid <> ALL(%s)
         ORDER BY c.clipped_at
-    """, (earliest, latest, anchor_ids, owners)).fetchall()
+    """, (earliest, latest, anchor_ids)).fetchall()
 
     # 3. Odmítnutí vůči klipům momentu (v obou směrech dvojice)
     dismissed_rows = c.execute("""
