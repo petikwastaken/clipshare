@@ -1886,6 +1886,21 @@ dialog.mp-dialog::backdrop { background: rgba(8, 8, 12, .8); }
 .mp-title span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mp-title:hover, .mp-title:focus-visible { background: rgba(0, 0, 0, .85); text-decoration: underline; }
 .mp-tile:hover .mp-title, .mp-title:focus-visible { opacity: 1; transform: none; }
+/* Zvětšit / zmenšit: tlačítko vpravo dole, jen při najetí (klik na video = zvuk) */
+.mp-zoom {
+  position: absolute; right: 8px; bottom: 8px; display: grid; place-items: center; width: 34px; height: 34px;
+  border: 0; border-radius: var(--radius-md); background: rgba(0, 0, 0, .65); color: #fff; cursor: pointer;
+  opacity: 0; transition: opacity var(--motion-normal), background var(--motion-fast);
+}
+.mp-zoom:hover { background: rgba(0, 0, 0, .9); }
+.mp-zoom:focus-visible { opacity: 1; outline: 1.5px dashed var(--color-focus); outline-offset: 2px; }
+.mp-tile:hover .mp-zoom, .mp-tile.is-big .mp-zoom { opacity: 1; }
+.mp-tile.is-big:not(:hover) .mp-zoom { opacity: .55; }
+/* Zvětšený klip: velký vlevo, ostatní ve sloupci vpravo */
+.mp-body.is-zoom { display: grid; grid-template-columns: minmax(0, 1fr) minmax(160px, 22%); grid-template-rows: repeat(var(--side-n, 1), minmax(0, 1fr)); grid-auto-flow: column; align-content: stretch; }
+.mp-body.is-zoom .mp-tile { width: auto; grid-column: 2; align-self: center; }
+.mp-body.is-zoom .mp-tile.is-big { grid-column: 1; grid-row: 1 / -1; align-self: stretch; display: grid; place-items: center; }
+.mp-body.is-zoom .mp-tile.is-big video { width: 100%; height: 100%; aspect-ratio: auto; }
 
 /* Multi-POV: mřížka, osa, rychlost */
 .mp-body { position: relative; flex: 1; min-height: 300px; height: calc(100vh - 230px); background: #000; display: flex; flex-wrap: wrap; justify-content: center; align-content: center; gap: 4px; padding: 4px; overflow: hidden; }

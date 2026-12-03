@@ -328,6 +328,12 @@ function mpMarkAudioTiles(root, pb) {
   });
 }
 
+// Mezerník v dialogu = vždy přehrát/pauza. Tlačítko s fokusem by se jinak
+// mezerníkem zmáčklo (aktivace je až na keyup, proto blokujeme i ten).
+function mpSpaceIsPlay(dlg) {
+  dlg.addEventListener("keyup", (e) => { if (e.key === " " && e.target.closest("button")) e.preventDefault(); });
+}
+
 // Nejlepší počet sloupců, aby se videa 16:9 vešla co největší.
 function mpFitGrid(box, n) {
   const gap = 4, W = box.clientWidth - 8, H = box.clientHeight - 8;
@@ -449,6 +455,7 @@ function mpEnsureViewDialog() {
       el("span", {}, [kbd(tx("mp.key.space")), tx("mp.key.play")]),
       el("span", {}, [kbd("←"), kbd("→"), tx("mp.key.seek")]),
       el("span", {}, [kbd("1"), "–", kbd("9"), tx("mp.key.pin")]),
+      el("span", {}, [kbd("Shift"), "+", kbd("1"), "–", kbd("9"), tx("mp.key.zoom")]),
       el("span", {}, [kbd("F"), tx("mp.key.fullscreen")]),
       el("span", {}, [kbd("Esc"), tx("mp.key.back")]),
     ]),
@@ -485,8 +492,12 @@ function mpEnsureViewDialog() {
   axis.addEventListener("pointerdown", (ev) => { axis.setPointerCapture(ev.pointerId); seek(ev); axis.onpointermove = seek; });
   axis.addEventListener("pointerup", () => { axis.onpointermove = null; });
   dlg.addEventListener("keydown", mpViewKeys);
+  mpSpaceIsPlay(dlg);
+  // Esc: nejdřív zmenšit zvětšený klip, teprve pak zavřít.
+  dlg.addEventListener("cancel", (e) => { if (mpv.zoom) { e.preventDefault(); mpViewZoom(null); } });
   dlg.addEventListener("close", () => {
     mpv.token++;
+    mpv.zoom = null;
     mpv.pb.stop();
     if (document.fullscreenElement && dlg.contains(document.fullscreenElement)) document.exitFullscreen?.();
     for (const v of mpv.views) { v.video?.removeAttribute("src"); v.video?.load(); }
@@ -494,7 +505,7 @@ function mpEnsureViewDialog() {
     $("mp-view-body").replaceChildren();
   });
   closeOnBackdrop(dlg, () => dlg.close());
-  new ResizeObserver(() => { if (dlg.open) { mpFitGrid($("mp-view-body"), mpv.views.length); mpRenderAxis(); } }).observe($("mp-view-body"));
+  new ResizeObserver(() => { if (dlg.open) { if (!mpv.zoom) mpFitGrid($("mp-view-body"), mpv.views.length); mpRenderAxis(); } }).observe($("mp-view-body"));
   return dlg;
 }
 
@@ -518,11 +529,15 @@ async function mpOpenView(info, base, { t = null } = {}) {
     mpAttachVideo(v, token, (tk) => tk === mpv.token);
     const title = el("button", { class: "mp-title", type: "button", title: tx("mp.openClip"), onclick: (e) => { e.stopPropagation(); mpOpenClipFromView(v); } },
       [avatarNode(v.clip.owner, "avatar avatar-sm"), el("span", { text: mpTitle(v.clip) }), mpIcon("arrow-right", "icon-xs")]);
-    const tile = mpTile(v, [title]);
+    // Zvětšit: vlastní tlačítko v rohu, klik na video dál přepíná zvuk.
+    const zoom = el("button", { class: "mp-zoom", type: "button", onclick: (e) => { e.stopPropagation(); mpViewZoom(mpv.zoom === v.id ? null : v.id); } });
+    const tile = mpTile(v, [title, zoom]);
     tile.style.setProperty("--c", v.color);
     tile.addEventListener("click", () => mpViewPin(v.id));
     return tile;
   }));
+  mpv.zoom = null;
+  mpViewZoom(null);
 
   // Začít tam, kde byl klip z přehrávače (stejná chvíle), jinak na začátku.
   const pb = mpv.pb;
@@ -533,9 +548,30 @@ async function mpOpenView(info, base, { t = null } = {}) {
   pb.t = t ?? (playerTime != null ? baseView.offset + playerTime : pb.span().s);
   mainPlayer.video.pause();
   if (!dlg.open) dlg.showModal();
+  $("mp-view-play").focus(); // ne „Upravit čas a zvuk“ (mezerník ho dřív otevřel)
   mpViewSetPlaying(true);
   pb.start();
   requestAnimationFrame(() => { mpFitGrid(body, mpv.views.length); mpRenderAxis(); });
+}
+
+// Zvětšený klip: velký vlevo, ostatní malé ve sloupci vpravo (dál jde
+// klikem přepínat zvuk). null = všechny stejně velké.
+function mpViewZoom(id) {
+  mpv.zoom = id;
+  const body = $("mp-view-body");
+  body.classList.toggle("is-zoom", !!id);
+  body.style.setProperty("--side-n", String(Math.max(1, mpv.views.length - 1)));
+  for (const v of mpv.views) {
+    const big = v.id === id;
+    v.tile?.classList.toggle("is-big", big);
+    const z = v.tile?.querySelector(".mp-zoom");
+    if (z) {
+      z.replaceChildren(mpIcon(big ? "minimize" : "maximize", "icon-sm"));
+      z.title = big ? tx("mp.unzoom") : tx("mp.zoom");
+      z.setAttribute("aria-label", `${z.title}: ${mpName(v)}`);
+    }
+  }
+  if (!id) requestAnimationFrame(() => mpFitGrid(body, mpv.views.length));
 }
 
 function mpOpenClipFromView(v) {
@@ -614,15 +650,21 @@ function mpViewFrameHead() {
 function mpViewKeys(e) {
   if (e.target.closest("input, textarea, select")) return;
   const pb = mpv.pb;
-  if ((e.key === " " && !e.target.closest("button")) || e.key.toLowerCase() === "k") { e.preventDefault(); mpViewSetPlaying(!pb.playing); return; }
+  if (e.key === " " || e.key.toLowerCase() === "k") { e.preventDefault(); mpViewSetPlaying(!pb.playing); return; }
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
     e.preventDefault();
     pb.seek(pb.t + (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1 : 5));
     return;
   }
   if (e.key.toLowerCase() === "f" && !e.ctrlKey && !e.metaKey) { e.preventDefault(); mpViewFullscreen(); return; }
-  const n = Number(e.key);
-  if (n >= 1 && n <= mpv.views.length) { e.preventDefault(); mpViewPin(mpv.views[n - 1].id); }
+  // Číslo = připnout zvuk, Shift+číslo = zvětšit (e.code, Shift mění znak klávesy)
+  const n = /^Digit([1-9])$/.test(e.code) ? Number(e.code.slice(5)) : Number(e.key);
+  if (n >= 1 && n <= mpv.views.length) {
+    e.preventDefault();
+    const id = mpv.views[n - 1].id;
+    if (e.shiftKey) mpViewZoom(mpv.zoom === id ? null : id);
+    else mpViewPin(id);
+  }
 }
 
 // ========================================================================
@@ -700,6 +742,7 @@ function mpEnsureEditor() {
     $("mp-al-rows").replaceChildren();
   });
   dlg.addEventListener("keydown", mpEditKeys);
+  mpSpaceIsPlay(dlg);
   $("mp-al-play").addEventListener("click", () => mpEditSetPlaying(!mpe.pb.playing));
   $("mp-al-auto").addEventListener("click", mpAutoAlign);
   $("mp-al-reset").addEventListener("click", mpResetAlign);
@@ -836,6 +879,7 @@ async function mpStartEditor({ mode, momentId, views, self, marks, hidden }) {
   pb.t = mpFrom(self);
   mainPlayer.video.pause();
   if (!dlg.open) dlg.showModal();
+  $("mp-al-play").focus(); // ne „Propojit“ (mezerník by moment uložil)
   mpEditSetPlaying(false);
   pb.start();
   requestAnimationFrame(mpRefreshAlign);
@@ -1198,7 +1242,7 @@ function mpEditKeys(e) {
     return;
   }
   if (e.target.closest("input")) return;
-  if (e.key === " " && !e.target.closest("button")) { e.preventDefault(); mpEditSetPlaying(!pb.playing); return; }
+  if (e.key === " ") { e.preventDefault(); mpEditSetPlaying(!pb.playing); return; }
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
     e.preventDefault();
     pb.seek(pb.t + (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1 : 5));
