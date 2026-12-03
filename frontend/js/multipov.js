@@ -210,11 +210,17 @@ function mpNormalizeMarks(views, marks) {
 // ========================================================================
 // Přehrávání víc videí naráz
 // ========================================================================
-// Hodiny běží v JS (t = čas na ose momentu), videa se k nim dorovnávají:
-// malý rozdíl rychlostí přehrávání, velký skokem. Když se některé video
-// načítá, hodiny čekají.
+// t = čas na ose momentu. Hodiny se řídí videem, jehož zvuk je slyšet
+// („hlavní“ video hraje plynule, bez zásahů, aby zvuk nekoktal). Ostatní
+// videa se k němu dorovnávají: malý rozdíl jemnou změnou rychlosti, velký
+// skokem. Když se kterékoli video načítá nebo přetáčí, zastaví se VŠECHNA
+// (ne jen hodiny), a rozjedou se zase naráz – nic se nerozjede.
 function createMpPlayback({ views, audible, marks, onFrame, isActive }) {
-  const pb = { t: 0, playing: false, speed: 1, manual: null, audio: null, raf: 0, last: 0 };
+  const pb = { t: 0, playing: false, speed: 1, manual: null, audio: null, raf: 0, last: 0, holdSince: 0, waiting: false };
+  const isInside = (v, t = pb.t) => {
+    const local = t - v.offset;
+    return local >= (Number(v.clip.start_time) || 0) - 1e-3 && local <= mpEnd(v.clip) + 1e-3;
+  };
 
   pb.span = () => {
     const vs = views();
@@ -229,7 +235,7 @@ function createMpPlayback({ views, audible, marks, onFrame, isActive }) {
   };
   pb.audioNow = () => pb.manual || mpAudioAt(pb.t, audible(), marks());
 
-  function syncVideo(v) {
+  function syncVideo(v, master, hold) {
     const vid = v.video;
     if (!vid) return;
     const start = Number(v.clip.start_time) || 0, end = mpEnd(v.clip);
@@ -244,28 +250,41 @@ function createMpPlayback({ views, audible, marks, onFrame, isActive }) {
     }
     if (vid.readyState < 1) return;
     const target = mpClamp(local, start, end);
-    if (inside && pb.playing) {
+    if (inside && pb.playing && !hold) {
       if (vid.paused) vid.play().catch(() => {});
-      const drift = vid.currentTime - target;
-      if (Math.abs(drift) > 0.35) vid.currentTime = target;
-      else vid.playbackRate = pb.speed * (1 - mpClamp(drift * 0.5, -0.06, 0.06));
+      if (v === master) {
+        vid.playbackRate = pb.speed; // hlavní video: žádné zásahy
+      } else {
+        const drift = vid.currentTime - target; // > 0 = video je napřed
+        if (Math.abs(drift) > 0.25) { if (!vid.seeking) vid.currentTime = target; vid.playbackRate = pb.speed; }
+        else if (Math.abs(drift) > 0.012) vid.playbackRate = pb.speed * (1 - mpClamp(drift * 2, -0.12, 0.12));
+        else vid.playbackRate = pb.speed;
+      }
     } else {
+      // Pauza, přetáčení nebo čekání na načtení: video stojí přesně na cílovém čase.
       if (!vid.paused) vid.pause();
-      if (!vid.seeking && Math.abs(vid.currentTime - target) > 0.04) vid.currentTime = target;
+      if (!vid.seeking && Math.abs(vid.currentTime - target) > 0.03) vid.currentTime = target;
     }
     const on = v.id === pb.audio;
     vid.muted = !on;
     vid.volume = mpClamp((v.volume ?? 100) / 100, 0, 1);
   }
 
+  // Některé video, které má teď hrát, se načítá nebo přetáčí.
   function buffering() {
     return views().some((v) => {
       const vid = v.video;
-      if (!vid || v.failed || !vid.src) return false;
-      const local = pb.t - v.offset;
-      const inside = local >= (Number(v.clip.start_time) || 0) && local <= mpEnd(v.clip);
-      return inside && vid.readyState < 3;
+      if (!vid || v.failed || !vid.src || !isInside(v)) return false;
+      return vid.readyState < 3 || vid.seeking;
     });
+  }
+
+  // Hlavní video = to, které je slyšet, když opravdu běží.
+  function masterView() {
+    const v = views().find((x) => x.id === pb.audio);
+    const vid = v?.video;
+    if (!vid || vid.paused || vid.seeking || vid.readyState < 3 || !isInside(v)) return null;
+    return v;
   }
 
   function frame(now) {
@@ -274,14 +293,26 @@ function createMpPlayback({ views, audible, marks, onFrame, isActive }) {
     const dt = Math.min(0.1, (now - pb.last) / 1000);
     pb.last = now;
     const sp = pb.span();
-    if (pb.playing && !buffering()) {
+    // Čekání na načtení: všechno stojí. Pojistka: video, které se nenačte
+    // ani za 3 s, se přestane čekat (jinak by se zaseklo všechno).
+    let hold = pb.playing && buffering();
+    if (hold) { pb.holdSince ||= now; if (now - pb.holdSince > 3000) hold = false; }
+    else pb.holdSince = 0;
+    pb.waiting = hold;
+    const master = hold ? null : masterView();
+    if (pb.playing && !hold) {
       pb.t += dt * pb.speed;
+      // Hodiny jdou podle hlavního videa (když s nimi souhlasí, tj. nebylo přetočeno).
+      if (master) {
+        const mt = master.video.currentTime + master.offset;
+        if (Math.abs(mt - pb.t) < 0.3) pb.t = mt;
+      }
       if (pb.t > sp.e) { pb.t = sp.s; pb.manual = null; }
     }
     pb.t = mpClamp(pb.t, sp.s, sp.e);
     pb.releaseManual();
     pb.audio = pb.audioNow();
-    for (const v of views()) syncVideo(v);
+    for (const v of views()) syncVideo(v, master, hold);
     onFrame?.();
     pb.raf = requestAnimationFrame(frame);
   }
@@ -297,21 +328,105 @@ function createMpPlayback({ views, audible, marks, onFrame, isActive }) {
   return pb;
 }
 
+// ---- Stažení celých videí do paměti -------------------------------------
+// Videa se po otevření celá stáhnou (Blob). Pak přetáčení i přehrávání běží
+// z paměti a nic se nerozjede kvůli síti. Než se stáhnou, hraje se stream.
+// Stažená data používá i srovnání podle zvuku (nestahuje se dvakrát).
+// Uvolní se při zavření přehrávače klipu (mpReleaseMedia).
+const MP_MAX_DOWNLOAD = 600 * 1024 * 1024; // větší video se nestahuje, jen streamuje
+const mpMedia = new Map(); // public_id → { pct, blob, url, error, promise }
+let mpMediaAbort = new AbortController();
+
+function mpDownload(id) {
+  let m = mpMedia.get(id);
+  if (m && !m.error) return m.promise;
+  m = { pct: 0, blob: null, url: null, error: null };
+  mpMedia.set(id, m);
+  const signal = mpMediaAbort.signal;
+  m.promise = (async () => {
+    const { stream_url: src } = await api(`/api/clip/stream?c=${encodeURIComponent(id)}`);
+    const res = await fetch(src, { signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const total = Number(res.headers.get("Content-Length")) || 0;
+    if (total > MP_MAX_DOWNLOAD) throw new Error("too_big");
+    const reader = res.body.getReader();
+    const parts = [];
+    let got = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      got += value.length;
+      m.pct = total ? Math.min(0.99, got / total) : 0.5;
+      mpMediaChanged();
+    }
+    m.blob = new Blob(parts, { type: res.headers.get("Content-Type") || "video/mp4" });
+    m.url = URL.createObjectURL(m.blob);
+    m.pct = 1;
+    mpMediaChanged();
+    return m;
+  })().catch((err) => {
+    if (err?.name === "AbortError") { if (mpMedia.get(id) === m) mpMedia.delete(id); throw err; }
+    m.error = err;
+    m.pct = 1;
+    mpMediaChanged();
+    throw err;
+  });
+  return m.promise;
+}
+
+function mpReleaseMedia() {
+  mpMediaAbort.abort();
+  mpMediaAbort = new AbortController();
+  for (const m of mpMedia.values()) if (m.url) URL.revokeObjectURL(m.url);
+  mpMedia.clear();
+  mpAudioCache.clear();
+}
+
+// Průběh stahování (0–1) pro seznam pohledů.
+function mpMediaProgress(views) {
+  if (!views.length) return 1;
+  return views.reduce((s, v) => s + (mpMedia.get(v.id)?.pct ?? 0), 0) / views.length;
+}
+
+let mpMediaTimer = 0;
+function mpMediaChanged() {
+  if (mpMediaTimer) return;
+  mpMediaTimer = requestAnimationFrame(() => { mpMediaTimer = 0; mpRenderAutoBtn(); mpRenderBufInfo(); });
+}
+
 // Video pohledu: <video> + text „začne za…/skončil“ + připínáček zvuku.
 async function mpAttachVideo(v, token, isCurrent) {
   v.video = el("video", { playsinline: true, preload: "auto", muted: true, disablepictureinpicture: true });
   v.video.muted = true;
   v.ph = el("span", { class: "mp-ph" });
   v.video.addEventListener("error", () => { v.failed = true; v.ph.textContent = tx("mp.videoFailed"); v.tile?.classList.add("is-out"); });
+  const useBlob = (m) => {
+    if (!isCurrent(token) || !v.video || !m?.url || v.video.src === m.url) return;
+    v.failed = false;
+    v.video.src = m.url; // přehrávání se samo srovná na správný čas
+  };
+  const cached = mpMedia.get(v.id);
+  if (cached?.url) { useBlob(cached); return; }
+  mpDownload(v.id).then(useBlob).catch(() => {}); // stáhnout celé (na pozadí)
   try {
     const data = await api(`/api/clip/stream?c=${encodeURIComponent(v.id)}`);
-    if (!isCurrent(token)) return;
-    v.video.src = data.stream_url;
+    if (!isCurrent(token) || v.video.src.startsWith("blob:")) return;
+    v.video.src = data.stream_url; // mezitím stream
   } catch (err) {
     if (err.status === 401) return;
     v.failed = true;
     v.ph.textContent = tx("mp.videoFailed");
   }
+}
+
+// Multiclip: „Načítám videa 45 %“ vedle času, dokud se všechna nestáhnou.
+function mpRenderBufInfo() {
+  const box = $("mp-view-buf");
+  if (!box) return;
+  const pct = mpMediaProgress(mpv.views);
+  box.hidden = !mpv.dlg?.open || pct >= 1;
+  box.textContent = tx("mp.buffering", { pct: Math.round(pct * 100) });
 }
 
 function mpTile(v, extra = []) {
@@ -374,6 +489,7 @@ async function mpPlayerOpened(clip) {
 function mpPlayerClosed() {
   mpPlayerSeq++;
   mpPlayerInfo = null;
+  mpReleaseMedia(); // stažená videa uvolnit z paměti
 }
 
 function mpNamesText(names) {
@@ -447,6 +563,7 @@ function mpEnsureViewDialog() {
     el("div", { class: "mp-transport" }, [
       el("button", { class: "icon-btn", type: "button", id: "mp-view-play" }),
       el("span", { class: "mp-time", id: "mp-view-time" }),
+      el("span", { class: "mp-buf", id: "mp-view-buf", hidden: true }),
       el("div", { class: "mp-axis", id: "mp-view-axis", role: "slider", tabindex: "0", "aria-label": tx("mp.axis") }),
       el("div", { class: "mp-speed", id: "mp-view-speed", role: "group", "aria-label": tx("mp.speed") }),
       el("button", { class: "icon-btn", type: "button", id: "mp-view-fs", "aria-label": tx("mp.fullscreen"), title: tx("mp.fullscreenKey") }, mpIcon("maximize", "icon")),
@@ -695,11 +812,6 @@ function mpEnsureEditor() {
       el("div", { class: "mp-al-ruler", id: "mp-al-ruler", title: tx("mp.seekHere") }),
       el("div", { class: "mp-al-rows", id: "mp-al-rows" }),
       el("div", { class: "mp-al-extra" }, [
-        el("div", { class: "mp-add" }, [
-          mpIcon("search", "icon-sm"),
-          el("input", { type: "search", id: "mp-add-input", placeholder: tx("mp.addPlaceholder"), "aria-label": tx("mp.addPlaceholder"), autocomplete: "off" }),
-          el("div", { class: "mp-add-results", id: "mp-add-results", hidden: true }),
-        ]),
         el("details", { class: "mp-hidden", id: "mp-hidden" }, [el("summary", { id: "mp-hidden-sum" }), el("div", { class: "mp-hidden-list", id: "mp-hidden-list" })]),
       ]),
     ]),
@@ -710,6 +822,7 @@ function mpEnsureEditor() {
       el("button", { class: "btn btn-ghost btn-sm", type: "button", id: "mp-al-reset", title: tx("mp.resetTitle"), disabled: true }, [mpIcon("refresh"), tx("mp.reset")]),
       el("span", { class: "mp-al-warn", id: "mp-al-warn", hidden: true }),
       el("span", { class: "spacer" }),
+      el("button", { class: "btn btn-secondary mp-add-btn", type: "button", id: "mp-al-add", title: tx("mp.addTitle"), "aria-label": tx("mp.addTitle") }, mpIcon("plus", "icon")),
       el("button", { class: "btn btn-primary", type: "button", id: "mp-al-save" }),
     ]),
     el("div", { class: "mp-keys" }, [
@@ -747,10 +860,7 @@ function mpEnsureEditor() {
   $("mp-al-auto").addEventListener("click", mpAutoAlign);
   $("mp-al-reset").addEventListener("click", mpResetAlign);
   $("mp-al-save").addEventListener("click", mpSave);
-  $("mp-add-input").addEventListener("focus", () => { loadAllClips().then(mpRenderAddResults); });
-  $("mp-add-input").addEventListener("input", mpRenderAddResults);
-  $("mp-add-input").addEventListener("keydown", (e) => { if (e.key === "Escape" && e.target.value) { e.stopPropagation(); e.preventDefault(); e.target.value = ""; mpRenderAddResults(); } });
-  document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".mp-add")) $("mp-add-results").hidden = true; });
+  $("mp-al-add").addEventListener("click", mpOpenAddDialog);
   window.addEventListener("resize", () => { if (dlg.open) mpRefreshAlign(); });
   return dlg;
 }
@@ -871,8 +981,6 @@ async function mpStartEditor({ mode, momentId, views, self, marks, hidden }) {
   mpFlashAuto(null);
   mpRenderAlignRows();
   mpRenderHidden();
-  $("mp-add-input").value = "";
-  $("mp-add-results").hidden = true;
 
   const pb = mpe.pb;
   pb.manual = null;
@@ -1116,38 +1224,48 @@ function mpRenderCuts(sp, plan) {
     let handle = mpCutHandles.get(mark);
     if (!handle) { handle = mpMakeCutHandle(mark); mpCutHandles.set(mark, handle); }
     const v = mpe.views.find((w) => w.id === b.id);
-    handle.replaceChildren(avatarNode(v.clip.owner, "avatar"), handle._x);
+    handle.replaceChildren(avatarNode(v.clip.owner, "avatar"), handle._del);
     handle.style.left = `${x(b.a)}px`;
     handle.style.top = `${y2}px`;
     handle.title = tx("mp.cutTitle", { time: formatTime(b.a - sp.s), name: mpName(v) });
+    handle.setAttribute("aria-label", `${handle.title}`);
     if (handle.parentElement !== box) box.append(handle);
   }
   lines.replaceChildren(...lineNodes);
   for (const [mark, handle] of mpCutHandles) if (!used.has(mark)) { handle.remove(); mpCutHandles.delete(mark); }
 }
+// Úchyt přepnutí zvuku: klik = smazat (při najetí se místo profilovky
+// ukáže bílé ✕), tažení = posunout. Z klávesnice Delete / Enter = smazat.
 function mpMakeCutHandle(mark) {
-  const handle = el("span", { class: "mp-cut-handle" });
-  handle._x = el("button", { class: "x", type: "button", "aria-label": tx("mp.cutDelete"), text: "×", onclick: (e) => {
-    e.stopPropagation();
+  const handle = el("span", { class: "mp-cut-handle", role: "button", tabindex: "0" });
+  handle._del = el("span", { class: "mp-cut-del", "aria-hidden": "true" }, mpIcon("x", "icon-xs"));
+  const remove = () => {
     mpPushUndo();
     mpe.marks.splice(mpe.marks.indexOf(mark), 1);
     mpRefreshAlign();
-  } });
+  };
+  handle.addEventListener("keydown", (e) => {
+    if (["Delete", "Backspace", "Enter"].includes(e.key)) { e.preventDefault(); e.stopPropagation(); remove(); }
+  });
   handle.addEventListener("pointerdown", (e) => {
-    if (e.target.closest(".x")) return;
+    if (e.button !== 0) return;
     e.preventDefault();
     mpe.scale = mpe.scale || mpAlignScale();
     handle.setPointerCapture(e.pointerId);
-    let firstMove = true;
+    const startX = e.clientX;
+    let moved = false;
     const track = mpe.rows.values().next().value.bar.parentElement;
     handle.onpointermove = (ev) => {
-      if (firstMove) { firstMove = false; mpPushUndo(); }
+      if (!moved && Math.abs(ev.clientX - startX) > 3) { moved = true; mpPushUndo(); handle.classList.add("is-dragging"); }
+      if (!moved) return;
       mark.t = Math.round(mpXToTime(ev.clientX, track, mpe.scale) * 10) / 10;
       mpRefreshAlign();
     };
-    handle.onpointerup = handle.onpointercancel = () => {
+    handle.onpointerup = handle.onpointercancel = (ev) => {
       handle.onpointermove = null;
+      handle.classList.remove("is-dragging");
       mpe.scale = null;
+      if (!moved && ev.type === "pointerup") { remove(); return; }
       mpNormalizeMarks(mpe.views.filter((v) => v.include), mpe.marks);
       mpRefreshAlign();
     };
@@ -1185,9 +1303,11 @@ function mpRefreshAlign() {
     r.bar.classList.toggle("is-bad", errs.has(v.id));
     r.row.classList.toggle("is-sel", v.id === mpe.sel);
     r.include.checked = v.include;
+    // Slyšitelná část: plná barva + reproduktor na začátku („odsud je slyšet tenhle klip“).
     r.audible.replaceChildren(...plan.filter((s) => s.id === v.id).map((s) => el("span", {
       style: `left:${(s.a - mpFrom(v)) / len * 100}%;width:${(s.b - s.a) / len * 100}%`,
-    })));
+      title: tx("mp.audibleTitle", { name: mpName(v) }),
+    }, mpIcon("volume", "icon-xs mp-aud-ico"))));
     r.off.textContent = v === mpe.self ? "" : mpSigned(v.offset - mpe.self.offset);
     r.off.title = v === mpe.self ? "" : tx("mp.offTitle");
     mpDrawWave(v, r.wave);
@@ -1265,49 +1385,28 @@ function mpEditKeys(e) {
 // posun, kde se nástupy klipů nejvíc shodují (křížová korelace).
 // Potřebuje CORS na úložišti (R2) – stejně jako výběr snímku v úpravě klipu.
 const mpAudioCache = new Map(); // public_id → { pct, env, rms, error, promise }
-let mpAudioAbort = null;
 
 function mpCancelAudioLoads() {
-  mpAudioAbort?.abort();
-  mpAudioAbort = null;
-  for (const [id, a] of mpAudioCache) if (!a.env) mpAudioCache.delete(id);
+  for (const [id, a] of mpAudioCache) if (a.error) mpAudioCache.delete(id);
 }
 
 function mpStartAudioLoads(token) {
-  mpAudioAbort?.abort();
-  mpAudioAbort = new AbortController();
-  const signal = mpAudioAbort.signal;
-  for (const v of mpe.views) mpLoadAudio(v.id, signal).then(() => { if (token === mpe.token) mpRefreshAlign(); }).catch(() => {});
+  for (const v of mpe.views) mpLoadAudio(v.id).then(() => { if (token === mpe.token) mpRefreshAlign(); }).catch(() => {});
   mpRenderAutoBtn();
 }
 
-function mpLoadAudio(id, signal) {
+// Zvuk klipu ze staženého videa (mpDownload) → průběh hlasitosti.
+function mpLoadAudio(id) {
   let a = mpAudioCache.get(id);
   if (a?.env) return Promise.resolve(a);
   if (a?.promise && !a.error) return a.promise;
   a = { pct: 0, env: null, rms: null, error: null };
   mpAudioCache.set(id, a);
   a.promise = (async () => {
-    const { stream_url: url } = await api(`/api/clip/stream?c=${encodeURIComponent(id)}`);
-    const res = await fetch(url, { signal });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const total = Number(res.headers.get("Content-Length")) || 0;
-    const reader = res.body.getReader();
-    const parts = [];
-    let got = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      parts.push(value);
-      got += value.length;
-      a.pct = total ? Math.min(0.99, got / total) : 0.5;
-      mpRenderAutoBtn();
-    }
-    const buf = new Uint8Array(got);
-    let pos = 0;
-    for (const p of parts) { buf.set(p, pos); pos += p.length; }
+    const m = await mpDownload(id);
+    const buf = await m.blob.arrayBuffer();
     const Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-    const audio = await new Ctx(1, 2, 44100).decodeAudioData(buf.buffer);
+    const audio = await new Ctx(1, 2, 44100).decodeAudioData(buf);
     Object.assign(a, mpEnvelope(audio));
     a.pct = 1;
     mpRenderAutoBtn();
@@ -1397,8 +1496,10 @@ function mpFindLag(a, b, current) {
 }
 
 function mpAudioProgress() {
-  const list = mpe.views.filter((v) => v.include).map((v) => mpAudioCache.get(v.id));
-  const pct = list.length ? list.reduce((s, a) => s + (a?.pct || 0), 0) / list.length : 0;
+  const inc = mpe.views.filter((v) => v.include);
+  const list = inc.map((v) => mpAudioCache.get(v.id));
+  // Průběh = stahování videí (dekódování zvuku je pak rychlé).
+  const pct = inc.length ? inc.reduce((s, v) => { const a = mpAudioCache.get(v.id); return s + (a?.env || a?.error ? 1 : (mpMedia.get(v.id)?.pct || 0) * 0.98); }, 0) / inc.length : 0;
   const ready = list.length > 1 && list.every((a) => a?.env || a?.error) && list.filter((a) => a?.env).length > 1;
   const failed = list.length > 1 && list.every((a) => a?.env || a?.error) && !ready;
   return { pct, ready, failed };
@@ -1528,7 +1629,7 @@ async function mpAddView(clip, { include = true } = {}) {
   })());
   // Přidání klipu je změna (jde uložit), ale ne krok pro Ctrl+Z.
   mpRenderAlignRows();
-  mpLoadAudio(v.id, mpAudioAbort?.signal).then(() => mpRefreshAlign()).catch(() => {});
+  mpLoadAudio(v.id).then(() => mpRefreshAlign()).catch(() => {});
   mpRenderAutoBtn();
 }
 
@@ -1581,20 +1682,48 @@ function mpUndoToast(message, onUndo) {
 }
 
 // ---- Přidat jiný klip (třeba se špatným datem) ---------------------------
+// Modal „Přidat jiný klip“ (tlačítko + vedle Propojit). Hledá se podle názvu
+// nebo autora. Bez hledání ukáže klipy nahrané časově nejblíž (typicky ty
+// se špatným datem klipnutí, které se mezi kandidáty neukázaly).
+let mpAddDlg = null;
+function mpOpenAddDialog() {
+  if (!mpAddDlg) {
+    mpAddDlg = el("dialog", { class: "modal modal-sm mp-add-dlg", "aria-labelledby": "mp-add-title" }, [
+      el("div", { class: "modal-head" }, [
+        el("h2", { id: "mp-add-title", text: tx("mp.addTitle") }),
+        el("button", { class: "icon-btn", type: "button", "aria-label": tx("common.close"), onclick: () => mpAddDlg.close() }, mpIcon("x", "icon")),
+      ]),
+      el("div", { class: "modal-body" }, [
+        el("label", { class: "mp-add" }, [
+          mpIcon("search", "icon-sm"),
+          el("input", { type: "search", id: "mp-add-input", placeholder: tx("mp.addPlaceholder"), "aria-label": tx("mp.addPlaceholder"), autocomplete: "off" }),
+        ]),
+        el("div", { class: "mp-add-results", id: "mp-add-results" }),
+      ]),
+    ]);
+    document.body.append(mpAddDlg);
+    $("mp-add-input").addEventListener("input", mpRenderAddResults);
+    closeOnBackdrop(mpAddDlg, () => mpAddDlg.close());
+  }
+  $("mp-add-input").value = "";
+  mpRenderAddResults();
+  mpAddDlg.showModal();
+  $("mp-add-input").focus();
+  if (!clipIndex.clips) loadAllClips().then(() => { if (mpAddDlg.open) mpRenderAddResults(); });
+}
+
 function mpRenderAddResults() {
   const box = $("mp-add-results");
   const q = $("mp-add-input").value.trim().toLocaleLowerCase(LOCALE);
-  if (!q) { box.hidden = true; return; }
   const selfUp = Date.parse(mpe.self.clip.uploaded_at || "") || Date.now();
   const taken = new Set(mpe.views.map((v) => v.id));
   const list = (clipIndex.clips || [])
     .filter((c) => !taken.has(c.public_id) && (!c.moment || c.moment.id === mpe.momentId))
-    .filter((c) => `${mpTitle(c)} ${displayName(c.owner)}`.toLocaleLowerCase(LOCALE).includes(q))
+    .filter((c) => !q || `${mpTitle(c)} ${displayName(c.owner)}`.toLocaleLowerCase(LOCALE).includes(q))
     .sort((a, b) => Math.abs((Date.parse(a.uploaded_at) || 0) - selfUp) - Math.abs((Date.parse(b.uploaded_at) || 0) - selfUp))
-    .slice(0, 8);
+    .slice(0, 12);
   box.replaceChildren(...(list.length ? list.map((c) => el("button", { class: "mp-add-item", type: "button", onclick: () => {
-    $("mp-add-input").value = "";
-    box.hidden = true;
+    mpAddDlg.close();
     mpAddView(c);
   } }, [
     el("img", { src: c.thumbnail_url, alt: "", loading: "lazy" }),
@@ -1603,7 +1732,6 @@ function mpRenderAddResults() {
       el("span", { text: `${displayName(c.owner)} · ${c.clipped_at ? dateTimeFmt.format(new Date(c.clipped_at)) : ""}` }),
     ]),
   ])) : [el("div", { class: "mp-add-empty", text: clipIndex.loading ? tx("common.loading") : tx("mp.addNone") })]));
-  box.hidden = false;
 }
 
 // ---- Uložení ------------------------------------------------------------
