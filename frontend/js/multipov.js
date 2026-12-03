@@ -221,6 +221,13 @@ function createMpPlayback({ views, audible, marks, onFrame, isActive }) {
     const local = t - v.offset;
     return local >= (Number(v.clip.start_time) || 0) - 1e-3 && local <= mpEnd(v.clip) + 1e-3;
   };
+  // Skutečný konec dat videa. Bývá o kousek dřív než délka z DB (end_time),
+  // a play() na dohraném videu by ho pustilo znovu od začátku – proto se
+  // video kousek před koncem dat už jen nechá stát na posledním snímku.
+  const isDone = (v, local) => {
+    const vid = v.video;
+    return !!vid && (vid.ended || (isFinite(vid.duration) && vid.duration > 0 && local >= vid.duration - 0.05));
+  };
 
   pb.span = () => {
     const vs = views();
@@ -249,15 +256,18 @@ function createMpPlayback({ views, audible, marks, onFrame, isActive }) {
       if (v.ph.textContent !== txt) v.ph.textContent = txt;
     }
     if (vid.readyState < 1) return;
-    const target = mpClamp(local, start, end);
-    if (inside && pb.playing && !hold) {
+    // Cíl nikdy za konec dat (jinak by se přetáčelo dokola každý snímek).
+    const dataEnd = isFinite(vid.duration) && vid.duration > 0 ? vid.duration - 0.05 : Infinity;
+    const target = mpClamp(local, start, Math.max(start, Math.min(end, dataEnd)));
+    // Dohrané video (isDone) stojí na posledním snímku jako při pauze.
+    if (inside && pb.playing && !hold && !isDone(v, local)) {
       if (vid.paused) vid.play().catch(() => {});
       if (v === master) {
         vid.playbackRate = pb.speed; // hlavní video: žádné zásahy
       } else {
         const drift = vid.currentTime - target; // > 0 = video je napřed
         if (Math.abs(drift) > 0.25) { if (!vid.seeking) vid.currentTime = target; vid.playbackRate = pb.speed; }
-        else if (Math.abs(drift) > 0.012) vid.playbackRate = pb.speed * (1 - mpClamp(drift * 2, -0.12, 0.12));
+        else if (Math.abs(drift) > 0.012) vid.playbackRate = pb.speed * (1 - mpClamp(drift * 3, -0.25, 0.25));
         else vid.playbackRate = pb.speed;
       }
     } else {
@@ -274,7 +284,7 @@ function createMpPlayback({ views, audible, marks, onFrame, isActive }) {
   function buffering() {
     return views().some((v) => {
       const vid = v.video;
-      if (!vid || v.failed || !vid.src || !isInside(v)) return false;
+      if (!vid || v.failed || !vid.src || !isInside(v) || isDone(v, pb.t - v.offset)) return false;
       return vid.readyState < 3 || vid.seeking;
     });
   }
@@ -283,14 +293,16 @@ function createMpPlayback({ views, audible, marks, onFrame, isActive }) {
   function masterView() {
     const v = views().find((x) => x.id === pb.audio);
     const vid = v?.video;
-    if (!vid || vid.paused || vid.seeking || vid.readyState < 3 || !isInside(v)) return null;
+    if (!vid || vid.paused || vid.seeking || vid.readyState < 3 || !isInside(v) || isDone(v, pb.t - v.offset)) return null;
     return v;
   }
 
   function frame(now) {
     pb.raf = 0;
     if (!isActive()) return;
-    const dt = Math.min(0.1, (now - pb.last) / 1000);
+    // Max 0,5 s: zaseknutí stránky (např. zapnutí zvuku) nesmí hodiny zpozdit
+    // proti videím; delší pauza (skrytý panel) se ale nepřeskakuje.
+    const dt = Math.min(0.5, (now - pb.last) / 1000);
     pb.last = now;
     const sp = pb.span();
     // Čekání na načtení: všechno stojí. Pojistka: video, které se nenačte
@@ -299,13 +311,17 @@ function createMpPlayback({ views, audible, marks, onFrame, isActive }) {
     if (hold) { pb.holdSince ||= now; if (now - pb.holdSince > 3000) hold = false; }
     else pb.holdSince = 0;
     pb.waiting = hold;
-    const master = hold ? null : masterView();
+    let master = hold ? null : masterView();
     if (pb.playing && !hold) {
       pb.t += dt * pb.speed;
-      // Hodiny jdou podle hlavního videa (když s nimi souhlasí, tj. nebylo přetočeno).
+      // Hodiny jdou podle hlavního videa, jen když s nimi souhlasí. Když
+      // se rozejde (přepnutí zvuku, zakolísání dekodéru), hodiny NEpřeskočí
+      // k němu (rozjela by se ostatní videa), ale video se dorovná jako
+      // ostatní a hlavním se stane zase, až souhlasí.
       if (master) {
         const mt = master.video.currentTime + master.offset;
-        if (Math.abs(mt - pb.t) < 0.3) pb.t = mt;
+        if (Math.abs(mt - pb.t) < 0.04) pb.t = mt;
+        else master = null;
       }
       if (pb.t > sp.e) { pb.t = sp.s; pb.manual = null; }
     }
@@ -331,11 +347,14 @@ function createMpPlayback({ views, audible, marks, onFrame, isActive }) {
 // ---- Stažení celých videí do paměti -------------------------------------
 // Videa se po otevření celá stáhnou (Blob). Pak přetáčení i přehrávání běží
 // z paměti a nic se nerozjede kvůli síti. Než se stáhnou, hraje se stream.
+// Stahuje se po jednom a až když stream ukáže první obraz – jinak by
+// stahování vzalo streamům síť (a spojení) a videa by byla černá.
 // Stažená data používá i srovnání podle zvuku (nestahuje se dvakrát).
 // Uvolní se při zavření přehrávače klipu (mpReleaseMedia).
 const MP_MAX_DOWNLOAD = 600 * 1024 * 1024; // větší video se nestahuje, jen streamuje
 const mpMedia = new Map(); // public_id → { pct, blob, url, error, promise }
 let mpMediaAbort = new AbortController();
+let mpDlChain = Promise.resolve(); // fronta: další stahování začne, až skončí předchozí
 
 function mpDownload(id) {
   let m = mpMedia.get(id);
@@ -343,12 +362,13 @@ function mpDownload(id) {
   m = { pct: 0, blob: null, url: null, error: null };
   mpMedia.set(id, m);
   const signal = mpMediaAbort.signal;
-  m.promise = (async () => {
+  const run = async () => {
+    if (signal.aborted) throw new DOMException("aborted", "AbortError");
     const { stream_url: src } = await api(`/api/clip/stream?c=${encodeURIComponent(id)}`);
-    const res = await fetch(src, { signal });
+    const res = await fetch(src, { signal, priority: "low" });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const total = Number(res.headers.get("Content-Length")) || 0;
-    if (total > MP_MAX_DOWNLOAD) throw new Error("too_big");
+    if (total > MP_MAX_DOWNLOAD) { res.body?.cancel(); throw new Error("too_big"); }
     const reader = res.body.getReader();
     const parts = [];
     let got = 0;
@@ -365,19 +385,22 @@ function mpDownload(id) {
     m.pct = 1;
     mpMediaChanged();
     return m;
-  })().catch((err) => {
+  };
+  m.promise = mpDlChain.then(run, run).catch((err) => {
     if (err?.name === "AbortError") { if (mpMedia.get(id) === m) mpMedia.delete(id); throw err; }
     m.error = err;
     m.pct = 1;
     mpMediaChanged();
     throw err;
   });
+  mpDlChain = m.promise.catch(() => {});
   return m.promise;
 }
 
 function mpReleaseMedia() {
   mpMediaAbort.abort();
   mpMediaAbort = new AbortController();
+  mpDlChain = Promise.resolve();
   for (const m of mpMedia.values()) if (m.url) URL.revokeObjectURL(m.url);
   mpMedia.clear();
   mpAudioCache.clear();
@@ -395,23 +418,66 @@ function mpMediaChanged() {
   mpMediaTimer = requestAnimationFrame(() => { mpMediaTimer = 0; mpRenderAutoBtn(); mpRenderBufInfo(); });
 }
 
+function mpNewVideo(v) {
+  const vid = el("video", { playsinline: true, preload: "auto", muted: true, disablepictureinpicture: true });
+  vid.muted = true;
+  vid.addEventListener("error", () => {
+    if (vid !== v.video) return;
+    v.failed = true;
+    v.ph.textContent = tx("mp.videoFailed");
+    v.tile?.classList.add("is-out");
+  });
+  return vid;
+}
+
+// Přepnout pohled na stažené video bez černého bliknutí: nové video se
+// nejdřív načte a přetočí na stejné místo mimo stránku, teprve pak vymění.
+function mpSwapToBlob(v, m, stillCurrent) {
+  const old = v.video;
+  if (!old || !m?.url || old.src === m.url) return;
+  if (old.readyState < 1 || old.error) { v.failed = false; old.src = m.url; return; } // stream nic neukázal
+  const nv = mpNewVideo(v);
+  nv.addEventListener("loadeddata", () => {
+    if (!stillCurrent() || v.video !== old) return;
+    nv.addEventListener("seeked", () => {
+      if (!stillCurrent() || v.video !== old) return;
+      nv.muted = old.muted;
+      nv.volume = old.volume;
+      // Mezitím staré video hrálo dál: dorovnat znovu na jeho aktuální čas.
+      // Přetočení v paměti trvá milisekundy a přehrávání ho počká (všechna
+      // videa naráz), takže se nic nerozjede. Pustí ho samo přehrávání.
+      nv.currentTime = old.currentTime;
+      old.replaceWith(nv);
+      v.video = nv;
+      v.failed = false;
+      old.pause();
+      old.removeAttribute("src");
+      old.load();
+    }, { once: true });
+    nv.currentTime = old.currentTime;
+  }, { once: true });
+  nv.src = m.url;
+}
+
 // Video pohledu: <video> + text „začne za…/skončil“ + připínáček zvuku.
 async function mpAttachVideo(v, token, isCurrent) {
-  v.video = el("video", { playsinline: true, preload: "auto", muted: true, disablepictureinpicture: true });
-  v.video.muted = true;
+  v.video = mpNewVideo(v);
   v.ph = el("span", { class: "mp-ph" });
-  v.video.addEventListener("error", () => { v.failed = true; v.ph.textContent = tx("mp.videoFailed"); v.tile?.classList.add("is-out"); });
-  const useBlob = (m) => {
-    if (!isCurrent(token) || !v.video || !m?.url || v.video.src === m.url) return;
-    v.failed = false;
-    v.video.src = m.url; // přehrávání se samo srovná na správný čas
-  };
+  const stillCurrent = () => isCurrent(token);
   const cached = mpMedia.get(v.id);
-  if (cached?.url) { useBlob(cached); return; }
-  mpDownload(v.id).then(useBlob).catch(() => {}); // stáhnout celé (na pozadí)
+  if (cached?.url) { v.video.src = cached.url; return; }
+  // Celé stažení až po prvním obrazu streamu (nebo po 4 s, kdyby stream vázl).
+  let queued = false;
+  const queue = () => {
+    if (queued || !stillCurrent()) return;
+    queued = true;
+    mpDownload(v.id).then((m) => { if (stillCurrent()) mpSwapToBlob(v, m, stillCurrent); }).catch(() => {});
+  };
+  v.video.addEventListener("loadeddata", queue, { once: true });
+  setTimeout(queue, 4000);
   try {
     const data = await api(`/api/clip/stream?c=${encodeURIComponent(v.id)}`);
-    if (!isCurrent(token) || v.video.src.startsWith("blob:")) return;
+    if (!stillCurrent() || v.video.src) return;
     v.video.src = data.stream_url; // mezitím stream
   } catch (err) {
     if (err.status === 401) return;
@@ -559,7 +625,7 @@ function mpEnsureViewDialog() {
       el("button", { class: "btn btn-ghost btn-sm", type: "button", id: "mp-view-edit" }, [mpIcon("clock"), tx("mp.editAlign")]),
       el("button", { class: "icon-btn", type: "button", id: "mp-view-close", "aria-label": tx("common.close") }, mpIcon("x", "icon")),
     ]),
-    el("div", { class: "mp-body", id: "mp-view-body" }),
+    el("div", { class: "mp-body", id: "mp-view-body", tabindex: "-1" }),
     el("div", { class: "mp-transport" }, [
       el("button", { class: "icon-btn", type: "button", id: "mp-view-play" }),
       el("span", { class: "mp-time", id: "mp-view-time" }),
@@ -609,6 +675,16 @@ function mpEnsureViewDialog() {
   axis.addEventListener("pointerdown", (ev) => { axis.setPointerCapture(ev.pointerId); seek(ev); axis.onpointermove = seek; });
   axis.addEventListener("pointerup", () => { axis.onpointermove = null; });
   dlg.addEventListener("keydown", mpViewKeys);
+  // Ve fullscreenu může fokus spadnout mimo dialog (na <body>) – zkratky
+  // pak chytáme na dokumentu, ať fungují dál.
+  document.addEventListener("keydown", (e) => {
+    if (dlg.open && document.fullscreenElement && dlg.contains(document.fullscreenElement) && !dlg.contains(e.target)) mpViewKeys(e);
+  });
+  document.addEventListener("fullscreenchange", () => {
+    const fs = document.fullscreenElement;
+    if (dlg.open && fs && dlg.contains(fs)) $("mp-view-body").focus({ preventScroll: true });
+    else if (dlg.open && dlg.contains(document.activeElement) === false) $("mp-view-play").focus({ preventScroll: true });
+  });
   mpSpaceIsPlay(dlg);
   // Esc: nejdřív zmenšit zvětšený klip, teprve pak zavřít.
   dlg.addEventListener("cancel", (e) => { if (mpv.zoom) { e.preventDefault(); mpViewZoom(null); } });
