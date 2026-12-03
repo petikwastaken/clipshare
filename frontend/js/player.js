@@ -82,7 +82,7 @@ function rememberTrim(clip, data) {
     if (isFinite(v) && data[k] != null && clip[k] !== v) patch[k] = v;
   }
   if (!Object.keys(patch).length) return;
-  for (const arr of [state.clips, clipIndex.clips]) {
+  for (const arr of clipLists()) {
     for (const c of arr || []) if (c.public_id === clip.public_id) Object.assign(c, patch);
   }
   Object.assign(clip, patch);
@@ -169,7 +169,7 @@ async function openClipById(id, opts = {}) {
     toast(tx("player.badLink"), "error");
     return;
   }
-  const known = [...state.clips, ...(clipIndex.clips || [])].find((c) => c.public_id === id);
+  const known = clipLists().flatMap((a) => a || []).find((c) => c.public_id === id);
   if (known) { openPlayer(known, opts); return; }
   try {
     const detail = await api(`/api/clip/info?c=${encodeURIComponent(id)}`);

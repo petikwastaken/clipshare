@@ -63,8 +63,7 @@ function enterRoute() {
     renderMine();
     loadAllClips();
   } else if (r.page === "search") {
-    renderSearch();
-    loadAllClips();
+    enterSearch();
   } else if (r.page === "people" || r.page === "person") {
     if (r.page === "person" && (prev?.page !== "person" || prev.id !== r.id)) { people.personQuery = ""; $("person-clips-search").value = ""; }
     renderPeoplePages();

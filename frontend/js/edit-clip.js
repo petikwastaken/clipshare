@@ -441,7 +441,7 @@ $("edit-revoke").addEventListener("click", async () => {
   if (!ok) return;
   // zapomenout uložený odkaz u všech kopií klipu
   clip._shareUrl = null;
-  for (const arr of [state.clips, clipIndex.clips]) for (const c of arr || []) if (c.public_id === clip.public_id) c._shareUrl = null;
+  for (const arr of clipLists()) for (const c of arr || []) if (c.public_id === clip.public_id) c._shareUrl = null;
   $("edit-revoke-done-text").textContent = result?.revoked
     ? tx("revoke.done")
     : tx("revoke.none");

@@ -226,6 +226,7 @@ async function loadClips(reset = false) {
     state.clipsLoaded = true;
     state.clips = [];
     state.hasMore = true;
+    state.nextCursor = null;
     grid.replaceChildren(...Array.from({ length: 8 }, skeletonCard));
     $("load-more-wrap").hidden = true;
   } else {
@@ -234,16 +235,16 @@ async function loadClips(reset = false) {
     moreBtn.replaceChildren(el("span", { class: "spinner", "aria-hidden": "true" }), tx("common.loading"));
   }
 
-  const params = new URLSearchParams({ count: String(PAGE_SIZE) });
-  const last = state.clips[state.clips.length - 1];
-  if (!reset && last?.uploaded_at) params.set("created_before", last.uploaded_at);
+  const params = new URLSearchParams({ count: String(PAGE_SIZE), sort: "uploaded" });
+  if (!reset && state.nextCursor) params.set("cursor", state.nextCursor);
 
   try {
-    const page = await api(`/api/clips/latest?${params}`);
-    const items = Array.isArray(page) ? page : [];
+    const page = await api(`/api/clips/search?${params}`);
+    const items = Array.isArray(page?.clips) ? page.clips : [];
     if (reset) grid.replaceChildren();
     state.clips.push(...items);
-    state.hasMore = items.length === PAGE_SIZE;
+    state.nextCursor = page?.next_cursor || null;
+    state.hasMore = !!state.nextCursor;
     grid.append(...items.map(clipCard));
 
     if (state.clips.length === 0) renderState("empty");

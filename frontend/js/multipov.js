@@ -136,7 +136,7 @@ async function mpFetchInfo(publicId) {
 
 // Klip v seznamech (karty, knihovna) – kvůli doplnění náhledu apod.
 function mpKnownClip(id) {
-  return [...state.clips, ...(clipIndex.clips || [])].find((c) => c.public_id === id) || null;
+  return clipLists().flatMap((a) => a || []).find((c) => c.public_id === id) || null;
 }
 
 // Po změně momentu: štítek „N POV“ na kartách všech dotčených klipů.

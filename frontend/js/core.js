@@ -73,6 +73,7 @@ const state = {
   clips: [],
   loading: false,
   hasMore: true,
+  nextCursor: null, // kurzor další stránky /api/clips/search (feed Nejnovější)
   error: null,
 };
 

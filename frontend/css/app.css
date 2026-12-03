@@ -1990,3 +1990,54 @@ dialog.mp-dialog::backdrop { background: rgba(8, 8, 12, .8); }
   .mp-vol input { width: 60px; }
   .mp-off { margin-left: 0; }
 }
+
+/* ---- Hledání: filtry (megasearch) ---- */
+.ms-filters { display: flex; flex-direction: column; gap: var(--space-3); margin-bottom: var(--space-5); }
+.ms-toolbar { margin-bottom: 0; align-items: flex-end; }
+.ms-field { gap: 6px; }
+.ms-label { font-size: var(--text-caption); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--color-text-muted); }
+.ms-range { display: flex; align-items: center; gap: var(--space-2); }
+.ms-range .input.input-date { width: 150px; height: 32px; min-height: 32px; padding-top: 0; padding-bottom: 0; font-size: var(--text-small); }
+.ms-range-sep { color: var(--color-text-muted); }
+.ms-sort .input.select { height: 32px; min-height: 32px; font-size: var(--text-small); }
+.ms-toolbar .ms-sort { margin-left: auto; }
+
+.ms-pop { position: relative; }
+.ms-pop > summary { list-style: none; gap: 6px; }
+.ms-pop > summary::-webkit-details-marker { display: none; }
+.ms-pop .chev { transition: transform 200ms var(--ease-out); }
+.ms-pop[open] .chev { transform: rotate(180deg); }
+.ms-pop.is-active > summary { border-color: var(--color-select-border); background: var(--color-primary-soft); }
+.ms-pop-count {
+  font-family: var(--font-mono); font-size: var(--text-caption); color: var(--color-primary-tint);
+}
+.ms-pop-count:empty { display: none; }
+.ms-pop-panel {
+  position: absolute; z-index: 150; top: calc(100% + 6px); left: 0;
+  width: min(380px, calc(100vw - 32px)); max-height: min(420px, 60vh); overflow: auto;
+  display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3);
+  background: var(--color-elevated); border: 1px solid var(--color-border);
+  border-radius: var(--radius-md); box-shadow: 0 12px 32px rgba(0, 0, 0, .45);
+  animation: menu-in 180ms var(--ease-out); transform-origin: top left;
+}
+.ms-pop-panel .hint { margin: 0; }
+.ms-tag-options { padding: 4px 0; }
+.ms-owner-list { display: flex; flex-direction: column; gap: 2px; }
+.ms-owner { align-items: center; padding: 6px var(--space-2); border-radius: var(--radius-sm); }
+.ms-owner:hover { background: var(--color-surface); }
+.ms-owner input { margin: 0; }
+.ms-owner-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-owner-chip { padding-left: 3px; gap: 6px; }
+.ms-chips:empty, .ms-chips[hidden] { display: none; }
+
+.ms-adv { padding-top: var(--space-2); }
+.ms-adv summary { gap: var(--space-2); }
+.ms-adv-body { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-6); padding-top: var(--space-3); }
+.ms-adv[open] .ms-adv-body { animation: fade-up 220ms var(--ease-out); }
+
+#search-grid.is-stale { opacity: .5; transition: opacity var(--motion-fast) var(--ease-standard); }
+
+@media (max-width: 760px) {
+  .ms-toolbar .ms-sort { margin-left: 0; }
+  .ms-range .input.input-date { width: 132px; }
+}

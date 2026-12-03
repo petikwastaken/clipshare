@@ -767,6 +767,25 @@ CREATE TABLE public.moment_dismissed (
 CREATE INDEX moment_dismissed_candidate_idx ON public.moment_dismissed (candidate_id);
 
 
+-- ============================================================================
+-- Megasearch: fuzzy hledání klipů (backend/megasearch.py)
+-- (stejné jako deploy/migrations/2026-12-03_megasearch.sql)
+-- ============================================================================
+-- Azure: extenze nejdřív povol v parametru serveru `azure.extensions`.
+
+-- Trigramy: podobnost textů, odolná vůči překlepům (word_similarity).
+CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
+-- Odstranění diakritiky („Přestřelka“ → „Prestrelka“).
+CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
+
+-- Normalizace textu pro hledání: bez diakritiky, malými písmeny.
+-- unaccent() sama není IMMUTABLE (závisí na search_path), proto obal
+-- s pevně daným slovníkem. IMMUTABLE umožní případný budoucí index.
+CREATE FUNCTION public.cs_fold(text) RETURNS text
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE STRICT
+    AS $$ SELECT lower(public.unaccent('public.unaccent'::regdictionary, $1)) $$;
+
+
 --
 -- PostgreSQL database dump complete
 --

@@ -13,6 +13,7 @@ import clips
 import bot
 import config
 import health
+import megasearch
 import moments
 import shares
 import tags
@@ -35,6 +36,7 @@ for blueprint in (
     autotag.bp,
     users.bp,
     clips.bp,
+    megasearch.bp,
     moments.bp,
     bot.bp,
     uploads.bp,

@@ -6,8 +6,8 @@
 // ========================================================================
 // Index všech klipů (počty u tagů, klipy podle tagu)
 // ========================================================================
-// Backend nemá endpoint pro počty ani filtr podle tagu, takže se projdou
-// všechny stránky /api/clips/latest (po 32) a spočítá se to tady.
+// Počty u tagů a lidí se počítají tady z celé knihovny: projdou se všechny
+// stránky /api/clips/search (po 32, od nejnovějšího uploadu).
 const INDEX_PAGE = 32;
 const clipIndex = { clips: null, loading: false, error: null, loaded: 0, promise: null, listeners: new Set() };
 
@@ -22,19 +22,16 @@ function loadAllClips(force = false) {
   notifyClipIndex();
   clipIndex.promise = (async () => {
     const all = [];
-    let before = null;
-    for (;;) {
-      const params = new URLSearchParams({ count: String(INDEX_PAGE) });
-      if (before) params.set("created_before", before);
-      const page = await api(`/api/clips/latest?${params}`);
-      const items = Array.isArray(page) ? page : [];
-      all.push(...items);
+    let cursor = null;
+    do {
+      const params = new URLSearchParams({ count: String(INDEX_PAGE), sort: "uploaded" });
+      if (cursor) params.set("cursor", cursor);
+      const page = await api(`/api/clips/search?${params}`);
+      all.push(...(Array.isArray(page?.clips) ? page.clips : []));
       clipIndex.loaded = all.length;
       notifyClipIndex();
-      const last = items[items.length - 1];
-      if (items.length < INDEX_PAGE || !last?.uploaded_at || last.uploaded_at === before) break;
-      before = last.uploaded_at;
-    }
+      cursor = page?.next_cursor || null;
+    } while (cursor);
     clipIndex.clips = all;
   })()
     .catch((err) => { if (err.status !== 401) clipIndex.error = err.message; })
@@ -66,8 +63,11 @@ function rerenderCard(c) {
 }
 
 // fn(clip) vrátí true, když klip změnila → překreslí se jeho karta.
+// Všechny seznamy klipů v paměti (feed, knihovna, výsledky hledání).
+function clipLists() { return [state.clips, clipIndex.clips, searchPage.clips]; }
+
 function forEachClip(fn) {
-  for (const arr of [state.clips, clipIndex.clips]) {
+  for (const arr of clipLists()) {
     for (const c of arr || []) if (fn(c)) rerenderCard(c);
   }
   renderIndexPages();
@@ -84,6 +84,7 @@ function applyClipUpdate(id, patch) {
 function removeClipEverywhere(id) {
   state.clips = state.clips.filter((c) => c.public_id !== id);
   if (clipIndex.clips) clipIndex.clips = clipIndex.clips.filter((c) => c.public_id !== id);
+  searchPage.clips = searchPage.clips.filter((c) => c.public_id !== id);
   document.querySelectorAll(`[data-clip-id="${CSS.escape(id)}"]`).forEach((n) => n.remove());
   if (state.route?.page === "latest" && !state.clips.length && !state.loading) {
     renderState("empty");
@@ -97,6 +98,7 @@ function removeClipEverywhere(id) {
 // Po uploadu: knihovna i počty u tagů jsou zastaralé.
 function onClipsChanged() {
   clipIndex.clips = null;
+  searchPage.lastKey = null; // příští vstup na Hledání načte výsledky znovu
   if (state.route?.page === "latest") loadClips(true);
   else state.latestStale = true;
   if (INDEX_PAGES.includes(state.route?.page)) loadAllClips(true);
