@@ -730,13 +730,24 @@ function mpEstimateOffsets(views, self) {
     shift = s != null ? -s : 0;
   }
   const ref = self.offset ?? (mpEstStart(self.clip) != null ? mpEstStart(self.clip) + shift : 0);
-  if (self.offset == null) self.offset = ref;
+  if (self.offset == null) { self.offset = Math.round(ref * 10) / 10; self.estimated = true; }
   for (const v of views) {
     if (v.offset != null) continue;
     const est = mpEstStart(v.clip);
     // Špatné nebo chybějící datum → klip se dá ke klipu, ze kterého se editor otevřel.
     v.offset = est == null || Math.abs(est + shift - ref) > MP_FAR ? ref : est + shift;
     v.offset = Math.round(v.offset * 10) / 10;
+    v.estimated = true;
+  }
+  // Nový klip, který by se podle času klipnutí s ničím nepřekrýval (špatný
+  // čas klipnutí), se postaví na začátek už propojených klipů. Srovnání
+  // podle zvuku ho pak doladí a při uložení se nabídne oprava času.
+  const anchors = known.length ? known : [self];
+  for (const v of views) {
+    if (!v.estimated || anchors.includes(v)) continue;
+    v.estimated = false;
+    const overlaps = anchors.some((a) => Math.min(mpTo(v), mpTo(a)) - Math.max(mpFrom(v), mpFrom(a)) >= MP_MIN_OVERLAP);
+    if (!overlaps) v.offset = Math.round((mpFrom(anchors[0]) - (Number(v.clip.start_time) || 0)) * 10) / 10;
   }
 }
 
@@ -854,6 +865,15 @@ async function mpRequestCloseEditor() {
 }
 
 // ---- Výběr, posuny, zpět/znovu -----------------------------------------
+// Posun klipu na ose. Značky zvuku „od tady hraje tenhle klip“ se posunou
+// s ním, jinak by po posunu skončily mimo klip a přestaly platit.
+function mpMoveView(v, offset) {
+  const d = offset - v.offset;
+  if (!d) return;
+  v.offset = offset;
+  for (const m of mpe.marks) if (m.c === v.id) m.t = Math.round((m.t + d) * 1000) / 1000;
+}
+
 function mpSelect(id) {
   mpe.sel = id;
   document.querySelectorAll("#mp-al-tiles .mp-tile").forEach((t) => t.classList.toggle("is-sel", t.dataset.id === id));
@@ -956,7 +976,7 @@ function mpRenderAlignRows() {
         if (!moved && Math.abs(ev.clientX - startX) > 4) { moved = true; mpPushUndo(); }
         if (!moved) return;
         preview.hidden = true;
-        v.offset = Math.round((startOff + (ev.clientX - startX) / tr.width * mpe.scale.len) * 10) / 10;
+        mpMoveView(v, Math.round((startOff + (ev.clientX - startX) / tr.width * mpe.scale.len) * 10) / 10);
         mpFlashAuto(null);
         mpRefreshAlign();
       };
@@ -1189,7 +1209,7 @@ function mpEditKeys(e) {
     if (!v) return;
     e.preventDefault();
     mpPushUndo();
-    v.offset = Math.round((v.offset + (e.key === "," || e.key === "<" ? -1 : 1) * (e.shiftKey ? 1 : 0.1)) * 10) / 10;
+    mpMoveView(v, Math.round((v.offset + (e.key === "," || e.key === "<" ? -1 : 1) * (e.shiftKey ? 1 : 0.1)) * 10) / 10);
     mpFlashAuto(null);
     mpRefreshAlign();
   }
@@ -1364,18 +1384,24 @@ function mpFlashAuto(text, ok = true) {
 function mpAutoAlign() {
   if (mpe.autoFlash) return;
   const inc = mpe.views.filter((v) => v.include && mpAudioCache.get(v.id)?.env);
-  const ref = inc.includes(mpe.self) ? mpe.self : inc[0];
+  // Pevný bod: u existujícího multiclipu jeho klip (ty už jsou srovnané
+  // a i se značkami zvuku zůstanou na místě), jinak klip, ze kterého je
+  // editor otevřený.
+  const members = inc.filter((v) => v.member);
+  const ref = members.length ? (members.includes(mpe.self) ? mpe.self : members[0]) : inc.includes(mpe.self) ? mpe.self : inc[0];
   if (!ref || inc.length < 2) return;
+  // Srovnávají se jen nové klipy. Když žádné nejsou, znovu se srovnají všechny.
+  const fresh = inc.filter((v) => !v.member && v !== ref);
+  const toAlign = fresh.length ? fresh : inc.filter((v) => v !== ref);
   mpPushUndo();
   let moved = 0, missed = 0;
-  for (const v of inc) {
-    if (v === ref) continue;
+  for (const v of toAlign) {
     // Posun v ose momentu: v.offset − ref.offset (posuny jsou od 0. s videa).
     const lag = mpFindLag(mpAudioCache.get(ref.id), mpAudioCache.get(v.id), v.offset - ref.offset);
     if (lag == null) { missed++; continue; }
     const next = Math.round((ref.offset + lag) * 10) / 10;
     if (Math.abs(next - v.offset) >= 0.05) moved++;
-    v.offset = next;
+    mpMoveView(v, next);
   }
   if (!moved && !missed) mpe.undo.pop();
   mpe.rows.forEach(({ bar }) => bar.classList.add("is-anim"));

@@ -1810,6 +1810,8 @@ a.person-row:hover { border-color: var(--color-border-hover); }
 
 /* Přehrávač: čára s textem (kandidáti) a tlačítko Multi-POV */
 .player-mp[hidden] { display: none; }
+/* Když je v přehrávači cokoliv k multiclipu, bez čáry nad tlačítky (jinak dvě čáry nad sebou). */
+.clip-side-actions:has(> .player-mp:not([hidden])) { border-top-color: transparent; }
 .divider-link {
   all: unset; box-sizing: border-box; cursor: pointer;
   display: flex; align-items: center; gap: var(--space-3); width: 100%; padding: 6px 0;
