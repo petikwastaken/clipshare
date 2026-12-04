@@ -37,6 +37,7 @@ function enterRoute() {
   state.route = r;
   if (r.page !== "people") people.banMode = false;
   closeMenu();
+  if (r.page !== "search" && searchPage.panelOpen) setPanelOpen(false);
   for (const page of Object.keys(PAGE_TITLES)) $(`page-${page}`).hidden = r.page !== page;
   if (!prev || prev.page !== r.page || prev.id !== r.id) {
     const pageEl = $(`page-${r.page}`);
@@ -44,7 +45,6 @@ function enterRoute() {
     void pageEl.offsetWidth; // restart animace
     pageEl.classList.add("page-enter");
   }
-  if (r.page !== "search") globalSearch.value = "";
   const navKey = r.page === "tag" ? "tags" : r.page === "person" ? "people" : r.page;
   $$("[data-route]").forEach((a) => {
     if (a.dataset.route === navKey) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
@@ -63,7 +63,7 @@ function enterRoute() {
     renderMine();
     loadAllClips();
   } else if (r.page === "search") {
-    enterSearch();
+    enterSearch(prev?.page);
   } else if (r.page === "people" || r.page === "person") {
     if (r.page === "person" && (prev?.page !== "person" || prev.id !== r.id)) { people.personQuery = ""; $("person-clips-search").value = ""; }
     renderPeoplePages();

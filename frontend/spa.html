@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/app.css?v=202612041512">
+  <link rel="stylesheet" href="css/app.css?v=202612041641">
 </head>
 <body>
 
@@ -50,6 +50,7 @@
       <symbol id="i-chevron-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></symbol>
       <symbol id="i-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></symbol>
       <symbol id="i-chevron-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+      <symbol id="i-sliders" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
       <symbol id="i-share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98"/><path d="m15.41 6.51-6.82 3.98"/></symbol>
       <symbol id="i-pause" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></symbol>
       <symbol id="i-volume" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></symbol>
@@ -109,6 +110,10 @@
           <svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>
           <span class="nav-text" data-i18n="nav.latest">Nejnovější klipy</span>
         </a>
+        <a class="nav-item" href="#search" data-route="search" aria-keyshortcuts="/">
+          <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+          <span class="nav-text" data-i18n="nav.search">Hledat</span>
+        </a>
         <a class="nav-item" href="#mine" data-route="mine">
           <svg class="icon" aria-hidden="true"><use href="#i-user"/></svg>
           <span class="nav-text" data-i18n="nav.mine">Moje klipy</span>
@@ -149,35 +154,19 @@
     <div class="sidebar-edge" id="sidebar-edge" aria-hidden="true"></div>
 
     <div class="main">
-      <header class="topbar">
-        <a class="topbar-logo" href="index.html" aria-label="Clipshare – úvodní stránka" data-i18n-attr="aria-label:a11y.home">
+      <h1 id="page-title" class="sr-only" data-i18n="nav.latest">Nejnovější klipy</h1>
+      <nav class="mobile-nav" aria-label="Hlavní navigace" data-i18n-attr="aria-label:a11y.mainNav">
+        <a class="mobile-logo" href="index.html" aria-label="Clipshare – úvodní stránka" data-i18n-attr="aria-label:a11y.home">
           <img src="SVG/Kreslicí plátno 3.svg" alt="" width="28" height="28">
         </a>
-        <h1 id="page-title" class="sr-only" data-i18n="nav.latest">Nejnovější klipy</h1>
-        <div class="tag-search topbar-search" role="search">
-          <svg class="icon-sm" aria-hidden="true"><use href="#i-search"/></svg>
-          <label class="sr-only" for="global-search" data-i18n="search.label">Hledat klipy</label>
-          <input class="input" type="search" id="global-search" placeholder="Hledat klipy…" data-i18n-attr="placeholder:search.placeholder" autocomplete="off" spellcheck="false" aria-keyshortcuts="/">
-          <kbd aria-hidden="true">/</kbd>
-        </div>
-        <div class="topbar-actions">
-          <button class="icon-btn" type="button" id="refresh-btn" aria-label="Obnovit" title="Obnovit" data-i18n-attr="aria-label:common.refresh;title:common.refresh">
-            <svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>
-          </button>
-          <div class="topbar-user">
-            <button class="user-btn user-btn-compact" type="button" data-account-menu aria-haspopup="menu" aria-expanded="false" aria-label="Účet" title="Účet" data-i18n-attr="aria-label:account.title;title:account.title">
-              <span class="avatar" data-user-avatar></span>
-            </button>
-            <button class="icon-btn" type="button" data-logout aria-label="Odhlásit se" title="Odhlásit se" data-i18n-attr="aria-label:account.logout;title:account.logout">
-              <svg class="icon" aria-hidden="true"><use href="#i-logout"/></svg>
-            </button>
-          </div>
-        </div>
-      </header>
-      <nav class="mobile-nav" aria-label="Hlavní navigace" data-i18n-attr="aria-label:a11y.mainNav">
+        <div class="mobile-nav-items">
         <a class="nav-item" href="#latest" data-route="latest" aria-current="page" data-i18n="nav.latest">
           <svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>
           Nejnovější klipy
+        </a>
+        <a class="nav-item" href="#search" data-route="search" data-i18n="nav.search">
+          <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+          Hledat
         </a>
         <a class="nav-item" href="#mine" data-route="mine" data-i18n="nav.mine">
           <svg class="icon" aria-hidden="true"><use href="#i-user"/></svg>
@@ -191,6 +180,10 @@
           <svg class="icon" aria-hidden="true"><use href="#i-users"/></svg>
           Lidé
         </a>
+        </div>
+        <button class="user-btn user-btn-compact" type="button" data-account-menu aria-haspopup="menu" aria-expanded="false" aria-label="Účet" title="Účet" data-i18n-attr="aria-label:account.title;title:account.title">
+          <span class="avatar" data-user-avatar></span>
+        </button>
       </nav>
 
       <main class="content" id="latest">
@@ -251,13 +244,25 @@
 
         <!-- Hledání -->
         <section id="page-search" aria-labelledby="search-title" hidden>
-          <div class="page-head">
-            <div>
-              <h2 id="search-title" data-i18n="title.search">Hledání</h2>
-              <p id="search-sub"></p>
+          <h2 id="search-title" class="sr-only" data-i18n="title.search">Hledání</h2>
+          <div class="ms-head" role="search">
+            <div class="ms-box">
+              <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+              <label class="sr-only" for="global-search" data-i18n="search.label">Hledat klipy</label>
+              <input type="search" id="global-search" placeholder="Hledej klipy, tagy nebo autory…" data-i18n-attr="placeholder:search.placeholder"
+                autocomplete="off" spellcheck="false" enterkeyhint="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ms-sugg">
+              <button class="icon-btn ms-box-clear" type="button" id="ms-q-clear" hidden aria-label="Vymazat text" title="Vymazat text" data-i18n-attr="aria-label:search.clearText;title:search.clearText">
+                <svg class="icon-sm" aria-hidden="true"><use href="#i-x"/></svg>
+              </button>
             </div>
+            <div class="ms-sugg" id="ms-sugg" role="listbox" aria-label="Návrhy" data-i18n-attr="aria-label:search.sugg.label" hidden></div>
           </div>
-          <div id="search-filters" class="ms-filters"></div>
+          <div class="ms-bar" id="ms-bar"></div>
+          <div class="ms-scrim" id="ms-scrim" hidden></div>
+          <section class="ms-panel" id="ms-panel" aria-label="Filtry" data-i18n-attr="aria-label:search.filters" hidden></section>
+          <div class="ms-reshead">
+            <p id="search-sub" aria-live="polite"></p>
+          </div>
           <div id="search-region" aria-busy="false">
             <div id="search-results" aria-live="polite"></div>
             <div id="search-more" class="load-more" hidden>
@@ -833,34 +838,34 @@
   <div class="sr-only" id="sr-status" role="status" aria-live="polite"></div>
 
   <!-- Aplikace: pořadí souborů je důležité (sdílený obor, žádný build) -->
-  <script src="js/config.js?v=202612041512"></script>
-  <script src="js/lang/cs.js?v=202612041512"></script>
-  <script src="js/lang/en.js?v=202612041512"></script>
-  <script src="js/i18n.js?v=202612041512"></script>
-  <script src="js/activity-env.js?v=202612041512"></script>
-  <script src="js/core.js?v=202612041512"></script>
-  <script src="js/celebrate.js?v=202612041512"></script>
-  <script src="js/gif-thumb.js?v=202612041512"></script>
-  <script src="js/clip-player.js?v=202612041512"></script>
-  <script src="js/views.js?v=202612041512"></script>
-  <script src="js/player.js?v=202612041512"></script>
-  <script src="js/share-page.js?v=202612041512"></script>
-  <script src="js/tags.js?v=202612041512"></script>
-  <script src="js/gif.js?v=202612041512"></script>
-  <script src="js/autotag.js?v=202612041512"></script>
-  <script src="js/upload.js?v=202612041512"></script>
-  <script src="js/clip-index.js?v=202612041512"></script>
-  <script src="js/tag-links.js?v=202612041512"></script>
-  <script src="js/dialogs.js?v=202612041512"></script>
-  <script src="js/tag-migrate.js?v=202612041512"></script>
-  <script src="js/tags-page.js?v=202612041512"></script>
-  <script src="js/router.js?v=202612041512"></script>
-  <script src="js/edit-clip.js?v=202612041512"></script>
-  <script src="js/search.js?v=202612041512"></script>
-  <script src="js/people.js?v=202612041512"></script>
-  <script src="js/multipov.js?v=202612041512"></script>
-  <script src="js/sidebar.js?v=202612041512"></script>
-  <script src="js/install.js?v=202612041512"></script>
-  <script src="js/app.js?v=202612041512"></script>
+  <script src="js/config.js?v=202612041641"></script>
+  <script src="js/lang/cs.js?v=202612041641"></script>
+  <script src="js/lang/en.js?v=202612041641"></script>
+  <script src="js/i18n.js?v=202612041641"></script>
+  <script src="js/activity-env.js?v=202612041641"></script>
+  <script src="js/core.js?v=202612041641"></script>
+  <script src="js/celebrate.js?v=202612041641"></script>
+  <script src="js/gif-thumb.js?v=202612041641"></script>
+  <script src="js/clip-player.js?v=202612041641"></script>
+  <script src="js/views.js?v=202612041641"></script>
+  <script src="js/player.js?v=202612041641"></script>
+  <script src="js/share-page.js?v=202612041641"></script>
+  <script src="js/tags.js?v=202612041641"></script>
+  <script src="js/gif.js?v=202612041641"></script>
+  <script src="js/autotag.js?v=202612041641"></script>
+  <script src="js/upload.js?v=202612041641"></script>
+  <script src="js/clip-index.js?v=202612041641"></script>
+  <script src="js/tag-links.js?v=202612041641"></script>
+  <script src="js/dialogs.js?v=202612041641"></script>
+  <script src="js/tag-migrate.js?v=202612041641"></script>
+  <script src="js/tags-page.js?v=202612041641"></script>
+  <script src="js/router.js?v=202612041641"></script>
+  <script src="js/edit-clip.js?v=202612041641"></script>
+  <script src="js/search.js?v=202612041641"></script>
+  <script src="js/people.js?v=202612041641"></script>
+  <script src="js/multipov.js?v=202612041641"></script>
+  <script src="js/sidebar.js?v=202612041641"></script>
+  <script src="js/install.js?v=202612041641"></script>
+  <script src="js/app.js?v=202612041641"></script>
 </body>
 </html>
