@@ -232,7 +232,7 @@ function makeItem(file) {
     multipart: null, clipId: null, thumbDone: false, savedTags: "", savedSnap: null,
     error: null, warning: null, abort: null, tab: null,
     trim: null, // { start, end } v sekundách, jakmile uživatel sáhl na ořez
-    addedAt: Date.now(), recordedAt: null, // recordedAt = začátek záznamu z metadat MP4 (ms)
+    recordedAt: null, // recordedAt = začátek záznamu z metadat MP4 (ms)
   };
 }
 
@@ -325,18 +325,20 @@ async function runItem(item) {
 }
 
 // Kdy klip vznikl (clipped_at = konec záznamu; autotag počítá začátek = konec − délka).
-// Backend při dokončení uploadu nastaví clipped_at na „teď“, proto ho posíláme my:
-//  - datum změny souboru (PC: kdy se klip uložil),
-//  - ale Android při výběru z galerie hlásí jako datum změny okamžik výběru – pak je
-//    lepší čas z metadat MP4 (mvhd = začátek záznamu v UTC) + délka videa.
-const PICK_TIME_WINDOW = 5 * 60000; // datum změny tak blízko přidání souboru = nejspíš čas výběru
+// Backend při dokončení uploadu nastaví clipped_at na „teď“, proto ho posíláme my.
+// Přednost má čas z metadat MP4 (mvhd = začátek záznamu v UTC) + délka videa:
+// Android u souborů z galerie hlásí jako „datum změny“ čas, kdy si vytvořil kopii
+// pro prohlížeč, ne skutečné datum. Čas z MP4 bereme, jen když konec záznamu není
+// po datu změny (video nejde změnit dřív, než se dotočí) – to odfiltruje i kamery,
+// které do MP4 píšou místní čas místo UTC. Jinak datum změny souboru (PC: kdy se
+// klip uložil).
+const CLOCK_SLACK_MS = 2 * 60000;
 function clippedAtFromFile(item) {
   const ok = (t) => isFinite(t) && t >= Date.UTC(2000, 0, 1) && t <= Date.now() + 60000;
   const modified = Number(item?.file?.lastModified);
-  const looksLikePickTime = !ok(modified) || Math.abs(item.addedAt - modified) < PICK_TIME_WINDOW;
-  if (looksLikePickTime && item.recordedAt) {
+  if (item?.recordedAt) {
     const end = item.recordedAt + (item.duration || 0) * 1000;
-    if (ok(end)) return { clipped_at: new Date(end).toISOString() };
+    if (ok(end) && (!ok(modified) || end <= modified + CLOCK_SLACK_MS)) return { clipped_at: new Date(end).toISOString() };
   }
   return ok(modified) ? { clipped_at: new Date(modified).toISOString() } : {};
 }
