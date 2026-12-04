@@ -47,16 +47,8 @@ fn scaled(w0: u32, h0: u32, side: u32) -> (u32, u32) {
     (((w0 as f64 * scale).round() as u32).max(2), ((h0 as f64 * scale).round() as u32).max(2))
 }
 
-/// Video size from ffmpeg's stream info (no ffprobe needed).
 fn video_size(input: &Path) -> Option<(u32, u32)> {
-    let out = transcode::base_cmd().arg("-i").arg(input).stdout(Stdio::null()).stderr(Stdio::piped()).output().ok()?;
-    let info = String::from_utf8_lossy(&out.stderr);
-    let line = info.lines().find(|l| l.contains("Video:"))?;
-    line.split([' ', ',']).find_map(|tok| {
-        let (w, h) = tok.split_once('x')?;
-        let (w, h) = (w.parse::<u32>().ok()?, h.parse::<u32>().ok()?);
-        (w > 0 && h > 0).then_some((w, h))
-    })
+    transcode::probe(input).filter(|i| i.width > 0 && i.height > 0).map(|i| (i.width, i.height))
 }
 
 /// RGB frames of the segment at `fps`, scaled to w x h.

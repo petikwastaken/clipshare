@@ -393,6 +393,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     return '<div class="empty"><b>Zatím žádné klipy</b>' + (src ? 'Klipy z ' + esc((SOURCES[src.kind] || SOURCES.Custom).name) + ' se tu objeví samy, jakmile nějaký uložíš ve hře.' : 'Nejdřív vyber záznamový program v nastavení.') + '</div>';
   }
 
+  var ENC = { av1_nvenc: 'NVIDIA (RTX 40+)', av1_amf: 'AMD (RX 7000+)', av1_qsv: 'Intel (Arc, Core Ultra)', libsvtav1: 'Procesor (SVT-AV1)' };
   function tog(id, on) { return '<label class="tog"><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '><i></i></label>'; }
   function viewSettings() {
     var c = S.data.config, src = c.source, info = src ? (SOURCES[src.kind] || SOURCES.Custom) : null;
@@ -401,6 +402,11 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
         '<div class="row"><div class="l"><b>' + (info ? info.name : 'Nevybráno') + '</b><span class="path">' + esc(src ? src.folder : '') + '</span></div><button class="lnk" data-act="changeSrc">Změnit</button></div></div>' +
       '<div class="card"><h2>Klipy</h2><p>Hra a lidé z VC se přidají jako tagy automaticky. Název píšeš ty.</p>' +
         '<div class="row"><div class="l"><b>Výchozí viditelnost</b><span>Konkrétní klip můžeš kdykoli nastavit jako soukromý.</span></div><select id="defVis"><option value="1"' + (c.default_public !== false ? ' selected' : '') + '>Veřejný</option><option value="0"' + (c.default_public === false ? ' selected' : '') + '>Soukromý</option></select></div></div>' +
+      '<div class="card"><h2>Komprese</h2><p>Klip se před nahráním převede do AV1: zhruba třetinová velikost, rozdíl v kvalitě na první pohled nepoznáš. Originál zůstává.</p>' +
+        '<div class="row"><div class="l"><b>Převádět do AV1</b><span>Po skončení hry, s nízkou prioritou.</span></div>' + tog('convert', c.convert !== false) + '</div>' +
+        '<div class="row"><div class="l"><b>Enkodér</b><span>' + (S.data.encoders ? (S.data.encoders.length ? 'Funguje: ' + S.data.encoders.map(function (e) { return ENC[e] || e; }).join(', ') : 'Žádný enkodér nefunguje, nahrávají se originály.') : (S.probing ? '<span class="spin"></span>Zjišťuji…' : 'Zjistí se při prvním převodu.')) + '</span></div>' +
+          '<select id="encSel">' + [['auto', 'Automaticky']].concat(Object.keys(ENC).map(function (k) { return [k, ENC[k]]; })).map(function (o) { return '<option value="' + o[0] + '"' + ((c.encoder || 'auto') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>' +
+        '<div class="row"><div class="l"><span>Po výměně grafiky nebo ovladače.</span></div><button class="lnk" data-act="reprobe">Znovu zjistit</button></div></div>' +
       '<div class="card"><h2>Hry</h2><p>Hru poznáme podle seznamu Discordu. Když v něm chybí, přidej ji tady, dokud běží.</p>' +
         (c.custom_games || []).map(function (g) { return '<div class="row"><div class="l"><b>' + esc(g.split('\\').pop()) + '</b><span class="path">' + esc(g) + '</span></div><button class="lnk" data-act="rmGame" data-path="' + esc(g) + '">Odebrat</button></div>'; }).join('') +
         (S.apps
@@ -696,6 +702,18 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     if (a === 'close') T.window.getCurrentWindow().close();
     if (a === 'unpair') cmd({ cmd: 'unpair' }).then(function () { refresh(true); });
     if (a === 'logs') invoke('open_logs');
+    if (a === 'reprobe') {
+      S.probing = true; S.data.encoders = null; render();
+      cmd({ cmd: 'reprobe' }).then(function () {
+        var tries = 0;
+        (function wait() { // the daemon probes in the background (a few seconds)
+          refresh(true).then(function () {
+            if (S.data.encoders || ++tries > 30) { S.probing = false; return render(); }
+            setTimeout(wait, 1000);
+          });
+        })();
+      });
+    }
     if (a === 'listApps') invoke('running_apps').then(function (l) { S.apps = l; render(); }).catch(function (err) { toast(String(err), true); });
     if (a === 'cancelApps') { S.apps = null; render(); }
     if (a === 'addGame' || a === 'rmGame') {
@@ -710,6 +728,8 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     var el = e.target;
     if (el.id === 'autoTog') cmd({ cmd: el.checked ? 'resume' : 'pause' }).then(function () { refresh(true); });
     if (el.id === 'defVis') cmd({ cmd: 'set', default_public: el.value === '1' });
+    if (el.id === 'convert') cmd({ cmd: 'set', convert: el.checked });
+    if (el.id === 'encSel') cmd({ cmd: 'set', encoder: el.value });
     if (el.id === 'notify') cmd({ cmd: 'set', notify_summary: el.checked });
     if (el.id === 'autostart') invoke('set_autostart', { enabled: el.checked }).catch(function (err) { toast(String(err), true); el.checked = !el.checked; });
     if (el.id === 'motionSel') { try { localStorage.setItem('motion', el.value); } catch (er) {} applyMotion(); }

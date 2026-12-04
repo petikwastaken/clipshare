@@ -1,4 +1,4 @@
-//! AV1 encode and GIF thumbnail through ffmpeg.exe (next to clipshare.exe, or on PATH).
+//! AV1 conversion before upload (client/docs/prevod-videa.md) and GIF thumbnail through ffmpeg.exe (next to clipshare.exe, or on PATH).
 //! Runs only on the upload thread after the game ended, at idle priority, so a
 //! game started meanwhile still gets the CPU first.
 
@@ -11,8 +11,17 @@ use crate::util;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const IDLE_PRIORITY_CLASS: u32 = 0x0000_0040;
 
-/// Hardware encoders first (NVIDIA RTX 40+, AMD RX 7000+, Intel Arc), then the CPU one.
-const ENCODERS: &[&str] = &["av1_nvenc", "av1_amf", "av1_qsv", "libsvtav1"];
+/// AV1 encoders in order of preference (client/docs: "Výběr enkodéru"). Hardware
+/// first (NVIDIA RTX 40+, AMD RX 7000+, Intel Arc / Core Ultra), then the CPU one.
+/// HEVC fallbacks from that document are left out on purpose: the client uploads AV1 only.
+pub const ENCODERS: &[&str] = &["av1_nvenc", "av1_amf", "av1_qsv", "libsvtav1"];
+
+/// Originals with a lower bitrate are uploaded as they are (little to save).
+const MIN_KBPS: u32 = 5000;
+/// The result must be at most this share of the original, or the original is uploaded.
+const MAX_RATIO: f64 = 0.8;
+/// Allowed difference of output and original duration.
+const MAX_DURATION_DIFF: f64 = 0.5;
 
 fn ffmpeg() -> PathBuf {
     std::env::current_exe()
@@ -37,71 +46,201 @@ pub fn cmd() -> Command {
     c
 }
 
-/// First AV1 encoder that actually works on this PC (a listed encoder can still
-/// fail without the right GPU). `None` when ffmpeg is missing or none works.
-pub fn probe_encoder() -> Option<String> {
-    for enc in ENCODERS {
+/// What ffmpeg says about a file (no ffprobe needed: `ffmpeg -i` prints it).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Info {
+    pub codec: String,
+    pub width: u32,
+    pub height: u32,
+    pub fps: f64,
+    /// Overall bitrate in kbit/s.
+    pub kbps: Option<u32>,
+    pub duration: Option<f64>,
+}
+
+pub fn probe(path: &Path) -> Option<Info> {
+    let out = base_cmd().arg("-i").arg(path).stdout(Stdio::null()).stderr(Stdio::piped()).output().ok()?;
+    parse_info(&String::from_utf8_lossy(&out.stderr))
+}
+
+fn parse_info(text: &str) -> Option<Info> {
+    let mut info = Info::default();
+    if let Some(line) = text.lines().map(str::trim_start).find(|l| l.starts_with("Duration:")) {
+        let d = line["Duration:".len()..].split(',').next().unwrap_or("");
+        let p: Vec<f64> = d.split(':').filter_map(|x| x.trim().parse().ok()).collect();
+        if p.len() == 3 {
+            info.duration = Some(p[0] * 3600.0 + p[1] * 60.0 + p[2]);
+        }
+        info.kbps = line.split("bitrate:").nth(1).and_then(|b| b.split_whitespace().next()).and_then(|b| b.parse().ok());
+    }
+    let video = text.lines().find(|l| l.contains("Video:"))?.split("Video:").nth(1)?.trim();
+    info.codec = video.split([' ', ',']).next()?.to_lowercase();
+    for part in video.split(',').map(str::trim) {
+        if let Some(f) = part.strip_suffix(" fps") {
+            info.fps = f.trim().parse().unwrap_or(0.0);
+        }
+        if info.width == 0 {
+            let tok = part.split(' ').next().unwrap_or("");
+            if let Some((w, h)) = tok.split_once('x') {
+                if let (Ok(w), Ok(h)) = (w.parse(), h.parse()) {
+                    info.width = w;
+                    info.height = h;
+                }
+            }
+        }
+    }
+    Some(info)
+}
+
+/// Does the encoder work on this PC? `ffmpeg -encoders` lists all of them no
+/// matter the hardware, so a short test encode decides.
+fn works(encoder: &str) -> bool {
+    cmd()
+        .args(["-f", "lavfi", "-i", "color=black:s=1920x1080:r=60", "-frames:v", "30", "-c:v", encoder, "-f", "null", "-"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+fn cache_file() -> PathBuf {
+    util::data_dir().join("encoders.json")
+}
+
+/// Working AV1 encoders, best first. Probed once and kept in `encoders.json`;
+/// probed again after `forget()` ("Znovu zjistit" in the window, or when every
+/// encoder failed, e.g. after a driver or GPU change).
+pub fn detected() -> Vec<String> {
+    if let Some(list) = std::fs::read(cache_file()).ok().and_then(|b| serde_json::from_slice::<Vec<String>>(&b).ok()) {
+        return list;
+    }
+    let list: Vec<String> = ENCODERS.iter().filter(|e| works(e)).map(|e| e.to_string()).collect();
+    util::log(&format!("AV1 encoders: {list:?}"));
+    if let Ok(b) = serde_json::to_vec(&list) {
+        let _ = std::fs::write(cache_file(), b);
+    }
+    list
+}
+
+pub fn forget() {
+    let _ = std::fs::remove_file(cache_file());
+}
+
+/// Encoders to try for a clip: the one chosen in settings first, then the detected ones.
+pub fn encoders_for(manual: Option<&str>) -> Vec<String> {
+    let mut list: Vec<String> = manual.filter(|m| ENCODERS.contains(m)).map(|m| vec![m.to_string()]).unwrap_or_default();
+    for e in detected() {
+        if !list.contains(&e) {
+            list.push(e);
+        }
+    }
+    list
+}
+
+/// Video part of the command. Quality values are the document's starting
+/// points (target VMAF ~90-93); calibrate them on real clips.
+fn video_args(encoder: &str, fps: f64) -> Vec<String> {
+    let fps = if fps > 0.0 { fps } else { 60.0 };
+    let gop = ((fps * 2.0).round() as u32).max(1).to_string(); // keyframe every 2 s
+    let v: &[&str] = match encoder {
+        "av1_nvenc" => &[
+            "-preset", "p6", "-tune", "hq", "-rc", "vbr", "-cq", "34", "-b:v", "0", "-maxrate", "6M", "-bufsize", "12M",
+            "-spatial-aq", "1", "-temporal-aq", "1", "-rc-lookahead", "32",
+        ],
+        "av1_amf" => &["-usage", "transcoding", "-quality", "quality", "-rc", "qvbr", "-qvbr_quality_level", "28", "-maxrate", "6M", "-bufsize", "12M"],
+        "av1_qsv" => &["-preset", "slower", "-global_quality", "30", "-maxrate", "6M", "-bufsize", "12M"],
+        // preset 10, 8 bit: 2.4x faster than the document's preset 8 / 10 bit for ~1.5 VMAF (docs/prevod-videa.md)
+        _ => &["-preset", "10", "-crf", "38", "-svtav1-params", "mbr=6000"],
+    };
+    let mut out = vec!["-c:v".to_string(), encoder.to_string()];
+    out.extend(v.iter().map(|s| s.to_string()));
+    out.extend(["-g".to_string(), gop]);
+    out
+}
+
+pub enum Converted {
+    /// AV1 file to upload instead of the original.
+    File(PathBuf),
+    /// Upload the original (skipped, or the result was not worth it).
+    Original,
+    /// Every encoder failed: upload the original and probe encoders again next time.
+    Failed,
+}
+
+/// Convert a clip to AV1 (client/docs: "Postup" steps 3-6):
+/// - skip originals that are already AV1/HEVC or under 5 Mbit/s,
+/// - check the output (ffmpeg exit 0, readable, duration within 0.5 s); when that
+///   fails, try the next encoder,
+/// - the output must be at most 80 % of the original, otherwise the original goes.
+/// Audio tracks are copied (game and mic stay), metadata kept, `+faststart`.
+pub fn convert(input: &Path, id: &str, encoders: &[String]) -> Converted {
+    let Some(src) = probe(input) else {
+        util::log(&format!("cannot read {}, uploading original", input.display()));
+        return Converted::Original;
+    };
+    if src.codec == "av1" || src.codec == "hevc" {
+        util::log(&format!("{} is already {}, uploading original", input.display(), src.codec));
+        return Converted::Original;
+    }
+    if src.kbps.is_some_and(|k| k < MIN_KBPS) {
+        util::log(&format!("{} has {} kbit/s, uploading original", input.display(), src.kbps.unwrap_or(0)));
+        return Converted::Original;
+    }
+    if encoders.is_empty() {
+        return Converted::Failed;
+    }
+    let old_size = std::fs::metadata(input).map(|m| m.len()).unwrap_or(0);
+    let out = work_dir().join(format!("{id}.mp4"));
+    for enc in encoders {
+        let started = util::now_unix();
         let ok = cmd()
-            .args(["-f", "lavfi", "-i", "color=c=black:s=320x240:d=0.2", "-frames:v", "3", "-c:v", enc, "-f", "null", "-"])
+            .arg("-y")
+            .arg("-i")
+            .arg(input)
+            .args(["-map", "0:v:0", "-map", "0:a?"])
+            .args(video_args(enc, src.fps))
+            .args(["-c:a", "copy", "-map_metadata", "0", "-movflags", "+faststart"])
+            .arg(&out)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
             .map(|s| s.success())
             .unwrap_or(false);
-        if ok {
-            util::log(&format!("AV1 encoder: {enc}"));
-            return Some(enc.to_string());
+        let res = if ok { probe(&out).filter(|r| r.width > 0) } else { None };
+        let Some(res) = res else {
+            util::log(&format!("{enc} failed on {}", input.display()));
+            let _ = std::fs::remove_file(&out);
+            continue;
+        };
+        if let (Some(a), Some(b)) = (src.duration, res.duration) {
+            if (a - b).abs() > MAX_DURATION_DIFF {
+                util::log(&format!("{enc}: duration {b:.2} s instead of {a:.2} s"));
+                let _ = std::fs::remove_file(&out);
+                continue;
+            }
         }
+        let new_size = std::fs::metadata(&out).map(|m| m.len()).unwrap_or(u64::MAX);
+        if new_size as f64 > old_size as f64 * MAX_RATIO {
+            util::log(&format!("{enc}: {old_size} -> {new_size} B is not worth it, uploading original"));
+            let _ = std::fs::remove_file(&out);
+            return Converted::Original;
+        }
+        util::log(&format!(
+            "{enc} {} {old_size} -> {new_size} B ({:.0} %) in {:.0} s",
+            input.display(),
+            new_size as f64 * 100.0 / old_size.max(1) as f64,
+            util::now_unix() - started
+        ));
+        return Converted::File(out);
     }
-    util::log("no AV1 encoder (ffmpeg missing?), uploading originals");
-    None
-}
-
-fn quality_args(encoder: &str) -> &'static [&'static str] {
-    match encoder {
-        "av1_nvenc" => &["-preset", "p5", "-rc", "vbr", "-cq", "32", "-b:v", "0"],
-        "av1_amf" => &["-quality", "balanced", "-rc", "cqp", "-qp_i", "30", "-qp_p", "32"],
-        "av1_qsv" => &["-preset", "medium", "-global_quality", "30"],
-        _ => &["-preset", "8", "-crf", "34"],
-    }
+    Converted::Failed
 }
 
 pub fn work_dir() -> PathBuf {
     let d = util::data_dir().join("encoded");
     let _ = std::fs::create_dir_all(&d);
     d
-}
-
-/// Encode `input` to AV1 (audio copied). Returns the new file, or `None` when
-/// encoding failed or did not make the file smaller (then the original is uploaded).
-pub fn encode(input: &Path, id: &str, encoder: &str) -> Option<PathBuf> {
-    let out = work_dir().join(format!("{id}.mp4"));
-    let started = util::now_unix();
-    let status = cmd()
-        .arg("-y")
-        .arg("-i")
-        .arg(input)
-        .args(["-map", "0:v:0", "-map", "0:a?", "-c:v", encoder])
-        .args(quality_args(encoder))
-        .args(["-c:a", "copy", "-movflags", "+faststart"])
-        .arg(&out)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
-    let ok = status.map(|s| s.success()).unwrap_or(false);
-    let new_size = std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
-    let old_size = std::fs::metadata(input).map(|m| m.len()).unwrap_or(0);
-    if !ok || new_size == 0 || new_size >= old_size {
-        util::log(&format!("AV1 encode not used for {} (ok={ok}, {old_size} -> {new_size} B)", input.display()));
-        let _ = std::fs::remove_file(&out);
-        return None;
-    }
-    util::log(&format!(
-        "AV1 {} {old_size} -> {new_size} B in {:.0} s",
-        input.display(),
-        util::now_unix() - started
-    ));
-    Some(out)
 }
 
 /// Thumbnail as (bytes, extension): the animated GIF, or a JPEG frame when no
@@ -134,5 +273,40 @@ pub fn cleanup(keep: &[PathBuf]) {
         if !keep.iter().any(|k| *k == p) {
             let _ = std::fs::remove_file(p);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_ffmpeg_info() {
+        let text = "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'a.mp4':\n  Duration: 00:01:40.02, start: 0.000000, bitrate: 9876 kb/s\n  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p(tv, bt709, progressive), 1728x1080 [SAR 1:1 DAR 8:5], 9700 kb/s, 59.94 fps, 60 tbr\n  Stream #0:1: Audio: aac\n";
+        let i = parse_info(text).unwrap();
+        assert_eq!((i.codec.as_str(), i.width, i.height, i.kbps), ("h264", 1728, 1080, Some(9876)));
+        assert!((i.fps - 59.94).abs() < 1e-9 && (i.duration.unwrap() - 100.02).abs() < 1e-9);
+    }
+
+    /// Real clip: `CLIPSHARE_TEST_CLIP=<mp4> cargo test -- --ignored convert_clip`.
+    #[test]
+    #[ignore]
+    fn convert_clip() {
+        let clip = PathBuf::from(std::env::var("CLIPSHARE_TEST_CLIP").unwrap());
+        forget();
+        let list = encoders_for(None);
+        println!("encoders {list:?}, source {:?}", probe(&clip));
+        match convert(&clip, "test", &list) {
+            Converted::File(f) => println!("converted {:?}", probe(&f)),
+            Converted::Original => println!("original"),
+            Converted::Failed => println!("failed"),
+        }
+    }
+
+    #[test]
+    fn manual_encoder_goes_first() {
+        let args = video_args("av1_nvenc", 60.0);
+        assert_eq!(&args[..2], ["-c:v", "av1_nvenc"]);
+        assert_eq!(&args[args.len() - 2..], ["-g", "120"]);
     }
 }

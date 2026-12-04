@@ -91,7 +91,7 @@ fn run(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: String) {
     }
 
     // 2. Encode and upload, one clip at a time.
-    let mut encoder: Option<Option<String>> = None; // probed once per run, only when needed
+    let mut encoders: Option<Vec<String>> = None; // detected once per run, only when needed
     let mut summary: Vec<(String, usize)> = Vec::new();
     loop {
         let next = {
@@ -109,8 +109,21 @@ fn run(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: String) {
 
         // Encode once; a started upload keeps the file it started with.
         if clip.encoded.is_none() && clip.upload.is_none() {
-            let enc = encoder.get_or_insert_with(transcode::probe_encoder);
-            let file = enc.as_deref().and_then(|e| transcode::encode(&clip.path, &clip.id, e)).unwrap_or_else(|| clip.path.clone());
+            let file = if cfg.convert {
+                let list = encoders.get_or_insert_with(|| transcode::encoders_for(cfg.encoder.as_deref()));
+                match transcode::convert(&clip.path, &clip.id, list) {
+                    transcode::Converted::File(f) => f,
+                    transcode::Converted::Original => clip.path.clone(),
+                    transcode::Converted::Failed => {
+                        // Driver or GPU changed? Probe the encoders again next run.
+                        util::log("every AV1 encoder failed, uploading original");
+                        transcode::forget();
+                        clip.path.clone()
+                    }
+                }
+            } else {
+                clip.path.clone()
+            };
             let size = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(clip.size);
             let mut q = queue.lock().unwrap();
             if let Some(c) = q.get_mut(&clip.id) {

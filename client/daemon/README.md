@@ -27,6 +27,7 @@ cargo test
 | `%APPDATA%\Clipshare\config.json` | Settings (server, Discord ID, clip folder, default visibility, pause) |
 | `%LOCALAPPDATA%\Clipshare\queue.json` | Local clip queue, survives restarts and resumes uploads |
 | `%LOCALAPPDATA%\Clipshare\encoded\` | AV1 encodes waiting for upload, deleted after it |
+| `%LOCALAPPDATA%\Clipshare\encoders.json` | Working AV1 encoders, best first (deleted = probe again) |
 | `%LOCALAPPDATA%\Clipshare\games.txt` | Windows exe names from Discord's game list (max 3 days old) |
 | `%LOCALAPPDATA%\Clipshare\logs\daemon.log` | Log |
 | Credential Manager `Clipshare:<api>` | Desktop session token (14 days, extended on use) |
@@ -42,7 +43,7 @@ cargo test
 | `games.rs` | Discord's public list of detectable games (`discord.com/api/v9/applications/detectable`), refreshed when older than 3 days, at start and after uploads |
 | `gif.rs` | Animated GIF thumbnail, port of `frontend/js/gif.js` (same segment, sizes, palette, lossy LZW) |
 | `pipeline.rs` | `/api/autotag`, per-clip decision, multipart upload, thumbnail, Discord login |
-| `transcode.rs` | AV1 encode, frames for the GIF and JPEG fallback through ffmpeg, idle priority |
+| `transcode.rs` | AV1 conversion (`docs/prevod-videa.md`: encoder detection cached in `encoders.json`, skip rules, output checks), frames for the GIF and JPEG fallback through ffmpeg, idle priority |
 | `api.rs` | HTTP client for the backend |
 | `tray.rs`, `icons.rs` | Tray icon in four state colors, drawn from the logo path |
 | `queue.rs`, `config.rs`, `creds.rs` | Persistence |

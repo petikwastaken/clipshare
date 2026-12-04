@@ -145,6 +145,8 @@ fn get_state() -> Value {
         "candidates": candidates,
         "view": std::env::args().find_map(|a| a.strip_prefix("--view=").map(String::from)),
         "autostart": autostart_enabled(),
+        // Working AV1 encoders the daemon detected (null = not probed yet).
+        "encoders": read_json(env_dir("LOCALAPPDATA").join("Clipshare").join("encoders.json")),
     })
 }
 

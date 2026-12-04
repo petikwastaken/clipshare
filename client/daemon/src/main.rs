@@ -726,12 +726,26 @@ impl App {
                 if let Some(b) = v["notify_summary"].as_bool() {
                     self.cfg.notify_summary = b;
                 }
+                if let Some(b) = v["convert"].as_bool() {
+                    self.cfg.convert = b;
+                }
+                if let Some(e) = v.get("encoder") {
+                    // "auto" or null = the best detected encoder
+                    self.cfg.encoder = e.as_str().filter(|e| transcode::ENCODERS.contains(e)).map(String::from);
+                }
                 if let Some(list) = v["custom_games"].as_array() {
                     let mut games: Vec<String> = list.iter().filter_map(|g| g.as_str()).map(|g| g.trim().to_string()).filter(|g| g.to_lowercase().ends_with(".exe")).collect();
                     games.dedup();
                     self.cfg.custom_games = games;
                 }
                 self.cfg.save();
+            }
+            "reprobe" => {
+                // "Znovu zjistit" in the window: probe the encoders again in the background.
+                let _ = std::thread::Builder::new().name("probe".into()).spawn(|| {
+                    transcode::forget();
+                    transcode::detected();
+                });
             }
             "set_source" => {
                 let kind = match v["kind"].as_str() {

@@ -39,6 +39,10 @@ pub struct Config {
     /// Games the user added by hand (full exe paths), like Discord's "Registered
     /// games". They count as games even when Discord's list does not know them.
     pub custom_games: Vec<String>,
+    /// Convert clips to AV1 before upload (on by default).
+    pub convert: bool,
+    /// Encoder chosen in settings; `None` = the best detected one.
+    pub encoder: Option<String>,
 }
 
 impl Default for Config {
@@ -52,6 +56,8 @@ impl Default for Config {
             notify_summary: true,
             paused_until: 0,
             custom_games: Vec::new(),
+            convert: true,
+            encoder: None,
         }
     }
 }
