@@ -1792,26 +1792,51 @@ function mpOpenAddDialog() {
       ]),
     ]);
     document.body.append(mpAddDlg);
-    $("mp-add-input").addEventListener("input", mpRenderAddResults);
+    $("mp-add-input").addEventListener("input", () => { clearTimeout(mpAdd.timer); mpAdd.timer = setTimeout(mpAddFetch, 250); });
     closeOnBackdrop(mpAddDlg, () => mpAddDlg.close());
   }
   $("mp-add-input").value = "";
-  mpRenderAddResults();
+  mpAdd.clips = null;
+  mpAddFetch();
   mpAddDlg.showModal();
   $("mp-add-input").focus();
-  if (!clipIndex.clips) loadAllClips().then(() => { if (mpAddDlg.open) mpRenderAddResults(); });
+}
+
+// Kandidáti z megasearch: s textem fuzzy hledání, bez textu klipy nahrané
+// nejpozději pár dní po tomhle (seřadí se podle blízkosti času nahrání).
+const mpAdd = { clips: null, loading: false, reqId: 0, timer: null };
+
+function mpAddFetch() {
+  const q = $("mp-add-input").value.trim();
+  const id = ++mpAdd.reqId;
+  mpAdd.loading = true;
+  mpRenderAddResults();
+  const p = new URLSearchParams({ count: "32" });
+  if (q) p.set("q", q);
+  else {
+    p.set("sort", "uploaded");
+    const up = Date.parse(mpe.self.clip.uploaded_at || "");
+    if (up) p.set("uploaded_to", new Date(up + 3 * 86400000).toISOString());
+  }
+  api(`/api/clips/search?${p}`)
+    .then((res) => { if (id === mpAdd.reqId) mpAdd.clips = Array.isArray(res?.clips) ? res.clips : []; })
+    .catch(() => { if (id === mpAdd.reqId) mpAdd.clips = []; })
+    .finally(() => {
+      if (id !== mpAdd.reqId) return;
+      mpAdd.loading = false;
+      if (mpAddDlg?.open) mpRenderAddResults();
+    });
 }
 
 function mpRenderAddResults() {
   const box = $("mp-add-results");
-  const q = $("mp-add-input").value.trim().toLocaleLowerCase(LOCALE);
+  const q = $("mp-add-input").value.trim();
   const selfUp = Date.parse(mpe.self.clip.uploaded_at || "") || Date.now();
   const taken = new Set(mpe.views.map((v) => v.id));
-  const list = (clipIndex.clips || [])
-    .filter((c) => !taken.has(c.public_id) && (!c.moment || c.moment.id === mpe.momentId))
-    .filter((c) => !q || `${mpTitle(c)} ${displayName(c.owner)}`.toLocaleLowerCase(LOCALE).includes(q))
-    .sort((a, b) => Math.abs((Date.parse(a.uploaded_at) || 0) - selfUp) - Math.abs((Date.parse(b.uploaded_at) || 0) - selfUp))
-    .slice(0, 12);
+  let list = (mpAdd.clips || []).filter((c) => !taken.has(c.public_id) && (!c.moment || c.moment.id === mpe.momentId));
+  // S textem pořadí podle shody z backendu, bez textu podle blízkosti času nahrání.
+  if (!q) list = list.sort((a, b) => Math.abs((Date.parse(a.uploaded_at) || 0) - selfUp) - Math.abs((Date.parse(b.uploaded_at) || 0) - selfUp));
+  list = list.slice(0, 12);
   box.replaceChildren(...(list.length ? list.map((c) => el("button", { class: "mp-add-item", type: "button", onclick: () => {
     mpAddDlg.close();
     mpAddView(c);
@@ -1821,7 +1846,7 @@ function mpRenderAddResults() {
       el("strong", { text: mpTitle(c) }),
       el("span", { text: `${displayName(c.owner)} · ${c.clipped_at ? dateTimeFmt.format(new Date(c.clipped_at)) : ""}` }),
     ]),
-  ])) : [el("div", { class: "mp-add-empty", text: clipIndex.loading ? tx("common.loading") : tx("mp.addNone") })]));
+  ])) : [el("div", { class: "mp-add-empty", text: mpAdd.loading || !mpAdd.clips ? tx("common.loading") : tx("mp.addNone") })]));
 }
 
 // ---- Uložení ------------------------------------------------------------

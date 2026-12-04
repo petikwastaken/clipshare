@@ -652,6 +652,7 @@
     "tags.col.noMatch": "Žádná shoda",
     "tags.countFailed": "Počty klipů se nepodařilo spočítat. {msg}",
     "tags.counting": "Počítám klipy… ({n} načteno)",
+    "tags.countingShort": "Počítám klipy…",
     "tags.create": "Vytvořit tag",
     "tags.createNamed": "Vytvořit tag „{q}“",
     "tags.createShort": "Vytvořit",

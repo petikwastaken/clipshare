@@ -38,7 +38,7 @@ bp = Blueprint("moments", __name__)
 
 # Sloupce klipu, které frontend potřebuje pro multi-POV: název, autor
 # (jméno + avatar), délka, ořez a čas klipnutí. Náhled (thumbnail_url)
-# si frontend vezme ze seznamu klipů z /api/clips/latest.
+# si frontend vezme ze seznamu klipů z /api/clips/search.
 # `c` = tabulka clips, `u` = tabulka users (LEFT JOIN podle majitele).
 CLIP_COLUMNS = """
     c.id, c.public_id, c.title, c.filename, c.duration,

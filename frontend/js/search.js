@@ -1,93 +1,71 @@
 // Clipshare SPA – search.js
-// Moje klipy a globální hledání.
+// Moje klipy a hledání (obojí přes megasearch /api/clips/search).
 // Soubory se načítají v pevném pořadí (viz spa.html) a sdílejí jeden globální obor.
 "use strict";
 
 // ========================================================================
-// Hledání v klipech (sdílené pro Moje klipy, Hledání, detail tagu)
+// Moje klipy (#mine) – megasearch s owners = já
 // ========================================================================
-function clipMatches(c, q) {
-  const words = fold(q.trim()).split(/\s+/).filter(Boolean);
-  if (!words.length) return true;
-  const hay = fold([
-    c.title, c.description, c.filename,
-    c.owner?.global_name, c.owner?.username,
-    ...(c.tags || []).map((t) => tl(t)),
-  ].filter(Boolean).join(" "));
-  return words.every((w) => hay.includes(w));
-}
+const minePage = { query: "", vis: "all", sort: "uploaded-desc" };
+const mineHasFilters = () => !!minePage.query.trim() || minePage.vis !== "all";
 
-function indexLoadingNodes(label) {
-  if (clipIndex.error) {
-    return [el("div", { class: "state state-error", role: "alert" }, [
-      icon("alert"), el("h3", { text: tx("latest.error.title") }), el("p", { text: clipIndex.error }),
-      el("button", { class: "btn btn-secondary", type: "button", onclick: () => loadAllClips(true) }, [icon("refresh", "icon-sm"), tx("common.retry")]),
-    ])];
-  }
-  return [
-    el("p", { class: "count-note", role: "status" }, [el("span", { class: "spinner", "aria-hidden": "true" }), `${label} ${tx("search.loadedN", { n: clipIndex.loaded })}`]),
-    el("div", { class: "grid" }, Array.from({ length: 4 }, skeletonCard)),
-  ];
-}
-
-// ========================================================================
-// Moje klipy (#mine)
-// ========================================================================
-const minePage = { query: "", vis: "all", sort: "new" };
-
-function renderMine() {
-  if (state.route?.page !== "mine") return;
-  const box = $("mine-clips");
-  const mine = clipIndex.clips ? clipIndex.clips.filter(isOwner) : null;
-
-  const visOpts = [
-    { id: "all", label: tx("tagcat.all"), n: mine?.length ?? 0 },
-    { id: "public", label: tx("mine.filter.public"), n: mine?.filter((c) => c.can_be_public !== false).length ?? 0 },
-    { id: "private", label: tx("mine.filter.private"), n: mine?.filter((c) => c.can_be_public === false).length ?? 0 },
-  ];
-  const seg = $("mine-vis");
-  const focused = seg.contains(document.activeElement) ? document.activeElement.dataset.vis : null;
-  seg.replaceChildren(...visOpts.map((o) => el("button", {
-    type: "button", "aria-pressed": String(minePage.vis === o.id), "data-vis": o.id,
-    onclick: () => { minePage.vis = o.id; renderMine(); },
-  }, [o.label, el("span", { class: "count", text: mine ? String(o.n) : "…" })])));
-  syncSegIndicator(seg);
-  if (focused) seg.querySelector(`[data-vis="${focused}"]`)?.focus();
-
-  if (!mine) { box.replaceChildren(...indexLoadingNodes(tx("mine.loading"))); return; }
-  $("mine-sub").textContent = mine.length ? `${tx("mine.sub").replace(/\.$/, "")} · ${klipy(mine.length)}` : tx("mine.sub");
-
-  let list = mine.filter((c) => {
-    if (minePage.vis === "public" && c.can_be_public === false) return false;
-    if (minePage.vis === "private" && c.can_be_public !== false) return false;
-    return clipMatches(c, minePage.query);
-  });
-  if (minePage.sort === "old") list = list.slice().reverse();
-  else if (minePage.sort === "title") list = list.slice().sort((a, b) => (a.title || "").localeCompare(b.title || "", LOCALE));
-
-  if (!mine.length) {
-    box.replaceChildren(el("div", { class: "state" }, [
-      icon("film"), el("h3", { text: tx("person.emptyMe.title") }),
-      el("p", { text: tx("person.emptyMe.text") }),
-      el("button", { class: "btn btn-primary", type: "button", onclick: (e) => openUpload(e.currentTarget) }, [icon("upload", "icon-sm"), tx("upload.title")]),
-    ]));
-  } else if (!list.length) {
+const mineFeed = createClipFeed({
+  box: $("mine-clips"),
+  params: () => {
+    const p = new URLSearchParams({ owners: String(state.user?.id ?? "") });
+    if (minePage.vis !== "all") p.set("visibility", minePage.vis);
     const q = minePage.query.trim();
-    box.replaceChildren(el("div", { class: "state" }, [
+    if (q) p.set("q", q);
+    const [sort, order] = minePage.sort.split("-");
+    p.set("sort", sort);
+    if (order) p.set("order", order);
+    return p;
+  },
+  renderEmpty: () => {
+    if (!mineHasFilters()) {
+      return [el("div", { class: "state" }, [
+        icon("film"), el("h3", { text: tx("person.emptyMe.title") }),
+        el("p", { text: tx("person.emptyMe.text") }),
+        el("button", { class: "btn btn-primary", type: "button", onclick: (e) => openUpload(e.currentTarget) }, [icon("upload", "icon-sm"), tx("upload.title")]),
+      ])];
+    }
+    const q = minePage.query.trim();
+    return [el("div", { class: "state" }, [
       icon("search"),
       el("h3", { text: q ? tx("mine.noMatch", { q }) : tx("mine.filterEmpty") }),
       q ? null : el("p", { text: tx("mine.filterEmptyText") }),
       el("button", { class: "btn btn-secondary", type: "button", onclick: () => {
         minePage.query = ""; minePage.vis = "all"; $("mine-search").value = ""; renderMine();
       } }, tx("mine.clearFilters")),
-    ]));
-  } else {
-    box.replaceChildren(el("div", { class: "grid" }, list.map(clipCard)));
-  }
+    ])];
+  },
+  onUpdate: (f) => {
+    if (f.loading || !f.loaded || f.total == null) return;
+    $("mine-sub").textContent = mineHasFilters()
+      ? tx("search.resultsFiltered", { count: klipy(f.total) })
+      : f.total ? `${tx("mine.sub").replace(/\.$/, "")} · ${klipy(f.total)}` : tx("mine.sub");
+  },
+});
+
+function renderMine() {
+  if (state.route?.page !== "mine") return;
+  const seg = $("mine-vis");
+  const focused = seg.contains(document.activeElement) ? document.activeElement.dataset.vis : null;
+  seg.replaceChildren(...[
+    { id: "all", label: tx("tagcat.all") },
+    { id: "public", label: tx("mine.filter.public") },
+    { id: "private", label: tx("mine.filter.private") },
+  ].map((o) => el("button", {
+    type: "button", "aria-pressed": String(minePage.vis === o.id), "data-vis": o.id,
+    onclick: () => { minePage.vis = o.id; renderMine(); },
+  }, o.label)));
+  syncSegIndicator(seg);
+  if (focused) seg.querySelector(`[data-vis="${focused}"]`)?.focus();
+  mineFeed.ensure();
 }
 
-$("mine-search").addEventListener("input", (e) => { minePage.query = e.target.value; renderMine(); });
-$("mine-sort").addEventListener("change", (e) => { minePage.sort = e.target.value; renderMine(); });
+$("mine-search").addEventListener("input", (e) => { minePage.query = e.target.value; mineFeed.schedule(); });
+$("mine-sort").addEventListener("change", (e) => { minePage.sort = e.target.value; mineFeed.ensure(); });
 
 // ========================================================================
 // Hledání (#search) – megasearch na backendu (/api/clips/search)
@@ -218,8 +196,8 @@ function searchAutoLoad() {
 new IntersectionObserver(searchAutoLoad, { rootMargin: "600px 0px" }).observe($("search-more"));
 
 // ---- Data pro návrhy a panel ---------------------------------------------
-const msTagCounts = () => (clipIndex.clips ? tagCounts() : null);
-const msOwnerCounts = () => (clipIndex.clips ? ownerCounts() : null);
+const msTagCounts = () => (clipCounts.tags ? tagCounts() : null);
+const msOwnerCounts = () => (clipCounts.owners ? ownerCounts() : null);
 const msOwners = () => (people.all || []).filter((u) => !isPendingUser(u));
 const msFindTag = (id) => tagStore.all?.find((t) => t.id === id);
 const msFindOwner = (uid) => people.all?.find((u) => String(u.id) === uid);
@@ -583,7 +561,7 @@ function setPanelOpen(open) {
     closeSugg();
     loadTags();
     loadPeople().then(renderPanelOwners);
-    loadAllClips();
+    loadClipCounts();
     renderPanelLists();
     $("ms-panel").querySelectorAll(".seg").forEach(syncSegIndicator);
     // Na mobilu (spodní panel) přesunout fokus dovnitř.
@@ -725,7 +703,7 @@ function renderSearch({ keepGrid = false } = {}) {
 $("search-more-btn").addEventListener("click", () => runSearch(false));
 // Načtení tagů / klipů (počty) → doplnit návrhy, panel a názvy v pilulkách.
 tagStore.listeners.add(() => { syncSearchFilters(); if (msSuggOpen()) renderSugg(); });
-clipIndex.listeners.add(() => { if (!clipIndex.loading) { renderPanelLists(); if (msSuggOpen()) renderSugg(); } });
+clipCounts.listeners.add(() => { if (!clipCounts.loading) { renderPanelLists(); if (msSuggOpen()) renderSugg(); } });
 
 // Vstup na stránku hledání (router).
 function enterSearch(prevPage) {
@@ -733,7 +711,7 @@ function enterSearch(prevPage) {
   syncSearchQueryUi();
   loadTags();
   loadPeople().then(() => { syncSearchFilters(); if (msSuggOpen()) renderSugg(); });
-  loadAllClips(); // počty u tagů a autorů
+  loadClipCounts(); // počty u tagů a autorů
   syncSearchFilters();
   if (searchParams().toString() !== searchPage.lastKey) scheduleSearch(true);
   else renderSearch();

@@ -122,7 +122,7 @@ function handleUnauthorized() {
   state.user = null;
   state.clips = [];
   tagStore.all = null;
-  clipIndex.clips = null;
+  resetClipData();
   people.all = null;
   state.clipsLoaded = false;
   closeMenu();

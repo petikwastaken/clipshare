@@ -7,23 +7,31 @@ GET /api/clips/search
     tags           ID tagů oddělená čárkou; NEfiltrují, jen řadí výš klipy,
                    které jich mají víc (klip bez žádného z nich vypadne)
     owners         Discord ID vlastníků oddělená čárkou (tvrdý filtr)
+    has_tags       ID tagů oddělená čárkou; tvrdý filtr, klip musí mít
+                   všechny (stránka tagu); na rozdíl od `tags` neřadí
     clipped_from, clipped_to     rozsah data klipu (ISO s časovou zónou;
     uploaded_from, uploaded_to   „from“ včetně, „to“ bez)
     multipov       1 = jen klipy v momentu, 0 = jen mimo moment
     status         uploaded | ready  (uploaded = ještě neupravený)
     trimmed        1 = oříznutý, 0 = neoříznutý
+    visibility     public | private  (podle can_be_public)
     sort           relevance | uploaded | clipped
                    (výchozí: relevance, když je q nebo tags, jinak uploaded)
     order          desc | asc   (jen pro uploaded/clipped; výchozí desc)
     count          1–32 (výchozí 24)
     cursor         `next_cursor` z předchozí stránky
+    total          1 = přidat `total` (počet všech výsledků; jen bez kurzoru)
+    facets         tags,owners = přidat počty klipů po tagech / autorech
+                   pro stejné filtry (na počty u tagů a lidí bez stahování
+                   všech klipů); s count=0 se klipy vůbec nenačítají
 
-Odpověď: {"clips": [...], "next_cursor": "..." | null}
-Klipy mají stejný tvar jako dřív /api/clips/latest.
+Odpověď: {"clips": [...], "next_cursor": "..." | null,
+          "total": 123, "facets": {"tags": {"3": 21}, "owners": {"<uid>": 34}}}
+(`total` a `facets` jen když se o ně požádá)
 
 Stránkování:
   - uploaded/clipped: kurzor = poslední hodnota řazení + public_id
-    (stejný princip jako `created_before` u /api/clips/latest)
+    (klip nahraný mezitím nahoru nezpůsobí duplicity)
   - relevance: kurzor = počet už vrácených klipů (offset); výsledky nejsou
     seřazené podle času, takže „starší než X“ by přeskakovalo
 Kurzor je pro frontend neprůhledný řetězec, jen ho pošle zpátky.
@@ -68,6 +76,7 @@ W_DESC = 0.7
 TRIM_EPSILON = 0.05
 
 SORTS = ("relevance", "uploaded", "clipped")
+FACETS = ("tags", "owners")
 
 
 class BadRequest(Exception):
@@ -166,14 +175,20 @@ def _decode_cursor(value, sort):
 
 
 def _parse_params():
+    facets = _parse_list("facets", len(FACETS), str)
+    if any(f not in FACETS for f in facets):
+        raise BadRequest("Parametr 'facets' může obsahovat jen tags a owners.")
+    want_total = _parse_bool("total") and not _arg("cursor")
     try:
-        count = max(1, min(MAX_COUNT, int(request.args.get("count", DEFAULT_COUNT))))
+        # count=0 jen když se chce total nebo facets (klipy samotné se nenačtou).
+        count = max(0 if facets or want_total else 1, min(MAX_COUNT, int(request.args.get("count", DEFAULT_COUNT))))
     except (ValueError, TypeError):
         raise BadRequest("Parametr 'count' musí být platné číslo.")
 
     words = _parse_words(_arg("q"))
     tag_ids = _parse_list("tags", MAX_TAGS, int)
     owners = _parse_list("owners", MAX_OWNERS, _parse_discord_uid)
+    has_tags = _parse_list("has_tags", MAX_TAGS, int)
 
     sort = _arg("sort") or ("relevance" if words or tag_ids else "uploaded")
     if sort not in SORTS:
@@ -190,12 +205,17 @@ def _parse_params():
     if status is not None and status not in ("uploaded", "ready"):
         raise BadRequest("Parametr 'status' musí být uploaded nebo ready.")
 
+    visibility = _arg("visibility")
+    if visibility is not None and visibility not in ("public", "private"):
+        raise BadRequest("Parametr 'visibility' musí být public nebo private.")
+
     cursor = _arg("cursor")
     return {
         "count": count,
         "words": words,
         "tag_ids": tag_ids,
         "owners": owners,
+        "has_tags": has_tags,
         "clipped_from": _parse_time("clipped_from"),
         "clipped_to": _parse_time("clipped_to"),
         "uploaded_from": _parse_time("uploaded_from"),
@@ -203,6 +223,9 @@ def _parse_params():
         "multipov": _parse_bool("multipov"),
         "status": status,
         "trimmed": _parse_bool("trimmed"),
+        "visibility": visibility,
+        "total": want_total,
+        "facets": facets,
         "sort": sort,
         "order": order,
         "cursor": _decode_cursor(cursor, sort) if cursor else None,
@@ -218,7 +241,7 @@ def _parse_params():
 # `base`   – klipy po tvrdých filtrech + normalizované texty pro hledání
 # `scored` – skóre textu (součet nejlepší shody každého slova přes pole)
 #            a počet shodných tagů
-BASE_SQL = """
+CTE_SQL = """
 WITH base AS (
     SELECT
         c.id, c.public_id, c.owner_discord_uid, c.title, c.description,
@@ -273,7 +296,10 @@ scored AS (
         )) AS tag_hits
     FROM base b
 )
-SELECT *,
+"""
+
+LIST_SQL = CTE_SQL + """
+SELECT *,{total}
     -- Obě části 0–1: podíl nalezených slov a podíl shodných tagů
     (text_score / GREATEST(cardinality(%(words)s::text[]), 1)
      + tag_hits::float / GREATEST(cardinality(%(tag_ids)s::bigint[]), 1)) AS score
@@ -282,6 +308,18 @@ WHERE {match}
 ORDER BY {order_by}
 LIMIT %(limit)s {offset}
 """
+
+# Počty po tagech / autorech pro stejné filtry a shodu (bez kurzoru a limitu).
+FACET_SQL = {
+    "tags": CTE_SQL + """
+SELECT t AS key, count(*) AS n FROM scored, unnest(tag_ids) AS t
+WHERE {match} GROUP BY t
+""",
+    "owners": CTE_SQL + """
+SELECT owner_discord_uid AS key, count(*) AS n FROM scored
+WHERE {match} GROUP BY owner_discord_uid
+""",
+}
 
 
 def _build_query(p):
@@ -301,6 +339,9 @@ def _build_query(p):
     if p["owners"]:
         filters.append("c.owner_discord_uid = ANY(%(owners)s)")
         params["owners"] = p["owners"]
+    if p["has_tags"]:
+        filters.append("COALESCE(tg.tag_ids, ARRAY[]::bigint[]) @> %(has_tags)s::bigint[]")
+        params["has_tags"] = p["has_tags"]
     for field, column in (("clipped", "COALESCE(c.clipped_at, c.uploaded_at)"), ("uploaded", "c.uploaded_at")):
         if p[f"{field}_from"]:
             filters.append(f"{column} >= %({field}_from)s")
@@ -320,6 +361,10 @@ def _build_query(p):
         )
         filters.append(trimmed if p["trimmed"] else f"NOT {trimmed}")
         params["eps"] = TRIM_EPSILON
+    if p["visibility"] == "public":
+        filters.append("c.can_be_public IS NOT FALSE")
+    elif p["visibility"] == "private":
+        filters.append("c.can_be_public IS FALSE")
 
     # Při hledání musí klip odpovídat aspoň jednomu slovu nebo mít aspoň jeden tag.
     match = []
@@ -328,6 +373,7 @@ def _build_query(p):
     if p["tag_ids"]:
         match.append("tag_hits > 0")
     match_sql = "(" + " OR ".join(match) + ")" if match else "true"
+    facet_sql = {f: FACET_SQL[f].format(filters=" AND ".join(filters), match=match_sql) for f in p["facets"]}
 
     offset_sql = ""
     if p["sort"] == "relevance":
@@ -345,13 +391,15 @@ def _build_query(p):
             params["c_time"] = p["cursor"]["time"]
             params["c_id"] = p["cursor"]["public_id"]
 
-    sql = BASE_SQL.format(
+    sql = LIST_SQL.format(
         filters=" AND ".join(filters),
         match=match_sql,
         order_by=order_by,
         offset=offset_sql,
+        # Počet všech výsledků (okno přes celý výsledek před LIMIT).
+        total="\n    count(*) OVER () AS total_count," if p["total"] else "",
     )
-    return sql, params
+    return sql, params, facet_sql
 
 
 # ==============================================================================
@@ -418,14 +466,22 @@ def clips_search():
     except BadRequest as e:
         return jsonify({"error": str(e)}), 400
 
-    sql, params = _build_query(p)
+    sql, params, facet_sql = _build_query(p)
+    facets = {}
     with config.pool.connection() as c:
-        rows = c.execute(sql, params).fetchall()
+        raw = c.execute(sql, params).fetchall() if p["count"] or p["total"] else []
+        for name, fsql in facet_sql.items():
+            facets[name] = {str(r["key"]): r["n"] for r in c.execute(fsql, params).fetchall()}
 
-    has_more = len(rows) > p["count"]
-    rows = rows[: p["count"]]
+    has_more = p["count"] > 0 and len(raw) > p["count"]
+    rows = raw[: p["count"]]
 
-    return jsonify({
+    out = {
         "clips": [_format_clip(r) for r in rows],
         "next_cursor": _next_cursor(p, rows) if has_more else None,
-    }), 200
+    }
+    if p["total"]:
+        out["total"] = raw[0]["total_count"] if raw else 0
+    if facets:
+        out["facets"] = facets
+    return jsonify(out), 200

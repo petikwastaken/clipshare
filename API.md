@@ -199,14 +199,14 @@ Pro FE platí:
 
 ### 3.4 Formát datumů
 
-- `/api/clips/latest` vrací `clipped_at` a `uploaded_at` jako **ISO 8601** string, např. `2026-11-04T18:12:30.123456+00:00`.
+- `/api/clips/search` vrací `clipped_at` a `uploaded_at` jako **ISO 8601** string, např. `2026-11-04T18:12:30.123456+00:00`.
 - `/s/<token>/info` vrací `clipped_at` jako **ISO 8601** string.
 - `/api/clip/info` vrací `clipped_at` a `uploaded_at` ve **Flask default formátu pro datetime** (HTTP-date), např. `Wed, 04 Nov 2026 18:12:30 GMT`.
 - Pro FE je nejbezpečnější brát obě hodnoty jako string a nezáviseť na přesném formátu. Pokud chceš jednotné ISO, je potřeba malá úprava backendu.
 
 ### 3.5 Časová zóna
 
-Všechny časy jsou v UTC. `created_before` u paginace musí obsahovat časovou zónu.
+Všechny časy jsou v UTC. Datumy ve filtrech `/api/clips/search` (`clipped_from` apod.) musí obsahovat časovou zónu.
 
 ### 3.6 Chybový formát
 
@@ -280,7 +280,7 @@ Chráněné (`@login_required`) jsou tyto endpointy:
 - `POST /api/user` (jen admin)
 - `POST /api/user/ban` (jen admin)
 - `POST /api/user/logouteverywhere`
-- `/api/clips/latest`
+- `/api/clips/search`
 - `/api/upload/*`
 - `/api/clip/*`
 - `/api/tags`
@@ -480,7 +480,7 @@ Ostatní zařízení dostanou při dalším requestu `401` a cookie si smažou s
 | `POST` | `/api/user` | ano + admin | Přidání uživatele do whitelistu podle Discord UID. U banovaného uživatele ho znovu povolí. |
 | `POST` | `/api/user/ban` | ano + admin | Zabanování uživatele a zrušení všech jeho sessions. |
 | `POST` | `/api/user/logouteverywhere` | ano | Odhlášení přihlášeného uživatele ze všech zařízení. |
-| `GET` | `/api/clips/latest` | ano | Seznam nejnovějších klipů s ownerem a tagy. |
+| `GET` | `/api/clips/search` | ano | Výpis, hledání a filtrování klipů (s ownerem a tagy), stránkování kurzorem. |
 | `POST` | `/api/upload/start` | ano | Start multipart uploadu. |
 | `POST` | `/api/upload/part-url` | ano | Presigned URL pro jednu část uploadu. |
 | `POST` | `/api/upload/complete` | ano | Dokončení uploadu a vytvoření klipu. |
@@ -607,7 +607,7 @@ Použití ve FE:
 
 - `/api/clip/info` vrací `owner_discord_uid`, ale ne owner profil.
 - Pokud chceš u detailu klipu avatar majitele, zavolej `/api/user/<owner_discord_uid>`.
-- `/api/clips/latest` už owner profil obsahuje, tam není potřeba dalšího volání.
+- `/api/clips/search` už owner profil obsahuje, tam není potřeba dalšího volání.
 
 ### 6.3 `GET /api/users`
 
@@ -765,85 +765,99 @@ Poznámky:
 
 ## 7. Klipy – čtení a stream
 
-### 7.1 `GET /api/clips/latest`
+### 7.1 `GET /api/clips/search` (megasearch)
 
-Vrátí nejnovější klipy s tagy, ownerem a thumbnail URL.
+Jediný endpoint pro načtení víc klipů najednou: hlavní stránka, hledání, moje klipy, klipy člověka i tagu. Umí fuzzy hledání, filtry, řazení a stránkování pro nekonečný scroll. Kód je v `backend/megasearch.py`.
 
 **Auth:** ano
 
-**Query parametry:**
+**Query parametry (všechny nepovinné):**
 
-| Parametr | Typ | Povinný | Popis |
-|---|---|---|---|
-| `count` | integer | ne | Počet klipů, default `10`, povolené `1`–`32`. |
-| `created_before` | ISO 8601 string | ne | Kurzor pro další stránku. Musí obsahovat časovou zónu. Filtruje `uploaded_at < created_before`. |
+| Parametr | Typ | Popis |
+|---|---|---|
+| `q` | string | Fuzzy hledání v názvu, tagech, jménu autora a popisu. Snese překlepy, nezáleží na diakritice ani velikosti písmen. Max. 8 slov. |
+| `tags` | ID oddělená čárkou | **Nefiltrují**, jen řadí výš klipy s víc vybranými tagy. Klip bez žádného z nich vypadne (pokud zároveň neodpovídá `q`). Max. 50. |
+| `owners` | Discord ID oddělená čárkou | Tvrdý filtr na autora (kdo klip nahrál). Max. 50. |
+| `has_tags` | ID oddělená čárkou | Tvrdý filtr: klip musí mít **všechny** tyto tagy (stránka tagu). Na rozdíl od `tags` neřadí. Max. 50. |
+| `visibility` | `public` / `private` | Podle `can_be_public` (Moje klipy). |
+| `clipped_from`, `clipped_to` | ISO 8601 s časovou zónou | Rozsah data klipu. `from` včetně, `to` bez. |
+| `uploaded_from`, `uploaded_to` | ISO 8601 s časovou zónou | Rozsah data nahrání. `from` včetně, `to` bez. |
+| `multipov` | `1` / `0` | `1` = jen klipy v multi-POV momentu, `0` = jen mimo moment. |
+| `status` | `uploaded` / `ready` | `uploaded` = ještě neupravený (neotagovaný). |
+| `trimmed` | `1` / `0` | `1` = oříznutý (`start_time`/`end_time` se liší od celé délky), `0` = celý. |
+| `sort` | `relevance` / `uploaded` / `clipped` | Výchozí `relevance`, když je `q` nebo `tags`, jinak `uploaded`. |
+| `order` | `desc` / `asc` | Jen pro `uploaded` a `clipped`, výchozí `desc`. |
+| `count` | integer | Počet klipů na stránku, `1`–`32`, výchozí `24`. |
+| `cursor` | string | `next_cursor` z předchozí odpovědi. Neprůhledný řetězec, jen ho pošli zpátky se stejnými ostatními parametry. |
+| `total` | `1` | Přidá `total` = počet všech výsledků. Jen na první stránce (bez `cursor`). |
+| `facets` | `tags`, `owners` (čárkou) | Přidá počty klipů po tagech / autorech pro stejné filtry. S `count=0` se klipy nenačítají (jen počty, např. stránky Tagy a Lidé). |
 
-Příklad první stránky:
+Příklady:
 
 ```http
-GET /api/clips/latest?count=10
-```
-
-Příklad další stránky:
-
-```http
-GET /api/clips/latest?count=10&created_before=2026-11-04T18:12:30.123456%2B00:00
+GET /api/clips/search?count=24&sort=uploaded                  # hlavní stránka (nejnovější)
+GET /api/clips/search?owners=123456789012345678&sort=uploaded&total=1  # klipy člověka + počet
+GET /api/clips/search?has_tags=3&sort=uploaded                # klipy s tagem 3
+GET /api/clips/search?count=0&facets=tags,owners              # jen počty u tagů a lidí
+GET /api/clips/search?q=prestrelka&tags=3,7                   # hledání
+GET /api/clips/search?count=24&sort=uploaded&cursor=eyJzIjoi… # další stránka
 ```
 
 **Úspěch `200`:**
 
 ```json
-[
-  {
-    "public_id": "1b82b6c8-2f3e-4b55-834a-1874c80d7cbd",
-    "owner_discord_uid": "123456789012345678",
-    "title": "Dobrý moment",
-    "description": "Tohle musíš vidět.",
-    "duration": 11.017,
-    "clipped_at": "2026-11-04T18:12:30.123456+00:00",
-    "uploaded_at": "2026-11-04T18:13:00.654321+00:00",
-    "filename": "clip.mp4",
-    "status": "ready",
-    "can_be_public": true,
-    "thumbnail_url": "https://...presigned-s3-url...",
-    "tags": [
-      {
-        "id": 3,
-        "label": "Valorant",
-        "category": "games",
-        "text_color": "#ffffff",
-        "background_color": "#1f2937"
+{
+  "clips": [
+    {
+      "public_id": "1b82b6c8-2f3e-4b55-834a-1874c80d7cbd",
+      "owner_discord_uid": "123456789012345678",
+      "title": "Dobrý moment",
+      "description": "Tohle musíš vidět.",
+      "duration": 11.017,
+      "start_time": 0,
+      "end_time": 11.017,
+      "clipped_at": "2026-11-04T18:12:30.123456+00:00",
+      "uploaded_at": "2026-11-04T18:13:00.654321+00:00",
+      "filename": "clip.mp4",
+      "status": "ready",
+      "can_be_public": true,
+      "thumbnail_url": "https://...presigned-s3-url...",
+      "tags": [
+        { "id": 3, "label": "Valorant", "category": "games", "text_color": "#ffffff", "background_color": "#1f2937" }
+      ],
+      "moment": null,
+      "owner": {
+        "discord_uid": "123456789012345678",
+        "username": "petik",
+        "global_name": "Petík",
+        "avatar_url": "https://cdn.discordapp.com/avatars/123456789012345678/abc123.png?size=256"
       }
-    ],
-    "owner": {
-      "discord_uid": "123456789012345678",
-      "username": "petik",
-      "global_name": "Petík",
-      "avatar_url": "https://cdn.discordapp.com/avatars/123456789012345678/abc123.png?size=256"
     }
-  }
-]
+  ],
+  "next_cursor": "eyJzIjogInVwbG9hZGVkIiwgLi4ufQ==",
+  "total": 42,
+  "facets": { "tags": { "3": 21 }, "owners": { "123456789012345678": 34 } }
+}
 ```
 
 **Chyby:**
 
 | Status | Význam |
 |---|---|
-| `400` | Neplatný `count` nebo `created_before`. |
+| `400` | Neplatný parametr (`count`, datum bez časové zóny, neznámé `sort`/`order`, poškozený `cursor`…). |
 | `401` | Nepřihlášený. |
 
 Poznámky:
 
-- Vrací i soukromé klipy. Neexistuje filtr `can_be_public`.
-- Nevrací `storage_key` ani interní `id`.
-- `thumbnail_url` je buď presigned S3 URL s platností 1 hodina, nebo fallback:
-  - klip bez `thumbnail_key` → `DEFAULT_THUMBNAIL_URL` (i soukromý),
-  - chyba presignu u veřejného klipu → `DEFAULT_THUMBNAIL_URL`,
-  - chyba presignu u soukromého klipu → `PRIVATE_PLACEHOLDER_URL`.
-- `owner` je vždy objekt. Jeho pole mohou být `null`, pokud v DB chybí uživatel.
-- Pro další stránku použij `uploaded_at` posledního klipu jako `created_before`.
-- Prázdný výsledek je `[]`, ne `404`.
-- `moment` je `{ "id": 7, "pov_count": 3 }`, když je klip v multi-POV, jinak `null` (štítek „3 POV“). Viz [21](#21-multi-pov-momenty).
+- `next_cursor` je `null`, když už další stránka není.
+- `total` a `facets` jsou v odpovědi jen na vyžádání (`total=1`, `facets=…`). Klíče ve `facets` jsou řetězce.
+- Stránkování: pro `uploaded`/`clipped` je kurzor poslední hodnota řazení + `public_id` (nové klipy nahoře nezpůsobí duplicity). Pro `relevance` je to posun (offset).
+- Vrací i soukromé klipy. Nevrací `storage_key` ani interní `id`.
+- `thumbnail_url` je presigned URL s platností 1 hodina, nebo fallback (`DEFAULT_THUMBNAIL_URL`, u soukromého klipu při chybě presignu `PRIVATE_PLACEHOLDER_URL`).
+- `owner` je vždy objekt; jeho pole mohou být `null`, pokud v DB chybí uživatel.
+- `moment` je `{ "id": 7, "pov_count": 3 }`, když je klip v multi-POV, jinak `null`. Viz [21](#21-multi-pov-momenty).
+- Vyžaduje extenze `pg_trgm`, `unaccent` a funkci `cs_fold` (`deploy/migrations/2026-12-03_megasearch.sql`).
+- Dřívější `GET /api/clips/latest` je zrušený; nahrazuje ho `?sort=uploaded`.
 
 ### 7.2 `GET /api/clip/info?c=<public_id>`
 
@@ -899,7 +913,7 @@ Poznámky:
 
 - Vrací `owner_discord_uid`, ale ne owner objekt. Pro avatar použij `/api/user/<owner_discord_uid>`.
 - Nevrací `thumbnail_url`, `storage_key` ani interní `id`.
-- Pro thumbnail použij `GET /api/clip/thumbnail?c=<public_id>` nebo `thumbnail_url` z `/api/clips/latest`.
+- Pro thumbnail použij `GET /api/clip/thumbnail?c=<public_id>` nebo `thumbnail_url` z `/api/clips/search`.
 - `clipped_at` a `uploaded_at` jsou v tomto endpointu ve Flask default formátu, ne ISO.
 - Vrací i `moment` (multi-POV, ve kterém klip je, nebo `null`) a `candidates` (klipy, které by do něj mohly patřit). Tvar viz [21.2](#212-moment-a-kandidáti-v-get-apiclipinfo).
 
@@ -962,7 +976,7 @@ Po dokončení uploadu obvykle následuje:
 4. POST /api/clip/edit         → nastavit title, description, can_be_public, start/end
 5. POST /api/clip/tags         → nastavit tagy
 6. POST /api/clip/thumbnail/url → POST /api/clip/thumbnail (multipart)
-7. GET  /api/clips/latest      → obnovit seznam
+7. GET  /api/clips/search      → obnovit seznam
 ```
 
 ### 8.1 `POST /api/upload/start`
@@ -1931,7 +1945,7 @@ Chování:
 Poznámky:
 
 - Vrací redirect, ne JSON.
-- Pro `<img src>` je potřeba, aby prohlížeč poslal cookie. Pokud to dělá problém, použij `thumbnail_url` z `/api/clips/latest`, které je presigned a nepotřebuje auth.
+- Pro `<img src>` je potřeba, aby prohlížeč poslal cookie. Pokud to dělá problém, použij `thumbnail_url` z `/api/clips/search`, které je presigned a nepotřebuje auth.
 - Pro soukromé klipy tento endpoint vrací default thumbnail, ne private placeholder.
 
 ### 12.4 `DELETE /api/clip/thumbnail?c=<public_id>`
@@ -2118,8 +2132,8 @@ try {
 
 | Akce | Endpoint |
 |---|---|
-| První načtení | `GET /api/clips/latest?count=10` |
-| Další stránka | `GET /api/clips/latest?count=10&created_before=<uploaded_at posledního>` |
+| První načtení | `GET /api/clips/search?count=24&sort=uploaded` |
+| Další stránka | `GET /api/clips/search?count=24&sort=uploaded&cursor=<next_cursor>` |
 | Zobrazit thumbnail | `clip.thumbnail_url` |
 | Zobrazit majitele | `clip.owner` |
 | Přehrát | `GET /api/clip/stream?c=<public_id>` |
@@ -2142,7 +2156,7 @@ try {
 | Nastavit tagy | `POST /api/clip/tags` |
 | Nahrát thumbnail | `POST /api/clip/thumbnail/url` → `POST /api/clip/thumbnail` (multipart) |
 | Smazat thumbnail | `DELETE /api/clip/thumbnail?c=<public_id>` |
-| Obnovit seznam | `GET /api/clips/latest` |
+| Obnovit seznam | `GET /api/clips/search?sort=uploaded` |
 
 ### 15.4 Detail/přehrávač
 
@@ -2218,7 +2232,7 @@ curl -sS \
 ```bash
 curl -sS \
   -H "Cookie: $COOKIE" \
-  "https://api.clipshare.tech/api/clips/latest?count=10"
+  "https://api.clipshare.tech/api/clips/search?count=10&sort=uploaded"
 ```
 
 ### 16.3 Info klipu
@@ -2295,10 +2309,10 @@ curl -sS "https://api.clipshare.tech/s/1Cu_-jiIRA/info"
 ### 16.10 Fetch s cookies
 
 ```js
-const res = await fetch(`${API_BASE_URL}/api/clips/latest?count=10`, {
+const res = await fetch(`${API_BASE_URL}/api/clips/search?count=10&sort=uploaded`, {
   credentials: "include",
 });
-const clips = await res.json();
+const { clips, next_cursor } = await res.json();
 ```
 
 ### 16.11 Fetch upload start
@@ -2460,7 +2474,7 @@ Backend záměrně nekontroluje vlastníka u většiny endpointů:
 
 | Endpoint | Kontrola vlastníka |
 |---|---|
-| `GET /api/clips/latest` | ne |
+| `GET /api/clips/search` | ne |
 | `GET /api/clip/info` | ne |
 | `GET /api/clip/stream` | ne |
 | `POST /api/clip/edit` | ne |
@@ -2506,7 +2520,7 @@ Některé endpointy validují UUID (`/api/clip/info`, `/api/clip/delete`, `/api/
 
 ### 18.9 `GET /api/clip/thumbnail` a cookies
 
-`GET /api/clip/thumbnail` je chráněný a vrací `302`. Pokud ho použiješ v `<img src>` cross-origin, prohlížeč musí poslat cookie. Pokud to nefunguje, použij `thumbnail_url` z `/api/clips/latest`, které je presigned a nepotřebuje cookies.
+`GET /api/clip/thumbnail` je chráněný a vrací `302`. Pokud ho použiješ v `<img src>` cross-origin, prohlížeč musí poslat cookie. Pokud to nefunguje, použij `thumbnail_url` z `/api/clips/search`, které je presigned a nepotřebuje cookies.
 
 ### 18.10 Share info neobsahuje ownera
 
@@ -2537,7 +2551,7 @@ Pokud v konkrétním Activity prostředí cookie nefunguje, je alternativou vrac
 - [ ] Logout ze všech zařízení je `POST /api/user/logouteverywhere`.
 - [ ] Seznam uživatelů se načítá přes `GET /api/users` (stačí přihlášení).
 - [ ] Admin UI pro přidání uživatele používá `POST /api/user` a počítá s `403`/`409`.
-- [ ] Seznam klipů používá `GET /api/clips/latest` a umí stránkovat přes `created_before`.
+- [ ] Seznam klipů používá `GET /api/clips/search` a umí stránkovat přes `cursor` (`next_cursor`).
 - [ ] Thumbnail v seznamu bere z `clip.thumbnail_url`.
 - [ ] Owner v seznamu bere z `clip.owner`.
 - [ ] Detail klipu používá `GET /api/clip/info?c=<public_id>`.
@@ -2688,7 +2702,7 @@ Odpověď `/api/clip/info` má navíc:
   - klip **mimo moment**: kandidáti můžou být i z momentu (`moment_id` je jeho ID) → FE nabídne „Přidat do multi-POV“,
   - `dismissed: true` = odmítnutý kandidát (FE ho ukáže v seznamu „Skryté“, odkud jde vrátit). Počet pro přehrávač = kandidáti s `dismissed: false`.
 - `clipped_at` v `moment` a `candidates` je ISO 8601.
-- Náhled (`thumbnail_url`) se neposílá, FE ho bere z `/api/clips/latest`.
+- Náhled (`thumbnail_url`) se neposílá, FE ho bere z `/api/clips/search`.
 
 ### 21.3 `POST /api/moment` a `PUT /api/moment?id=<id>`
 

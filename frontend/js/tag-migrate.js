@@ -96,7 +96,7 @@ function openMigrateDialog(source) {
       targetCount.textContent = `${st.preview.target_clips} → ${klipy(st.preview.target_clips_after)}`;
       return;
     }
-    const known = clipIndex.clips ? tagCounts().get(source.id) || 0 : null;
+    const known = clipCounts.tags ? tagCounts().get(source.id) || 0 : null;
     sourceCount.textContent = known == null ? "" : klipy(known);
     targetCount.replaceChildren(...(st.target ? [el("span", { class: "spinner", "aria-hidden": "true" })] : []));
   }

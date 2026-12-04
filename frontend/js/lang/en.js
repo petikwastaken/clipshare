@@ -650,6 +650,7 @@
     "tags.col.noMatch": "No match",
     "tags.countFailed": "Couldn't count clips. {msg}",
     "tags.counting": "Counting clips… ({n} loaded)",
+    "tags.countingShort": "Counting clips…",
     "tags.create": "Create tag",
     "tags.createNamed": "Create tag “{q}”",
     "tags.createShort": "Create",

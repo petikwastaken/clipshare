@@ -437,7 +437,7 @@ tagDialog.addEventListener("close", () => {
 });
 
 async function deleteTagFlow(tag) {
-  const n = clipIndex.clips ? (tagCounts().get(tag.id) || 0) : null;
+  const n = clipCounts.tags ? (tagCounts().get(tag.id) || 0) : null;
   let body;
   if (n == null) body = tx("tagdel.bodyUnknown", { tag: tl(tag) });
   else if (n === 0) body = tx("tagdel.bodyNone", { tag: tl(tag) });

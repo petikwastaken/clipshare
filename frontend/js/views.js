@@ -70,7 +70,7 @@ function endSession() {
   state.clips = [];
   state.clipsLoaded = false;
   tagStore.all = null;
-  clipIndex.clips = null;
+  resetClipData();
   people.all = null;
   $("login-error").hidden = true;
   showView("login");

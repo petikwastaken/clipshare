@@ -41,15 +41,6 @@ function loadPeople(force = false) {
   return people.promise;
 }
 
-function ownerCounts() {
-  const m = new Map();
-  for (const c of clipIndex.clips || []) {
-    const id = clipOwnerId(c);
-    if (id) m.set(id, (m.get(id) || 0) + 1);
-  }
-  return m;
-}
-
 function renderPeoplePages() {
   renderPeople();
   renderPerson();
@@ -125,7 +116,7 @@ function renderPeople(preservedAvatars = null) {
 
   const q = fold(people.query.trim());
   const match = (u) => !q || fold(`${u.global_name || ""} ${u.username || ""} ${u.id}`).includes(q);
-  const counts = clipIndex.clips ? ownerCounts() : null;
+  const counts = clipCounts.owners ? ownerCounts() : null;
   // Já první, pak podle počtu klipů, pak podle jména.
   const list = joined.filter(match).sort((a, b) =>
     (isMe(b.id) - isMe(a.id)) ||
@@ -209,7 +200,7 @@ function findPerson(uid) {
   const u = people.all?.find((p) => String(p.id) === uid);
   if (u) return u;
   if (isMe(uid)) return state.user;
-  const c = clipIndex.clips?.find((x) => clipOwnerId(x) === uid && x.owner);
+  const c = personFeed.clips.find((x) => clipOwnerId(x) === uid && x.owner);
   return c ? { id: uid, ...c.owner } : null;
 }
 
@@ -217,16 +208,16 @@ function renderPerson() {
   if (state.route?.page !== "person") return;
   const uid = state.route.id;
   const head = $("person-head");
-  const box = $("person-clips");
   const u = findPerson(uid);
 
   if (!u) {
     $("person-clips-toolbar").hidden = true;
     head.replaceChildren();
+    $("person-clips-list").hidden = true;
     if (people.loading || (!people.all && !people.error)) {
-      box.replaceChildren(el("p", { class: "count-note", role: "status" }, [el("span", { class: "spinner", "aria-hidden": "true" }), tx("person.loading")]));
+      $("person-clips-state").replaceChildren(el("p", { class: "count-note", role: "status" }, [el("span", { class: "spinner", "aria-hidden": "true" }), tx("person.loading")]));
     } else {
-      box.replaceChildren(el("div", { class: "state" }, [
+      $("person-clips-state").replaceChildren(el("div", { class: "state" }, [
         icon("user"), el("h3", { text: tx("person.notFound") }),
         el("p", { text: people.error || tx("person.notFoundText") }),
         el("a", { class: "btn btn-secondary", href: "#people" }, tx("person.allPeople")),
@@ -238,37 +229,59 @@ function renderPerson() {
   const name = displayName(u);
   $("page-title").textContent = name;
   document.title = `${name} · ${tx("nav.people")} · Clipshare`;
-  const theirs = clipIndex.clips ? clipIndex.clips.filter((c) => clipOwnerId(c) === uid) : null;
-
   head.replaceChildren(el("div", { class: "person-head" }, [
     avatarNode(u, "avatar avatar-lg"),
     el("div", { class: "person-head-text" }, [
       el("h2", {}, [name, isMe(uid) ? el("span", { class: "pill", text: tx("people.you") }) : null]),
-      el("p", { class: "hint" }, [u.username ? `@${u.username}` : null, theirs ? ` · ${klipy(theirs.length)}` : null]),
+      el("p", { class: "hint", id: "person-count" }, personCountText(u)),
     ]),
   ]));
+  $("person-clips-state").replaceChildren();
+  $("person-clips-list").hidden = false;
+  personFeed.ensure();
+}
 
-  $("person-clips-toolbar").hidden = !theirs?.length;
-  if (!theirs) { box.replaceChildren(...indexLoadingNodes(tx("clips.loading"))); return; }
-  const q = people.personQuery.trim();
-  const list = theirs.filter((c) => clipMatches(c, q));
-  if (!theirs.length) {
-    box.replaceChildren(el("div", { class: "state" }, [
+// „@jméno · 12 klipů“ – počet z výsledku (bez hledání) nebo z počtů u lidí.
+function personCountText(u) {
+  const uid = String(u.id);
+  const f = personFeed;
+  const n = !people.personQuery.trim() && f.loaded && f.scopeKey === uid ? f.total : clipCounts.owners ? ownerCounts().get(uid) || 0 : null;
+  return [u.username ? `@${u.username}` : "", n != null ? klipy(n) : ""].filter(Boolean).join(" · ");
+}
+
+const personFeed = createClipFeed({
+  box: $("person-clips-list"),
+  scope: () => String(state.route?.id ?? ""),
+  params: () => {
+    const p = new URLSearchParams({ owners: String(state.route?.id ?? ""), sort: "uploaded" });
+    const q = people.personQuery.trim();
+    if (q) { p.set("q", q); p.set("sort", "relevance"); }
+    return p;
+  },
+  renderEmpty: () => {
+    const uid = String(state.route?.id ?? "");
+    const q = people.personQuery.trim();
+    if (q) return [el("div", { class: "state" }, [icon("search"), el("h3", { text: tx("search.noClipMatch", { q }) })])];
+    return [el("div", { class: "state" }, [
       icon("film"),
       el("h3", { text: isMe(uid) ? tx("person.emptyMe.title") : tx("person.empty.title") }),
       isMe(uid) ? el("p", { text: tx("person.emptyMe.text") }) : null,
       isMe(uid)
         ? el("button", { class: "btn btn-primary", type: "button", onclick: (e) => openUpload(e.currentTarget) }, [icon("upload", "icon-sm"), tx("upload.title")])
         : el("p", { text: tx("person.empty.text") }),
-    ]));
-  } else if (!list.length) {
-    box.replaceChildren(el("div", { class: "state" }, [icon("search"), el("h3", { text: tx("search.noClipMatch", { q }) })]));
-  } else {
-    box.replaceChildren(el("div", { class: "grid" }, list.map(clipCard)));
-  }
-}
+    ])];
+  },
+  onUpdate: (f) => {
+    if (state.route?.page !== "person") return;
+    // Hledání ukáže jen při nějakých klipech (nebo když se už hledá).
+    $("person-clips-toolbar").hidden = !(f.clips.length || people.personQuery.trim() || f.loading);
+    const u = findPerson(String(state.route.id));
+    const hint = $("person-count");
+    if (u && hint && !f.loading) hint.textContent = personCountText(u);
+  },
+});
 
-$("person-clips-search").addEventListener("input", (e) => { people.personQuery = e.target.value; renderPerson(); });
+$("person-clips-search").addEventListener("input", (e) => { people.personQuery = e.target.value; personFeed.schedule(); });
 
 // ========================================================================
 // Přidání člena (jen admin)

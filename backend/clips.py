@@ -1,5 +1,4 @@
 import hashlib
-from datetime import datetime
 from uuid import UUID
 
 from botocore.exceptions import BotoCoreError, ClientError
@@ -7,128 +6,9 @@ from flask import Blueprint, current_app, jsonify, request
 
 import config
 import moments
-from auth_helpers import discord_avatar_url, login_required
+from auth_helpers import login_required
 
 bp = Blueprint("clips", __name__)
-
-
-@bp.route("/api/clips/latest", methods=["GET"])
-@login_required
-def clips_get():
-    # 1. Validace počtu
-    try:
-        count = max(1, min(32, int(request.args.get("count", 10))))
-    except (ValueError, TypeError):
-        return jsonify({"error": "Parametr 'count' musí být platné číslo."}), 400
-
-    # 2. Zpracování časového kurzoru
-    cursor_time = None
-    created_before = request.args.get("created_before")
-    if created_before:
-        try:
-            cursor_time = datetime.fromisoformat(created_before)
-            if cursor_time.tzinfo is None:
-                raise ValueError()
-        except (ValueError, TypeError):
-            return jsonify({
-                "error": "Parametr 'created_before' musí být platný ISO čas včetně časové zóny."
-            }), 400
-
-    # 3. Načtení klipů, jejich tagů a informací o majiteli
-    query = """
-        SELECT
-            c.id, c.public_id, c.owner_discord_uid, c.title, c.description,
-            c.duration, c.start_time, c.end_time, c.clipped_at, c.uploaded_at, c.filename, c.status, c.can_be_public, c.thumbnail_key,
-            u.username AS owner_username, u.global_name AS owner_global_name, u.avatar_hash AS owner_avatar_hash,
-            -- Multi-POV: moment klipu a kolik klipů v něm je (NULL = klip v žádném není)
-            mc.moment_id,
-            (SELECT count(*) FROM moment_clips m2 WHERE m2.moment_id = mc.moment_id) AS pov_count
-        FROM clips c
-        LEFT JOIN users u ON u.discord_uid = c.owner_discord_uid
-        LEFT JOIN moment_clips mc ON mc.clip_id = c.id
-        WHERE (%s::timestamptz IS NULL OR c.uploaded_at < %s)
-        ORDER BY c.uploaded_at DESC
-        LIMIT %s
-    """
-
-    with config.pool.connection() as c:
-        clips = c.execute(query, (cursor_time, cursor_time, count)).fetchall()
-
-        tags_by_clip = {}
-
-        if clips:
-            clip_ids = [clip["id"] for clip in clips]
-
-            tag_rows = c.execute("""
-                SELECT
-                    ct.clip_id,
-                    t.id,
-                    t.label,
-                    t.category,
-                    t.text_color,
-                    t.background_color
-                FROM clips_tags ct
-                JOIN tags t ON t.id = ct.tag_id
-                WHERE ct.clip_id = ANY(%s)
-                ORDER BY ct.clip_id, t.category, t.label
-            """, (clip_ids,)).fetchall()
-
-            for tag in tag_rows:
-                clip_id = tag.pop("clip_id")
-                tags_by_clip.setdefault(clip_id, []).append(tag)
-
-    # 4. Úprava formátu pro JSON výstup
-    for clip in clips:
-        clip["public_id"] = str(clip["public_id"])
-
-        for field in ("uploaded_at", "clipped_at"):
-            if clip[field]:
-                clip[field] = clip[field].isoformat()
-
-        clip["tags"] = tags_by_clip.get(clip["id"], [])
-
-        # Multi-POV: jen ID momentu a počet pohledů (na štítek „3 POV“ v seznamu)
-        moment_id = clip.pop("moment_id")
-        pov_count = clip.pop("pov_count")
-        if moment_id is None:
-            clip["moment"] = None
-        else:
-            clip["moment"] = {"id": moment_id, "pov_count": pov_count}
-
-        clip["owner"] = {
-            "discord_uid": clip["owner_discord_uid"],
-            "username": clip.get("owner_username"),
-            "global_name": clip.get("owner_global_name"),
-            "avatar_url": discord_avatar_url(
-                clip["owner_discord_uid"],
-                clip.get("owner_avatar_hash"),
-            ),
-        }
-
-        if clip["thumbnail_key"]:
-            try:
-                clip["thumbnail_url"] = config.s3_client.generate_presigned_url(
-                    "get_object",
-                    Params={"Bucket": config.S3_BUCKET, "Key": clip["thumbnail_key"]},
-                    ExpiresIn=3600,
-                )
-            except (BotoCoreError, ClientError):
-                current_app.logger.exception("Nepodařilo se vygenerovat thumbnail URL.")
-                clip["thumbnail_url"] = (
-                    config.DEFAULT_THUMBNAIL_URL
-                    if clip["can_be_public"]
-                    else config.PRIVATE_PLACEHOLDER_URL
-                )
-        else:
-            clip["thumbnail_url"] = config.DEFAULT_THUMBNAIL_URL
-
-        clip.pop("id", None)
-        clip.pop("thumbnail_key", None)
-        clip.pop("owner_username", None)
-        clip.pop("owner_global_name", None)
-        clip.pop("owner_avatar_hash", None)
-
-    return jsonify(clips), 200
 
 
 @bp.route("/api/clip/stream", methods=["GET"])

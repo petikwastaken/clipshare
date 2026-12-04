@@ -58,31 +58,31 @@ function enterRoute() {
   } else if (r.page === "tags") {
     renderTagsPage();
     loadTags(true);
-    loadAllClips();
+    loadClipCounts();
   } else if (r.page === "mine") {
     renderMine();
-    loadAllClips();
   } else if (r.page === "search") {
     enterSearch(prev?.page);
   } else if (r.page === "people" || r.page === "person") {
     if (r.page === "person" && (prev?.page !== "person" || prev.id !== r.id)) { people.personQuery = ""; $("person-clips-search").value = ""; }
     renderPeoplePages();
     loadPeople(r.page === "people");
-    loadAllClips();
+    loadClipCounts();
   } else {
     if (prev?.page !== "tag" || prev.id !== r.id) { tagDetail.query = ""; $("tag-clips-search").value = ""; }
     renderTagDetail();
     loadTags();
-    loadAllClips();
+    loadClipCounts();
   }
 }
 
 window.addEventListener("hashchange", enterRoute);
 tagStore.listeners.add(() => { renderTagsPage(); renderTagDetail(); });
-clipIndex.listeners.add(renderIndexPages);
+// Počty dorazily → tagy a lidé (seznamy klipů se jen překreslí z paměti).
+clipCounts.listeners.add(() => { if (!clipCounts.loading) renderIndexPages(); });
 
 $("tags-search").addEventListener("input", (e) => { tagsPage.query = e.target.value; renderTagsPage(); });
 $("tags-new-btn").title = tx("tags.newKey");
 $("tags-new-btn").setAttribute("aria-keyshortcuts", "n");
 $("tags-new-btn").addEventListener("click", () => newTagWithToast({ category: tagsPage.category !== "all" ? tagsPage.category : "other" }));
-$("tag-clips-search").addEventListener("input", (e) => { tagDetail.query = e.target.value; renderTagDetail(); });
+$("tag-clips-search").addEventListener("input", (e) => { tagDetail.query = e.target.value; tagFeed.schedule(); });

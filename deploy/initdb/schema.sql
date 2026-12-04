@@ -1,11 +1,26 @@
+-- ============================================================================
+-- Clipshare – schéma databáze (kopie produkční DB)
+-- ============================================================================
+-- Jen pro novou prázdnou DB:  psql "$DATABASE_URL" -f deploy/initdb/schema.sql
+-- Existující DB se mění migracemi v deploy/migrations/.
+--
+-- Soubor má odpovídat aktuálnímu stavu produkce. Po každé migraci ho
+-- vygeneruj znovu z produkce (jen schéma, bez dat, vlastníků a práv):
+--   pg_dump "$DATABASE_URL" --schema-only --no-owner --no-privileges > deploy/initdb/schema.sql
+-- a vrať tuhle hlavičku.
+--
+-- Azure Database for PostgreSQL: extenze pg_trgm a unaccent musí být povolené
+-- v parametru serveru `azure.extensions`, jinak CREATE EXTENSION selže.
+-- Poslední export: 2026-12-04 (PostgreSQL 18.6).
+
 --
 -- PostgreSQL database dump
 --
 
-\restrict bi8SoK1dPEXcsRnEX6wrDBQkRvV8yRIp3akjaBbJyyv8niUswqVbWpO6UWalUCD
+\restrict smYt8fefqEngJP8zbohQrWXIIGm6mnsrsh1vbdk0opNdf0CArQWtFXzkhk18IH7
 
 -- Dumped from database version 18.6
--- Dumped by pg_dump version 18.6
+-- Dumped by pg_dump version 18.7 (Debian 18.7-1.pgdg13+5)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -26,9 +41,85 @@ SET row_security = off;
 -- *not* creating schema, since initdb creates it
 
 
+--
+-- Name: pg_trgm; Type: EXTENSION; Schema: -; Owner: -
+--
+
+CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
+
+
+--
+-- Name: EXTENSION pg_trgm; Type: COMMENT; Schema: -; Owner: -
+--
+
+COMMENT ON EXTENSION pg_trgm IS 'text similarity measurement and index searching based on trigrams';
+
+
+--
+-- Name: unaccent; Type: EXTENSION; Schema: -; Owner: -
+--
+
+CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
+
+
+--
+-- Name: EXTENSION unaccent; Type: COMMENT; Schema: -; Owner: -
+--
+
+COMMENT ON EXTENSION unaccent IS 'text search dictionary that removes accents';
+
+
+--
+-- Name: activity_reports_delete_old(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.activity_reports_delete_old() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    DELETE FROM public.activity_reports WHERE reported_at < now() - interval '5 days';
+    RETURN NULL;
+END
+$$;
+
+
+--
+-- Name: cs_fold(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.cs_fold(text) RETURNS text
+    LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+    AS $_$ SELECT lower(public.unaccent('public.unaccent'::regdictionary, $1)) $_$;
+
+
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
+
+--
+-- Name: activity_reports; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.activity_reports (
+    id bigint NOT NULL,
+    reported_at timestamp with time zone DEFAULT now() NOT NULL,
+    data jsonb NOT NULL
+);
+
+
+--
+-- Name: activity_reports_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.activity_reports ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.activity_reports_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
 
 --
 -- Name: clip_views; Type: TABLE; Schema: public; Owner: -
@@ -115,6 +206,19 @@ CREATE TABLE public.clips_tags (
 
 
 --
+-- Name: discord_members; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.discord_members (
+    discord_uid text NOT NULL,
+    username text NOT NULL,
+    nickname text NOT NULL,
+    avatar_url text NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: highlights; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -176,6 +280,57 @@ CREATE SEQUENCE public.likes_id_seq
 --
 
 ALTER SEQUENCE public.likes_id_seq OWNED BY public.likes.id;
+
+
+--
+-- Name: moment_clips; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.moment_clips (
+    clip_id bigint NOT NULL,
+    moment_id bigint NOT NULL,
+    offset_sec double precision NOT NULL,
+    volume integer DEFAULT 100 NOT NULL,
+    CONSTRAINT moment_clips_volume_check CHECK (((volume >= 0) AND (volume <= 100)))
+);
+
+
+--
+-- Name: moment_dismissed; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.moment_dismissed (
+    clip_id bigint NOT NULL,
+    candidate_id bigint NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT moment_dismissed_not_self CHECK ((clip_id <> candidate_id))
+);
+
+
+--
+-- Name: moments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.moments (
+    id bigint NOT NULL,
+    audio_marks jsonb DEFAULT '[]'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: moments_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.moments ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.moments_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
 
 
 --
@@ -245,6 +400,33 @@ ALTER SEQUENCE public.share_links_id_seq OWNED BY public.share_links.id;
 
 
 --
+-- Name: tag_links; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.tag_links (
+    id bigint NOT NULL,
+    tag_id bigint NOT NULL,
+    kind text NOT NULL,
+    external_id text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: tag_links_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.tag_links ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.tag_links_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: tags; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -291,7 +473,7 @@ CREATE TABLE public.users (
     avatar_hash text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    avatar_url text
+    banned_at timestamp(6) with time zone
 );
 
 
@@ -345,6 +527,14 @@ ALTER TABLE ONLY public.tags ALTER COLUMN id SET DEFAULT nextval('public.tags_id
 
 
 --
+-- Name: activity_reports activity_reports_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.activity_reports
+    ADD CONSTRAINT activity_reports_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: clip_views clip_views_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -377,6 +567,14 @@ ALTER TABLE ONLY public.clips_tags
 
 
 --
+-- Name: discord_members discord_members_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.discord_members
+    ADD CONSTRAINT discord_members_pkey PRIMARY KEY (discord_uid);
+
+
+--
 -- Name: highlights highlights_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -398,6 +596,30 @@ ALTER TABLE ONLY public.likes
 
 ALTER TABLE ONLY public.likes
     ADD CONSTRAINT likes_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: moment_clips moment_clips_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.moment_clips
+    ADD CONSTRAINT moment_clips_pkey PRIMARY KEY (clip_id);
+
+
+--
+-- Name: moment_dismissed moment_dismissed_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.moment_dismissed
+    ADD CONSTRAINT moment_dismissed_pkey PRIMARY KEY (clip_id, candidate_id);
+
+
+--
+-- Name: moments moments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.moments
+    ADD CONSTRAINT moments_pkey PRIMARY KEY (id);
 
 
 --
@@ -433,6 +655,22 @@ ALTER TABLE ONLY public.share_links
 
 
 --
+-- Name: tag_links tag_links_kind_external_id_uq; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tag_links
+    ADD CONSTRAINT tag_links_kind_external_id_uq UNIQUE (kind, external_id);
+
+
+--
+-- Name: tag_links tag_links_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tag_links
+    ADD CONSTRAINT tag_links_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: tags tags_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -446,6 +684,13 @@ ALTER TABLE ONLY public.tags
 
 ALTER TABLE ONLY public.users
     ADD CONSTRAINT users_pkey PRIMARY KEY (discord_uid);
+
+
+--
+-- Name: activity_reports_reported_at_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX activity_reports_reported_at_idx ON public.activity_reports USING btree (reported_at);
 
 
 --
@@ -512,6 +757,20 @@ CREATE INDEX likes_user_idx ON public.likes USING btree (discord_uid);
 
 
 --
+-- Name: moment_clips_moment_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX moment_clips_moment_idx ON public.moment_clips USING btree (moment_id);
+
+
+--
+-- Name: moment_dismissed_candidate_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX moment_dismissed_candidate_idx ON public.moment_dismissed USING btree (candidate_id);
+
+
+--
 -- Name: sessions_discord_uid_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -540,6 +799,13 @@ CREATE UNIQUE INDEX share_links_clip_uq ON public.share_links USING btree (clip_
 
 
 --
+-- Name: tag_links_tag_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX tag_links_tag_idx ON public.tag_links USING btree (tag_id);
+
+
+--
 -- Name: tags_category_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -551,6 +817,13 @@ CREATE INDEX tags_category_idx ON public.tags USING btree (category);
 --
 
 CREATE UNIQUE INDEX tags_label_lower_uq ON public.tags USING btree (lower(label));
+
+
+--
+-- Name: activity_reports activity_reports_cleanup; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER activity_reports_cleanup AFTER INSERT ON public.activity_reports FOR EACH STATEMENT EXECUTE FUNCTION public.activity_reports_delete_old();
 
 
 --
@@ -618,6 +891,38 @@ ALTER TABLE ONLY public.likes
 
 
 --
+-- Name: moment_clips moment_clips_clip_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.moment_clips
+    ADD CONSTRAINT moment_clips_clip_id_fkey FOREIGN KEY (clip_id) REFERENCES public.clips(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: moment_clips moment_clips_moment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.moment_clips
+    ADD CONSTRAINT moment_clips_moment_id_fkey FOREIGN KEY (moment_id) REFERENCES public.moments(id) ON DELETE CASCADE;
+
+
+--
+-- Name: moment_dismissed moment_dismissed_candidate_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.moment_dismissed
+    ADD CONSTRAINT moment_dismissed_candidate_id_fkey FOREIGN KEY (candidate_id) REFERENCES public.clips(id) ON DELETE CASCADE;
+
+
+--
+-- Name: moment_dismissed moment_dismissed_clip_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.moment_dismissed
+    ADD CONSTRAINT moment_dismissed_clip_id_fkey FOREIGN KEY (clip_id) REFERENCES public.clips(id) ON DELETE CASCADE;
+
+
+--
 -- Name: sessions sessions_user_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -633,162 +938,17 @@ ALTER TABLE ONLY public.share_links
     ADD CONSTRAINT share_links_clip_fk FOREIGN KEY (clip_id) REFERENCES public.clips(id) ON DELETE CASCADE;
 
 
--- ============================================================================
--- Reporty z Discord bota, členové serveru a propojení tagů
--- (stejné jako deploy/migrations/2026-11-24_bot_autotag.sql)
--- ============================================================================
+--
+-- Name: tag_links tag_links_tag_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
 
--- ----------------------------------------------------------------------------
--- Reporty z bota
--- ----------------------------------------------------------------------------
--- Jeden řádek = jeden report = stav všech hlasových kanálů v čase `reported_at`.
--- Čas doplní databáze při uložení (čas serveru, ne hodiny počítače s botem).
--- `data` je ověřený JSON od bota (viz bot/README.md):
---   {"users": [{"discord_uid": "...", "channel_id": "...", "muted": false,
---               "deafened": false, "games": [{"id": "...", "name": "..."}]}]}
--- Prázdné `users` = nikdo není ve voicu (i to je důležitý stav).
-CREATE TABLE public.activity_reports (
-    id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    reported_at timestamptz NOT NULL DEFAULT now(),
-    data        jsonb NOT NULL
-);
-
--- Auto-tagging hledá reporty podle času, proto index.
-CREATE INDEX activity_reports_reported_at_idx ON public.activity_reports (reported_at);
-
--- Automatické mazání: po každém vložení smaže reporty starší než 5 dní.
--- Díky indexu je to rychlé, i když se volá po každém reportu.
-CREATE FUNCTION public.activity_reports_delete_old() RETURNS trigger
-    LANGUAGE plpgsql AS $$
-BEGIN
-    DELETE FROM public.activity_reports WHERE reported_at < now() - interval '5 days';
-    RETURN NULL;
-END
-$$;
-
-CREATE TRIGGER activity_reports_cleanup
-    AFTER INSERT ON public.activity_reports
-    FOR EACH STATEMENT EXECUTE FUNCTION public.activity_reports_delete_old();
-
--- ----------------------------------------------------------------------------
--- Členové Discord serveru
--- ----------------------------------------------------------------------------
--- Kopie seznamu členů od bota (posílá ho při startu a při každé změně).
--- Slouží pro výběr člověka v GUI a jako název nového tagu při auto-taggingu.
--- Na rozdíl od `users` tu jsou všichni členové, i ti bez účtu v Clipshare.
-CREATE TABLE public.discord_members (
-    discord_uid text PRIMARY KEY,
-    username    text NOT NULL,            -- @username (jedinečné na celém Discordu)
-    nickname    text NOT NULL,            -- jméno na serveru (přezdívka → globální jméno → username)
-    avatar_url  text NOT NULL,            -- profilovka (bez vlastní je to výchozí avatar Discordu)
-    updated_at  timestamptz NOT NULL DEFAULT now()
-);
-
--- ----------------------------------------------------------------------------
--- Propojení tagů s věcmi mimo Clipshare
--- ----------------------------------------------------------------------------
--- Řekne, že tag patří k nějaké věci z Discordu, např.:
---   tag „Petík“    ← ('user',      '123456789012345678')   Discord ID člověka
---   tag „CS2“      ← ('game',      '1158877933042143272')  ID hry na Discordu
---                  ← ('game_name', 'counter-strike 2')     název hry (malými písmeny)
--- Jeden tag může mít víc propojení (hra má ID i název), ale jedna věc
--- patří nejvýš jednomu tagu – to hlídá UNIQUE (kind, external_id).
--- Nový druh propojení (jiný zdroj dat) = jen nová hodnota `kind`, tabulka
--- se nemění. Povolené hodnoty hlídá backend (config.TAG_LINK_KINDS).
--- Smazáním tagu zmizí i jeho propojení (ON DELETE CASCADE).
-CREATE TABLE public.tag_links (
-    id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    tag_id      bigint NOT NULL REFERENCES public.tags (id) ON DELETE CASCADE,
-    kind        text NOT NULL,
-    external_id text NOT NULL,
-    created_at  timestamptz NOT NULL DEFAULT now(),
-    CONSTRAINT tag_links_kind_external_id_uq UNIQUE (kind, external_id)
-);
-
--- Rychlé načtení propojení jednoho tagu (seznam tagů, sloučení tagů).
-CREATE INDEX tag_links_tag_idx ON public.tag_links (tag_id);
-
-
--- ============================================================================
--- Multi-POV (stejné jako deploy/migrations/2026-12-02_multipov.sql)
--- ============================================================================
-
--- ----------------------------------------------------------------------------
--- Multi-POV: momenty (víc klipů stejné chvíle z různých pohledů)
--- ----------------------------------------------------------------------------
--- Jeden řádek = jeden moment. Klipy v něm jsou v `moment_clips`.
--- `audio_marks` = střih zvuku jako JSON seznam, seřazený podle času:
---   [{"t": 8.4, "c": "<public_id klipu>"}, ...]
---   „od času t (sekundy na ose momentu) hraje zvuk klipu c“.
---   Před první značkou hraje klip, který začíná nejdřív. Backend jen hlídá,
---   že každé `c` je klip z tohoto momentu, víc s tím nedělá.
-CREATE TABLE public.moments (
-    id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    audio_marks jsonb NOT NULL DEFAULT '[]'::jsonb,
-    created_at  timestamptz NOT NULL DEFAULT now(),
-    updated_at  timestamptz NOT NULL DEFAULT now()
-);
-
--- Klipy v momentu.
---   offset_sec: kde na ose momentu začíná video klipu (jeho 0. sekunda,
---               bez ohledu na ořez). Osa začíná nulou u klipu, který
---               začíná nejdřív, takže žádný klip není „hlavní“.
---   volume:     hlasitost klipu v multi-POV, 0–100 %.
--- Primární klíč je `clip_id`: jeden klip může být nejvýš v jednom momentu.
--- Když dva lidi propojí stejný klip naráz, druhý INSERT spadne na tomhle
--- klíči a backend vrátí 409 `clip_in_moment`.
--- Smazání momentu smaže i jeho řádky tady (CASCADE). Smazat klip, který je
--- v momentu, databáze nedovolí (RESTRICT): nejdřív se musí z momentu odebrat.
-CREATE TABLE public.moment_clips (
-    clip_id    bigint PRIMARY KEY REFERENCES public.clips (id) ON DELETE RESTRICT,
-    moment_id  bigint NOT NULL REFERENCES public.moments (id) ON DELETE CASCADE,
-    offset_sec double precision NOT NULL,
-    volume     integer NOT NULL DEFAULT 100,
-    CONSTRAINT moment_clips_volume_check CHECK (volume BETWEEN 0 AND 100)
-);
-
--- Načtení všech klipů jednoho momentu.
-CREATE INDEX moment_clips_moment_idx ON public.moment_clips (moment_id);
-
--- Odmítnutí kandidáti („Nepatří do tohoto momentu“).
--- Dvojice: klip, na který se uživatel díval (`clip_id`), a klip, který
--- odmítl (`candidate_id`). Kandidát se nenabízí, když je odmítnutý vůči
--- kterémukoli klipu momentu (v obou směrech dvojice).
--- Smazáním kteréhokoli z klipů zmizí i odmítnutí (CASCADE).
-CREATE TABLE public.moment_dismissed (
-    clip_id      bigint NOT NULL REFERENCES public.clips (id) ON DELETE CASCADE,
-    candidate_id bigint NOT NULL REFERENCES public.clips (id) ON DELETE CASCADE,
-    created_at   timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (clip_id, candidate_id),
-    CONSTRAINT moment_dismissed_not_self CHECK (clip_id <> candidate_id)
-);
-
--- Hledání odmítnutí v opačném směru (candidate_id → clip_id).
-CREATE INDEX moment_dismissed_candidate_idx ON public.moment_dismissed (candidate_id);
-
-
--- ============================================================================
--- Megasearch: fuzzy hledání klipů (backend/megasearch.py)
--- (stejné jako deploy/migrations/2026-12-03_megasearch.sql)
--- ============================================================================
--- Azure: extenze nejdřív povol v parametru serveru `azure.extensions`.
-
--- Trigramy: podobnost textů, odolná vůči překlepům (word_similarity).
-CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
--- Odstranění diakritiky („Přestřelka“ → „Prestrelka“).
-CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
-
--- Normalizace textu pro hledání: bez diakritiky, malými písmeny.
--- unaccent() sama není IMMUTABLE (závisí na search_path), proto obal
--- s pevně daným slovníkem. IMMUTABLE umožní případný budoucí index.
-CREATE FUNCTION public.cs_fold(text) RETURNS text
-    LANGUAGE sql IMMUTABLE PARALLEL SAFE STRICT
-    AS $$ SELECT lower(public.unaccent('public.unaccent'::regdictionary, $1)) $$;
+ALTER TABLE ONLY public.tag_links
+    ADD CONSTRAINT tag_links_tag_id_fkey FOREIGN KEY (tag_id) REFERENCES public.tags(id) ON DELETE CASCADE;
 
 
 --
 -- PostgreSQL database dump complete
 --
 
-\unrestrict bi8SoK1dPEXcsRnEX6wrDBQkRvV8yRIp3akjaBbJyyv8niUswqVbWpO6UWalUCD
+\unrestrict smYt8fefqEngJP8zbohQrWXIIGm6mnsrsh1vbdk0opNdf0CArQWtFXzkhk18IH7
 

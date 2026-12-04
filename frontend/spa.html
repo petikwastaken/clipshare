@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/app.css?v=202612041641">
+  <link rel="stylesheet" href="css/app.css?v=202612041906">
 </head>
 <body>
 
@@ -233,9 +233,10 @@
             <label class="select-wrap">
               <span class="sr-only" data-i18n="mine.sort">Řazení</span>
               <select id="mine-sort" class="input select">
-                <option value="new" data-i18n="mine.sort.new">Nejnovější</option>
-                <option value="old" data-i18n="mine.sort.old">Nejstarší</option>
-                <option value="title" data-i18n="mine.sort.title">Podle názvu</option>
+                <option value="uploaded-desc" data-i18n="search.sort.uploadedDesc">Naposledy nahrané</option>
+                <option value="uploaded-asc" data-i18n="search.sort.uploadedAsc">Nejdříve nahrané</option>
+                <option value="clipped-desc" data-i18n="search.sort.clippedDesc">Nejnovější klipy</option>
+                <option value="clipped-asc" data-i18n="search.sort.clippedAsc">Nejstarší klipy</option>
               </select>
             </label>
           </div>
@@ -338,7 +339,8 @@
               <input class="input" type="search" id="person-clips-search" placeholder="Hledat v klipech…" data-i18n-attr="placeholder:person.searchPh" autocomplete="off">
             </div>
           </div>
-          <div id="person-clips" aria-live="polite"></div>
+          <div id="person-clips-state"></div>
+          <div id="person-clips-list" aria-live="polite"></div>
         </section>
 
         <!-- Detail tagu -->
@@ -355,7 +357,8 @@
               <input class="input" type="search" id="tag-clips-search" placeholder="Hledat v klipech s tímto tagem…" data-i18n-attr="placeholder:tag.searchPh" autocomplete="off">
             </div>
           </div>
-          <div id="tag-clips" aria-live="polite"></div>
+          <div id="tag-clips-state"></div>
+          <div id="tag-clips-list" aria-live="polite"></div>
         </section>
       </main>
     </div>
@@ -838,34 +841,34 @@
   <div class="sr-only" id="sr-status" role="status" aria-live="polite"></div>
 
   <!-- Aplikace: pořadí souborů je důležité (sdílený obor, žádný build) -->
-  <script src="js/config.js?v=202612041641"></script>
-  <script src="js/lang/cs.js?v=202612041641"></script>
-  <script src="js/lang/en.js?v=202612041641"></script>
-  <script src="js/i18n.js?v=202612041641"></script>
-  <script src="js/activity-env.js?v=202612041641"></script>
-  <script src="js/core.js?v=202612041641"></script>
-  <script src="js/celebrate.js?v=202612041641"></script>
-  <script src="js/gif-thumb.js?v=202612041641"></script>
-  <script src="js/clip-player.js?v=202612041641"></script>
-  <script src="js/views.js?v=202612041641"></script>
-  <script src="js/player.js?v=202612041641"></script>
-  <script src="js/share-page.js?v=202612041641"></script>
-  <script src="js/tags.js?v=202612041641"></script>
-  <script src="js/gif.js?v=202612041641"></script>
-  <script src="js/autotag.js?v=202612041641"></script>
-  <script src="js/upload.js?v=202612041641"></script>
-  <script src="js/clip-index.js?v=202612041641"></script>
-  <script src="js/tag-links.js?v=202612041641"></script>
-  <script src="js/dialogs.js?v=202612041641"></script>
-  <script src="js/tag-migrate.js?v=202612041641"></script>
-  <script src="js/tags-page.js?v=202612041641"></script>
-  <script src="js/router.js?v=202612041641"></script>
-  <script src="js/edit-clip.js?v=202612041641"></script>
-  <script src="js/search.js?v=202612041641"></script>
-  <script src="js/people.js?v=202612041641"></script>
-  <script src="js/multipov.js?v=202612041641"></script>
-  <script src="js/sidebar.js?v=202612041641"></script>
-  <script src="js/install.js?v=202612041641"></script>
-  <script src="js/app.js?v=202612041641"></script>
+  <script src="js/config.js?v=202612041906"></script>
+  <script src="js/lang/cs.js?v=202612041906"></script>
+  <script src="js/lang/en.js?v=202612041906"></script>
+  <script src="js/i18n.js?v=202612041906"></script>
+  <script src="js/activity-env.js?v=202612041906"></script>
+  <script src="js/core.js?v=202612041906"></script>
+  <script src="js/celebrate.js?v=202612041906"></script>
+  <script src="js/gif-thumb.js?v=202612041906"></script>
+  <script src="js/clip-player.js?v=202612041906"></script>
+  <script src="js/views.js?v=202612041906"></script>
+  <script src="js/player.js?v=202612041906"></script>
+  <script src="js/share-page.js?v=202612041906"></script>
+  <script src="js/tags.js?v=202612041906"></script>
+  <script src="js/gif.js?v=202612041906"></script>
+  <script src="js/autotag.js?v=202612041906"></script>
+  <script src="js/upload.js?v=202612041906"></script>
+  <script src="js/clip-index.js?v=202612041906"></script>
+  <script src="js/tag-links.js?v=202612041906"></script>
+  <script src="js/dialogs.js?v=202612041906"></script>
+  <script src="js/tag-migrate.js?v=202612041906"></script>
+  <script src="js/tags-page.js?v=202612041906"></script>
+  <script src="js/router.js?v=202612041906"></script>
+  <script src="js/edit-clip.js?v=202612041906"></script>
+  <script src="js/search.js?v=202612041906"></script>
+  <script src="js/people.js?v=202612041906"></script>
+  <script src="js/multipov.js?v=202612041906"></script>
+  <script src="js/sidebar.js?v=202612041906"></script>
+  <script src="js/install.js?v=202612041906"></script>
+  <script src="js/app.js?v=202612041906"></script>
 </body>
 </html>

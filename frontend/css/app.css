@@ -2102,7 +2102,7 @@ dialog.mp-dialog::backdrop { background: rgba(8, 8, 12, .8); }
 
 .ms-reshead { min-height: 20px; margin-bottom: var(--space-3); }
 .ms-reshead p { color: var(--color-text-secondary); font-size: var(--text-small); }
-#search-grid.is-stale { opacity: .5; transition: opacity var(--motion-fast) var(--ease-standard); }
+.grid.is-stale { opacity: .5; transition: opacity var(--motion-fast) var(--ease-standard); }
 
 /* Mobil: Filtry jako spodní panel */
 @media (max-width: 640px) {

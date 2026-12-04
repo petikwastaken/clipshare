@@ -11,11 +11,11 @@ const tagDrag = { id: null, pending: false, over: null }; // přetahování tag�
 
 function renderCountNote(box) {
   box.replaceChildren();
-  if (clipIndex.loading) {
-    box.append(el("span", { class: "spinner", "aria-hidden": "true" }), tx("tags.counting", { n: clipIndex.loaded }));
-  } else if (clipIndex.error) {
-    box.append(icon("alert", "icon-sm"), tx("tags.countFailed", { msg: clipIndex.error }),
-      el("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: () => loadAllClips(true) }, tx("common.retry")));
+  if (clipCounts.loading && !clipCounts.tags) {
+    box.append(el("span", { class: "spinner", "aria-hidden": "true" }), tx("tags.countingShort"));
+  } else if (clipCounts.error) {
+    box.append(icon("alert", "icon-sm"), tx("tags.countFailed", { msg: clipCounts.error }),
+      el("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: () => loadClipCounts(true) }, tx("common.retry")));
   }
   box.hidden = !box.childNodes.length;
 }
@@ -75,7 +75,7 @@ function renderTagsPage() {
   const matching = all.filter((t) => !fq || fold(t.label).includes(fq));
   renderCategorySeg($("tags-seg"), matching, tagsPage.category, (id) => { tagsPage.category = id; renderTagsPage(); });
   renderCountNote($("tags-count-note"));
-  const counts = clipIndex.clips ? tagCounts() : null;
+  const counts = clipCounts.tags ? tagCounts() : null;
   const nodes = [];
 
   if (!tagStore.all && tagStore.loading) {
@@ -257,22 +257,21 @@ function renderTagDetail() {
   const id = state.route.id;
   const tag = (tagStore.all || []).find((t) => t.id === id);
   const head = $("tag-detail-head");
-  const box = $("tag-clips");
 
   if (!tag) {
     $("tag-clips-toolbar").hidden = true;
     head.replaceChildren();
     if (!tagStore.all && tagStore.loading) {
       head.append(el("div", { class: "sk", style: "height:40px;width:240px;margin-bottom:24px" }));
-      box.replaceChildren();
+      tagFeedHide(true);
     } else if (!tagStore.all && tagStore.error) {
-      box.replaceChildren(el("div", { class: "state state-error", role: "alert" }, [
+      tagFeedHide(true, el("div", { class: "state state-error", role: "alert" }, [
         icon("alert"), el("h3", { text: tx("tags.loadFailed") }), el("p", { text: tagStore.error }),
         el("button", { class: "btn btn-secondary", type: "button", onclick: () => loadTags(true) }, [icon("refresh", "icon-sm"), tx("common.retry")]),
       ]));
     } else {
       $("page-title").textContent = tx("title.tag");
-      box.replaceChildren(el("div", { class: "state" }, [
+      tagFeedHide(true, el("div", { class: "state" }, [
         icon("tag"), el("h3", { text: tx("tag.notFound") }), el("p", { text: tx("tag.notFoundText") }),
         el("a", { class: "btn btn-secondary", href: "#tags" }, tx("tag.back")),
       ]));
@@ -286,13 +285,14 @@ function renderTagDetail() {
   const chip = el("span", { class: "tag tag-big", text: tl(tag) });
   tagChipColors(chip, tag);
   const catLabel = TAG_CATEGORIES.find((c) => c.id === tag.category)?.label || tag.category;
-  const tagged = clipIndex.clips ? clipIndex.clips.filter((c) => c.tags?.some((t) => t.id === id)) : null;
+  // Počet: bez hledání celkový z výsledku, jinak z počtů u tagů.
+  const n = !tagDetail.query.trim() && tagFeed.loaded && tagFeed.scopeKey === String(id) ? tagFeed.total : clipCounts.tags ? tagCounts().get(id) || 0 : null;
 
   const focusKey = head.contains(document.activeElement) ? document.activeElement.dataset.focusKey : null;
   head.replaceChildren(el("div", { class: "tag-head" }, [
     el("h2", { class: "sr-only", text: tx("tag.named", { tag: tl(tag) }) }),
     chip,
-    el("span", { class: "hint", text: tagged ? `${catLabel} · ${klipy(tagged.length)}` : catLabel }),
+    el("span", { class: "hint", id: "tag-detail-count", text: n != null ? `${catLabel} · ${klipy(n)}` : catLabel }),
     el("span", { style: "flex:1" }),
     el("button", { class: "btn btn-secondary", type: "button", "data-focus-key": "edit", "aria-keyshortcuts": "e", onclick: () => editTagWithToast(tag) }, [icon("pencil", "icon-sm"), tx("common.edit"), kbd("E")]),
     el("button", { class: "btn btn-secondary", type: "button", "data-focus-key": "migrate", "aria-keyshortcuts": "m", onclick: () => openMigrateDialog(tag) }, [icon("merge", "icon-sm"), tx("migrate.short"), kbd("M")]),
@@ -300,35 +300,36 @@ function renderTagDetail() {
   ]));
   if (focusKey) head.querySelector(`[data-focus-key="${focusKey}"]`)?.focus();
 
-  if (!tagged) {
-    if (clipIndex.error) {
-      box.replaceChildren(el("div", { class: "state state-error", role: "alert" }, [
-        icon("alert"), el("h3", { text: tx("latest.error.title") }), el("p", { text: clipIndex.error }),
-        el("button", { class: "btn btn-secondary", type: "button", onclick: () => loadAllClips(true) }, [icon("refresh", "icon-sm"), tx("common.retry")]),
-      ]));
-    } else {
-      box.replaceChildren(
-        el("p", { class: "count-note", role: "status" }, [el("span", { class: "spinner", "aria-hidden": "true" }), tx("tag.searching", { n: clipIndex.loaded })]),
-        el("div", { class: "grid" }, Array.from({ length: 4 }, skeletonCard)),
-      );
-    }
-    return;
-  }
+  tagFeedHide(false);
+  tagFeed.ensure();
+}
 
-  const q = tagDetail.query.trim();
-  const fq = fold(q);
-  const list = tagged.filter((c) => clipMatches(c, q));
-  if (!tagged.length) {
-    box.replaceChildren(el("div", { class: "state" }, [
-      icon("film"), el("h3", { text: tx("tag.empty.title") }),
-      el("p", { text: tx("tag.empty.text") }),
-    ]));
-  } else if (!list.length) {
-    box.replaceChildren(el("div", { class: "state" }, [
-      icon("search"), el("h3", { text: tx("search.noClipMatch", { q }) }),
-      el("p", { text: tx("search.scopeHint") }),
-    ]));
-  } else {
-    box.replaceChildren(el("div", { class: "grid" }, list.map(clipCard)));
-  }
+// Klipy s tagem: tvrdý filtr has_tags (na rozdíl od `tags`, které jen řadí).
+const tagFeed = createClipFeed({
+  box: $("tag-clips-list"),
+  scope: () => String(state.route?.id ?? ""),
+  params: () => {
+    const p = new URLSearchParams({ has_tags: String(state.route?.id ?? ""), sort: "uploaded" });
+    const q = tagDetail.query.trim();
+    if (q) { p.set("q", q); p.set("sort", "relevance"); }
+    return p;
+  },
+  renderEmpty: () => {
+    const q = tagDetail.query.trim();
+    return q
+      ? [el("div", { class: "state" }, [icon("search"), el("h3", { text: tx("search.noClipMatch", { q }) }), el("p", { text: tx("search.scopeHint") })])]
+      : [el("div", { class: "state" }, [icon("film"), el("h3", { text: tx("tag.empty.title") }), el("p", { text: tx("tag.empty.text") })])];
+  },
+  onUpdate: (f) => {
+    if (state.route?.page !== "tag" || f.loading || tagDetail.query.trim()) return;
+    const tag = (tagStore.all || []).find((t) => t.id === state.route.id);
+    const hint = $("tag-detail-count");
+    if (tag && hint && f.total != null) hint.textContent = `${TAG_CATEGORIES.find((c) => c.id === tag.category)?.label || tag.category} · ${klipy(f.total)}`;
+  },
+});
+
+// Stav stránky místo seznamu (tag neexistuje / chyba načtení tagů).
+function tagFeedHide(hide, stateNode = null) {
+  $("tag-clips-list").hidden = hide;
+  $("tag-clips-state").replaceChildren(...(stateNode ? [stateNode] : []));
 }
