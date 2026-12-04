@@ -166,7 +166,14 @@ function putPart(url, blob, onProgress, signal) {
         reject(new ApiError(tx("up.err.part", { status: xhr.status }), xhr.status));
       }
     };
-    xhr.onerror = () => reject(new ApiError(tx("up.err.storage"), 0));
+    // Síťová chyba nic neřekne. Na telefonu je častá příčina nečitelný soubor
+    // (video z galerie / jen v cloudu) – zkusíme přečíst kousek a rozlišit to.
+    xhr.onerror = () => {
+      blob.slice(0, 1024).arrayBuffer().then(
+        () => reject(new ApiError(tx("up.err.storage"), 0)),
+        () => reject(Object.assign(new ApiError(tx("up.err.fileRead"), 0), { fatal: true })),
+      );
+    };
     xhr.onabort = () => reject(abortError());
     signal.addEventListener("abort", () => xhr.abort(), { once: true });
     xhr.send(blob);

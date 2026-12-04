@@ -705,6 +705,7 @@
     "up.err.save": "Údaje se nepodařilo uložit. {msg}",
     "up.err.skipped": { one: "{n} soubor není MP4 ani WebM, přeskočeno.", few: "{n} soubory nejsou MP4 ani WebM, přeskočeno.", many: "{n} souborů není MP4 ani WebM, přeskočeno.", other: "{n} souborů není MP4 ani WebM, přeskočeno." },
     "up.err.storage": "Spojení s úložištěm selhalo. Zkontroluj připojení (případně CORS nastavení R2 bucketu).",
+    "up.err.fileRead": "Video nejde přečíst z telefonu. Ulož ho nejdřív do zařízení (třeba přes Soubory / Stažené) a vyber ho odtamtud, ne z galerie.",
     "up.eta": "zbývá {eta}",
     "up.minimized": "Nahrávání běží na pozadí. Průběh najdeš vlevo dole.",
     "up.more.custom": "vlastní obrázek",

@@ -703,6 +703,7 @@
     "up.err.save": "Couldn't save the details. {msg}",
     "up.err.skipped": { one: "{n} file isn't MP4 or WebM, skipped.", other: "{n} files aren't MP4 or WebM, skipped." },
     "up.err.storage": "Connecting to storage failed. Check your connection (or the R2 bucket CORS settings).",
+    "up.err.fileRead": "The video can't be read from the device. Save it to the device first (e.g. Files / Downloads) and pick it from there, not from the gallery.",
     "up.eta": "{eta} left",
     "up.minimized": "The upload continues in the background. Progress is in the bottom left.",
     "up.more.custom": "custom image",
