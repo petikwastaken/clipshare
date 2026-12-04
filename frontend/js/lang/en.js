@@ -733,7 +733,6 @@
     "up.drop.title": "Drag videos here",
     "up.err.code.internal_error": "Something went wrong on the server. Try again.",
     "up.err.code.invalid_duration": "Invalid video length.",
-    "up.err.code.invalid_key": "Invalid upload. Try uploading the video again.",
     "up.err.code.invalid_part_number": "Invalid video part number.",
     "up.err.code.invalid_parts": "The list of uploaded parts is invalid. Try uploading the video again.",
     "up.err.code.missing_filename": "The file name is missing.",

@@ -735,7 +735,6 @@
     "up.drop.title": "Přetáhni sem videa",
     "up.err.code.internal_error": "Na serveru nastala chyba. Zkus to znovu.",
     "up.err.code.invalid_duration": "Neplatná délka videa.",
-    "up.err.code.invalid_key": "Neplatné nahrávání. Zkus video nahrát znovu.",
     "up.err.code.invalid_part_number": "Neplatné číslo části videa.",
     "up.err.code.invalid_parts": "Seznam nahraných částí je neplatný. Zkus video nahrát znovu.",
     "up.err.code.missing_filename": "Chybí název souboru.",

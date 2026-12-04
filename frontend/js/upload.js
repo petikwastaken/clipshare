@@ -201,7 +201,7 @@ function apiCodeMessage(err, prefix, codes) {
 const THUMB_ERROR_CODES = ["thumbnail_too_large", "invalid_public_id", "missing_file", "empty_file", "unsupported_format", "clip_not_found", "storage_upload_failed"];
 const thumbErrorMessage = (err) => apiCodeMessage(err, "thumb.err.code", THUMB_ERROR_CODES);
 // POST /api/upload/start, /part-url, /complete
-const UPLOAD_ERROR_CODES = ["missing_filename", "invalid_duration", "unsupported_video_format", "missing_params", "invalid_key", "invalid_part_number", "invalid_parts", "storage_error", "upload_failed", "internal_error"];
+const UPLOAD_ERROR_CODES = ["missing_filename", "invalid_duration", "unsupported_video_format", "missing_params", "invalid_part_number", "invalid_parts", "storage_error", "upload_failed", "internal_error"];
 const uploadErrorMessage = (err) => apiCodeMessage(err, "up.err.code", UPLOAD_ERROR_CODES);
 
 // Vlastní obrázek nad 1 MB zmenší a převede na JPEG (zároveň zahodí EXIF, např. GPS z mobilu).

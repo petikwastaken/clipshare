@@ -986,7 +986,6 @@ Chyby všech tří upload endpointů jsou kódy `{"error": "<kód>"}`. FE je př
 | `invalid_duration` | `400` | `start`: `duration` chybí nebo není kladné číslo. `complete`: neplatná délka v metadatech. |
 | `unsupported_video_format` | `400` | `start`: přípona není `.mp4` ani `.webm`. |
 | `missing_params` | `400` | `part-url` / `complete`: chybí `uploadId`, `key`, `partNumber` nebo `parts`. |
-| `invalid_key` | `400` | `part-url` / `complete`: `key` není ve tvaru `clips/<uuid>.mp4` nebo `.webm`. |
 | `invalid_part_number` | `400` | `part-url`: `partNumber` není celé číslo 1–10000. |
 | `invalid_parts` | `400` | `complete`: `parts` není seznam `{PartNumber, ETag}` (1–10000 položek, čísla 1–10000 bez opakování). |
 | `storage_error` | `502` | R2 nefunguje (start, presign). |
@@ -1058,7 +1057,7 @@ Poznámky:
 
 | Status | Význam |
 |---|---|
-| `400` | `missing_params`, `invalid_key`, `invalid_part_number` |
+| `400` | `missing_params`, `invalid_part_number` |
 | `401` | Nepřihlášený. |
 | `502` | `storage_error` |
 
@@ -1101,14 +1100,14 @@ Poznámky:
 
 | Status | Význam |
 |---|---|
-| `400` | `missing_params`, `invalid_key`, `invalid_parts`, `invalid_duration` |
+| `400` | `missing_params`, `invalid_parts`, `invalid_duration` |
 | `401` | Nepřihlášený. |
 | `500` | `internal_error` |
 | `502` | `upload_failed` |
 
 Co backend při complete udělá:
 
-- Ověří `key` a `parts` a seřadí je podle `PartNumber`. Do R2 pošle jen `PartNumber` a `ETag`.
+- Ověří `parts` a seřadí je podle `PartNumber`. Do R2 pošle jen `PartNumber` a `ETag`.
 - Spojí multipart upload v R2.
 - Přečte S3 metadata `original-filename` a `duration`.
 - Vytvoří klip v DB s výchozími hodnotami:
