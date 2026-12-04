@@ -41,7 +41,7 @@ const upAutotag = setupAutotagButton({
     const item = activeItem();
     if (!item) return null;
     if (!item.duration) return { error: tx("autotag.waitDuration") };
-    const { clipped_at: clippedAt } = clippedAtFromFile(item.file);
+    const { clipped_at: clippedAt } = clippedAtFromFile(item);
     if (!clippedAt) return { error: tx("autotag.noTime") };
     const end = new Date(clippedAt);
     const start = new Date(end.getTime() - item.duration * 1000);
@@ -232,6 +232,7 @@ function makeItem(file) {
     multipart: null, clipId: null, thumbDone: false, savedTags: "", savedSnap: null,
     error: null, warning: null, abort: null, tab: null,
     trim: null, // { start, end } v sekundách, jakmile uživatel sáhl na ořez
+    addedAt: Date.now(), recordedAt: null, // recordedAt = začátek záznamu z metadat MP4 (ms)
   };
 }
 
@@ -275,9 +276,9 @@ async function runItem(item) {
     if (!item.probed) {
       item.phase = tx("up.phase.reading");
       touch(item);
-      const info = await probeVideo(item.file);
+      const [info, recordedAt] = await Promise.all([probeVideo(item.file), mp4RecordedAt(item.file)]);
       if (signal.aborted) throw abortError();
-      Object.assign(item, { duration: info.duration, frameBlob: info.frame, probed: true });
+      Object.assign(item, { duration: info.duration, frameBlob: info.frame, recordedAt, probed: true });
       startItemGif(item);
       if (item.id === up.activeId) { renderUploadFile(item); renderUploadThumb(item); }
     }
@@ -323,12 +324,60 @@ async function runItem(item) {
   }
 }
 
-// Backend při dokončení uploadu nastaví clipped_at na „teď“. Datum změny souboru je blíž
-// tomu, kdy klip vznikl, takže ho pošleme (jen když dává smysl: ne v budoucnosti, ne před rokem 2000).
-function clippedAtFromFile(file) {
-  const t = Number(file?.lastModified);
-  if (!isFinite(t) || t < Date.UTC(2000, 0, 1) || t > Date.now() + 60000) return {};
-  return { clipped_at: new Date(t).toISOString() };
+// Kdy klip vznikl (clipped_at = konec záznamu; autotag počítá začátek = konec − délka).
+// Backend při dokončení uploadu nastaví clipped_at na „teď“, proto ho posíláme my:
+//  - datum změny souboru (PC: kdy se klip uložil),
+//  - ale Android při výběru z galerie hlásí jako datum změny okamžik výběru – pak je
+//    lepší čas z metadat MP4 (mvhd = začátek záznamu v UTC) + délka videa.
+const PICK_TIME_WINDOW = 5 * 60000; // datum změny tak blízko přidání souboru = nejspíš čas výběru
+function clippedAtFromFile(item) {
+  const ok = (t) => isFinite(t) && t >= Date.UTC(2000, 0, 1) && t <= Date.now() + 60000;
+  const modified = Number(item?.file?.lastModified);
+  const looksLikePickTime = !ok(modified) || Math.abs(item.addedAt - modified) < PICK_TIME_WINDOW;
+  if (looksLikePickTime && item.recordedAt) {
+    const end = item.recordedAt + (item.duration || 0) * 1000;
+    if (ok(end)) return { clipped_at: new Date(end).toISOString() };
+  }
+  return ok(modified) ? { clipped_at: new Date(modified).toISOString() } : {};
+}
+
+// Čas vytvoření z MP4/MOV (box moov → mvhd, sekundy od 1. 1. 1904 UTC). Čte jen
+// hlavičky boxů po kouscích, ne celý soubor. Cokoli neznámého → null.
+async function mp4RecordedAt(file) {
+  try {
+    const read = async (pos, len) => new DataView(await file.slice(pos, pos + len).arrayBuffer());
+    const box = async (pos, end) => {
+      if (pos + 8 > end) return null;
+      const h = await read(pos, 16);
+      let size = h.getUint32(0);
+      const type = String.fromCharCode(h.getUint8(4), h.getUint8(5), h.getUint8(6), h.getUint8(7));
+      let hdr = 8;
+      if (size === 1 && h.byteLength >= 16) { size = Number(h.getBigUint64(8)); hdr = 16; }
+      else if (size === 0) size = end - pos;
+      return size >= hdr ? { type, size, hdr } : null;
+    };
+    let pos = 0;
+    for (let i = 0; i < 64; i++) {
+      const b = await box(pos, file.size);
+      if (!b || (i === 0 && b.type !== "ftyp")) return null;
+      if (b.type === "moov") {
+        const end = Math.min(pos + b.size, file.size);
+        for (let p = pos + b.hdr, j = 0; j < 64; j++) {
+          const c = await box(p, end);
+          if (!c) return null;
+          if (c.type === "mvhd") {
+            const v = await read(p + c.hdr, 12);
+            const secs = v.getUint8(0) === 1 ? Number(v.getBigUint64(4)) : v.getUint32(4);
+            return secs ? Date.UTC(1904, 0, 1) + secs * 1000 : null;
+          }
+          p += c.size;
+        }
+        return null;
+      }
+      pos += b.size;
+    }
+  } catch { /* nečitelný soubor nebo jiný formát */ }
+  return null;
 }
 
 async function saveItem(item) {
@@ -344,7 +393,7 @@ async function saveItem(item) {
       method: "POST",
       body: JSON.stringify({
         public_id: item.clipId, title: item.title.trim(), description: item.description.trim() || null, can_be_public: item.isPublic,
-        ...clippedAtFromFile(item.file),
+        ...clippedAtFromFile(item),
         ...(item.trim ? { start_time: item.trim.start, end_time: item.trim.end } : {}),
       }),
     });
