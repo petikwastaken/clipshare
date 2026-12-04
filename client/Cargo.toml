@@ -1,0 +1,11 @@
+[workspace]
+members = ["daemon", "ui"]
+resolver = "2"
+
+# Small binary and low memory: the daemon runs all the time.
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

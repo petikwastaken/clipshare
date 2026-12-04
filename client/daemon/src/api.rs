@@ -1,0 +1,248 @@
+//! HTTP client for the Clipshare backend (API.md in the repo root).
+//! Created only while there is work to do and dropped afterwards.
+
+use std::time::Duration;
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug)]
+pub enum ApiError {
+    /// Token missing, revoked or expired. The client becomes unpaired.
+    Unauthorized,
+    /// Endpoint does not exist on this server (older backend).
+    NotFound,
+    Http(u16, String),
+    /// No connection, timeout, DNS, TLS. Retry later.
+    Network(String),
+    Parse(String),
+}
+
+impl std::fmt::Display for ApiError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ApiError::Unauthorized => write!(f, "unauthorized"),
+            ApiError::NotFound => write!(f, "not found"),
+            ApiError::Http(c, b) => write!(f, "HTTP {c}: {}", b.chars().take(200).collect::<String>()),
+            ApiError::Network(e) => write!(f, "network: {e}"),
+            ApiError::Parse(e) => write!(f, "parse: {e}"),
+        }
+    }
+}
+
+impl ApiError {
+    /// Errors worth retrying later (network, server 5xx, Cloudflare HTML).
+    pub fn is_temporary(&self) -> bool {
+        match self {
+            ApiError::Network(_) | ApiError::Parse(_) => true,
+            ApiError::Http(c, _) => *c >= 500 || *c == 429,
+            _ => false,
+        }
+    }
+}
+
+fn map_err(e: ureq::Error) -> ApiError {
+    match e {
+        ureq::Error::Status(401, _) => ApiError::Unauthorized,
+        ureq::Error::Status(404, _) => ApiError::NotFound,
+        ureq::Error::Status(code, resp) => ApiError::Http(code, resp.into_string().unwrap_or_default()),
+        ureq::Error::Transport(t) => ApiError::Network(t.to_string()),
+    }
+}
+
+pub struct Api {
+    base: String,
+    token: Option<String>,
+    agent: ureq::Agent,
+}
+
+// ---------- payloads ----------
+
+#[derive(Deserialize, Debug)]
+pub struct Me {
+    pub discord_uid: String,
+}
+
+/// Tag from `/api/autotag` (API.md 20.3). Only what the client needs.
+#[derive(Deserialize, Debug, Clone)]
+pub struct Tag {
+    pub id: i64,
+    pub label: String,
+    #[serde(default)]
+    pub category: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Tags {
+    tags: Vec<Tag>,
+}
+
+#[derive(Deserialize)]
+struct Exchange {
+    token: String,
+}
+
+#[derive(Deserialize)]
+struct ThumbKey {
+    key: String,
+}
+
+#[derive(Deserialize)]
+pub struct UploadStart {
+    #[serde(rename = "uploadId")]
+    pub upload_id: String,
+    pub key: String,
+}
+
+#[derive(Deserialize)]
+struct PartUrl {
+    url: String,
+}
+
+#[derive(Serialize)]
+struct Part<'a> {
+    #[serde(rename = "PartNumber")]
+    part_number: u32,
+    #[serde(rename = "ETag")]
+    etag: &'a str,
+}
+
+#[derive(Deserialize)]
+struct Complete {
+    clip_id: String,
+}
+
+#[derive(Serialize)]
+pub struct Edit<'a> {
+    pub public_id: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<&'a str>,
+    pub clipped_at: String,
+    pub can_be_public: bool,
+    pub start_time: f64,
+    pub end_time: f64,
+}
+
+impl Api {
+    pub fn new(base: &str, token: Option<String>) -> Api {
+        let agent = ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(10))
+            .timeout_read(Duration::from_secs(120))
+            .timeout_write(Duration::from_secs(120))
+            .user_agent(concat!("clipshare-client/", env!("CARGO_PKG_VERSION")))
+            .build();
+        Api { base: base.trim_end_matches('/').to_string(), token, agent }
+    }
+
+    fn req(&self, method: &str, path: &str) -> ureq::Request {
+        let r = self.agent.request(method, &format!("{}{}", self.base, path));
+        match &self.token {
+            Some(t) => r.set("Authorization", &format!("Bearer {t}")),
+            None => r,
+        }
+    }
+
+    fn post<B: Serialize, R: DeserializeOwned>(&self, path: &str, body: &B) -> Result<R, ApiError> {
+        let resp = self.req("POST", path).send_json(body).map_err(map_err)?;
+        resp.into_json::<R>().map_err(|e| ApiError::Parse(e.to_string()))
+    }
+
+    // ---------- login (client/docs/backend-zmeny.md) ----------
+
+    /// One-time code from the Discord login redirect -> long-lived desktop token.
+    pub fn exchange(&self, code: &str) -> Result<String, ApiError> {
+        let r: Exchange = self.post("/api/desktop/exchange", &serde_json::json!({ "code": code }))?;
+        Ok(r.token)
+    }
+
+    pub fn me(&self) -> Result<Me, ApiError> {
+        let resp = self.req("GET", "/api/me").call().map_err(map_err)?;
+        let v: serde_json::Value = resp.into_json().map_err(|e| ApiError::Parse(e.to_string()))?;
+        // `/api/me` nests the user; accept both shapes.
+        let uid = v["discord_uid"].as_str().or_else(|| v["user"]["discord_uid"].as_str()).or_else(|| v["user"]["id"].as_str());
+        uid.map(|u| Me { discord_uid: u.to_string() }).ok_or_else(|| ApiError::Parse("no discord_uid in /api/me".into()))
+    }
+
+    // ---------- auto-tagging (API.md 20.3) ----------
+
+    /// Tags for a clip from the bot's voice reports. Empty = the author was not
+    /// in voice (or the bot has no data), which means: no auto-upload.
+    pub fn autotag(&self, discord_uid: &str, start: &str, end: &str) -> Result<Vec<Tag>, ApiError> {
+        let r: Tags = self.post("/api/autotag", &serde_json::json!({ "discord_uid": discord_uid, "start": start, "end": end }))?;
+        Ok(r.tags)
+    }
+
+    // ---------- upload (existing backend, API.md section 8) ----------
+
+    pub fn upload_start(&self, filename: &str, duration: f64) -> Result<UploadStart, ApiError> {
+        self.post("/api/upload/start", &serde_json::json!({ "filename": filename, "duration": duration }))
+    }
+
+    pub fn part_url(&self, upload_id: &str, key: &str, part: u32) -> Result<String, ApiError> {
+        let r: PartUrl = self.post(
+            "/api/upload/part-url",
+            &serde_json::json!({ "uploadId": upload_id, "key": key, "partNumber": part }),
+        )?;
+        Ok(r.url)
+    }
+
+    /// PUT one part straight to R2 (no auth header). Returns the ETag.
+    pub fn put_part(&self, url: &str, data: &[u8]) -> Result<String, ApiError> {
+        let resp = self
+            .agent
+            .put(url)
+            .set("Content-Type", "video/mp4")
+            .send_bytes(data)
+            .map_err(map_err)?;
+        resp.header("ETag")
+            .map(|s| s.to_string())
+            .ok_or_else(|| ApiError::Parse("R2 did not return ETag".into()))
+    }
+
+    pub fn complete(&self, upload_id: &str, key: &str, etags: &[String]) -> Result<String, ApiError> {
+        let parts: Vec<Part> = etags
+            .iter()
+            .enumerate()
+            .map(|(i, e)| Part { part_number: i as u32 + 1, etag: e })
+            .collect();
+        let r: Complete = self.post(
+            "/api/upload/complete",
+            &serde_json::json!({ "uploadId": upload_id, "key": key, "parts": parts }),
+        )?;
+        Ok(r.clip_id)
+    }
+
+    pub fn edit(&self, e: &Edit) -> Result<(), ApiError> {
+        let _: serde_json::Value = self.post("/api/clip/edit", e)?;
+        Ok(())
+    }
+
+    pub fn set_tags(&self, public_id: &str, tag_ids: &[i64]) -> Result<(), ApiError> {
+        let _: serde_json::Value =
+            self.post("/api/clip/tags", &serde_json::json!({ "public_id": public_id, "tag_ids": tag_ids }))?;
+        Ok(())
+    }
+
+    // ---------- thumbnail (API.md 12) ----------
+
+    pub fn thumbnail(&self, public_id: &str, img: &[u8], ext: &str) -> Result<(), ApiError> {
+        let k: ThumbKey = self.post("/api/clip/thumbnail/url", &serde_json::json!({ "public_id": public_id, "ext": ext }))?;
+        let boundary = format!("----clipshare{}", crate::util::new_id());
+        let mut body = Vec::with_capacity(img.len() + 512);
+        for (name, value) in [("public_id", public_id), ("key", k.key.as_str())] {
+            body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").as_bytes());
+        }
+        body.extend_from_slice(
+            format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"thumb.{ext}\"\r\nContent-Type: image/{}\r\n\r\n", if ext == "gif" { "gif" } else { "jpeg" }).as_bytes(),
+        );
+        body.extend_from_slice(img);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        self.req("POST", "/api/clip/thumbnail")
+            .set("Content-Type", &format!("multipart/form-data; boundary={boundary}"))
+            .send_bytes(&body)
+            .map_err(map_err)?;
+        Ok(())
+    }
+}

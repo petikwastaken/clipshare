@@ -1,0 +1,122 @@
+//! Watches the clip folder with ReadDirectoryChangesW. The thread blocks in the
+//! kernel until something changes, so there is no polling.
+
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::Arc;
+use std::thread;
+
+use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Storage::FileSystem::{
+    CreateFileW, ReadDirectoryChangesW, FILE_ACTION_ADDED, FILE_ACTION_MODIFIED,
+    FILE_ACTION_RENAMED_NEW_NAME, FILE_FLAG_BACKUP_SEMANTICS, FILE_LIST_DIRECTORY,
+    FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE,
+    FILE_NOTIFY_INFORMATION, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+};
+use windows_sys::Win32::System::IO::CancelIoEx;
+
+use crate::detect::is_clip;
+use crate::msg;
+use crate::util::{self, w};
+
+pub struct Watcher {
+    handle: Arc<AtomicIsize>,
+}
+
+impl Watcher {
+    pub fn start(hwnd: usize, folder: PathBuf, ignore: Vec<PathBuf>) -> Option<Watcher> {
+        let wide = w(&folder.to_string_lossy());
+        let h = unsafe {
+            CreateFileW(
+                wide.as_ptr(),
+                FILE_LIST_DIRECTORY,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                FILE_FLAG_BACKUP_SEMANTICS,
+                std::ptr::null_mut(),
+            )
+        };
+        if h == INVALID_HANDLE_VALUE {
+            util::log(&format!("cannot watch {}", folder.display()));
+            return None;
+        }
+        let handle = Arc::new(AtomicIsize::new(h as isize));
+        let shared = handle.clone();
+        let _ = thread::Builder::new()
+            .name("watcher".into())
+            .stack_size(128 * 1024)
+            .spawn(move || run(hwnd, shared, folder, ignore));
+        Some(Watcher { handle })
+    }
+}
+
+impl Drop for Watcher {
+    fn drop(&mut self) {
+        // Wakes the blocked ReadDirectoryChangesW; the thread then closes the handle.
+        let h = self.handle.load(Ordering::SeqCst);
+        if h != 0 {
+            unsafe {
+                CancelIoEx(h as _, std::ptr::null());
+            }
+        }
+    }
+}
+
+fn run(hwnd: usize, handle: Arc<AtomicIsize>, folder: PathBuf, ignore: Vec<PathBuf>) {
+    let h = handle.load(Ordering::SeqCst);
+    // u32 buffer keeps the DWORD alignment that FILE_NOTIFY_INFORMATION needs.
+    let mut buf = vec![0u32; 16 * 1024];
+    let mut seen: HashSet<PathBuf> = HashSet::new();
+    let filter = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE;
+    loop {
+        let mut got: u32 = 0;
+        let ok = unsafe {
+            ReadDirectoryChangesW(
+                h as _,
+                buf.as_mut_ptr() as *mut _,
+                (buf.len() * 4) as u32,
+                1,
+                filter,
+                &mut got,
+                std::ptr::null_mut(),
+                None,
+            )
+        };
+        if ok == 0 {
+            break; // cancelled or folder removed
+        }
+        if got == 0 {
+            continue; // buffer overflow; changes were dropped
+        }
+        let base = buf.as_ptr() as *const u8;
+        let mut offset = 0usize;
+        loop {
+            let info = unsafe { &*(base.add(offset) as *const FILE_NOTIFY_INFORMATION) };
+            let name_len = info.FileNameLength as usize / 2;
+            let name = unsafe { std::slice::from_raw_parts(info.FileName.as_ptr(), name_len) };
+            let action = info.Action;
+            if action == FILE_ACTION_ADDED || action == FILE_ACTION_MODIFIED || action == FILE_ACTION_RENAMED_NEW_NAME {
+                let path = folder.join(String::from_utf16_lossy(name));
+                if is_clip(&path) && !ignore.iter().any(|i| path.starts_with(i)) {
+                    if seen.len() > 1024 {
+                        seen.clear();
+                    }
+                    if seen.insert(path.clone()) {
+                        msg::post(hwnd, msg::WM_CLIP_SEEN, path);
+                    }
+                }
+            }
+            if info.NextEntryOffset == 0 {
+                break;
+            }
+            offset += info.NextEntryOffset as usize;
+        }
+    }
+    handle.store(0, Ordering::SeqCst);
+    unsafe {
+        CloseHandle(h as _);
+    }
+    util::log(&format!("watcher stopped for {}", folder.display()));
+}

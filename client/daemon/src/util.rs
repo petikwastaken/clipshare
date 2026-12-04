@@ -1,0 +1,139 @@
+//! Small helpers: UTF-16 strings, paths, UTC time, logging.
+
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use windows_sys::Win32::System::Com::CoTaskMemFree;
+use windows_sys::Win32::UI::Shell::{FOLDERID_Videos, SHGetKnownFolderPath};
+
+/// Null-terminated UTF-16 for Win32 calls.
+pub fn w(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// Copy a string into a fixed UTF-16 buffer, truncating and null-terminating.
+pub fn copy_w(dst: &mut [u16], s: &str) {
+    let mut i = 0;
+    for c in s.encode_utf16() {
+        if i + 1 >= dst.len() {
+            break;
+        }
+        dst[i] = c;
+        i += 1;
+    }
+    if i < dst.len() {
+        dst[i] = 0;
+    }
+}
+
+pub fn from_w(buf: &[u16]) -> String {
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    String::from_utf16_lossy(&buf[..end])
+}
+
+fn env_dir(var: &str) -> PathBuf {
+    std::env::var_os(var).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// %APPDATA%\Clipshare (settings).
+pub fn config_dir() -> PathBuf {
+    let p = env_dir("APPDATA").join("Clipshare");
+    let _ = fs::create_dir_all(&p);
+    p
+}
+
+/// %LOCALAPPDATA%\Clipshare (queue, game list, logs).
+pub fn data_dir() -> PathBuf {
+    let p = env_dir("LOCALAPPDATA").join("Clipshare");
+    let _ = fs::create_dir_all(&p);
+    p
+}
+
+/// The user's Videos folder, also when it was moved to another drive.
+pub fn videos_dir() -> PathBuf {
+    unsafe {
+        let mut out: *mut u16 = std::ptr::null_mut();
+        let hr = SHGetKnownFolderPath(&FOLDERID_Videos, 0, std::ptr::null_mut(), &mut out);
+        if hr >= 0 && !out.is_null() {
+            let mut len = 0;
+            while *out.add(len) != 0 {
+                len += 1;
+            }
+            let s = String::from_utf16_lossy(std::slice::from_raw_parts(out, len));
+            CoTaskMemFree(out as *const _);
+            return PathBuf::from(s);
+        }
+        if !out.is_null() {
+            CoTaskMemFree(out as *const _);
+        }
+    }
+    env_dir("USERPROFILE").join("Videos")
+}
+
+pub fn now_unix() -> f64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+}
+
+pub fn system_time_unix(t: SystemTime) -> f64 {
+    t.duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+}
+
+/// Days since 1970-01-01 to (year, month, day). Howard Hinnant's algorithm.
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    let y = yoe as i64 + era * 400 + if m <= 2 { 1 } else { 0 };
+    (y, m, d)
+}
+
+/// ISO 8601 UTC, e.g. 2026-11-08T20:41:12Z.
+pub fn iso(unix: f64) -> String {
+    let secs = unix.floor() as i64;
+    let days = secs.div_euclid(86_400);
+    let rem = secs.rem_euclid(86_400);
+    let (y, m, d) = civil_from_days(days);
+    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, rem % 3600 / 60, rem % 60)
+}
+
+/// Short unique id for local queue entries.
+pub fn new_id() -> String {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static N: AtomicU32 = AtomicU32::new(0);
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    format!("{:x}-{:x}-{:x}", nanos, std::process::id(), N.fetch_add(1, Ordering::Relaxed))
+}
+
+/// Append one line to %LOCALAPPDATA%\Clipshare\logs\daemon.log. The file is not kept open.
+pub fn log(msg: &str) {
+    let dir = data_dir().join("logs");
+    let _ = fs::create_dir_all(&dir);
+    let path = dir.join("daemon.log");
+    if fs::metadata(&path).map(|m| m.len() > 1_000_000).unwrap_or(false) {
+        let _ = fs::rename(&path, dir.join("daemon.old.log"));
+    }
+    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = writeln!(f, "{} {}", iso(now_unix()), msg);
+    }
+    #[cfg(debug_assertions)]
+    eprintln!("{msg}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn iso_formats_known_dates() {
+        assert_eq!(iso(0.0), "1970-01-01T00:00:00Z");
+        assert_eq!(iso(1_778_272_872.0), "2026-05-08T20:41:12Z");
+        assert_eq!(iso(951_782_400.0), "2000-02-29T00:00:00Z");
+    }
+}

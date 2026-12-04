@@ -1,0 +1,84 @@
+//! User settings, stored as JSON in %APPDATA%\Clipshare\config.json.
+
+use std::fs;
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use crate::util;
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SourceKind {
+    Nvidia,
+    Medal,
+    SteelSeries,
+    Custom,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Source {
+    pub kind: SourceKind,
+    pub folder: PathBuf,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct Config {
+    /// API origin, chosen on first start (self-hosted instances use their own).
+    pub api_base: String,
+    /// Set after the Discord login (from `/api/me`); needed for `/api/autotag`.
+    pub discord_uid: Option<String>,
+    /// False until the user confirmed the server address in the window.
+    pub setup_done: bool,
+    pub source: Option<Source>,
+    /// Visibility for auto-uploaded clips. Public by default.
+    pub default_public: bool,
+    pub notify_summary: bool,
+    /// Unix seconds until which auto-upload is paused; 0 = not paused.
+    pub paused_until: u64,
+    /// Games the user added by hand (full exe paths), like Discord's "Registered
+    /// games". They count as games even when Discord's list does not know them.
+    pub custom_games: Vec<String>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            api_base: "https://api.clipshare.tech".into(),
+            discord_uid: None,
+            setup_done: false,
+            source: None,
+            default_public: true,
+            notify_summary: true,
+            paused_until: 0,
+            custom_games: Vec::new(),
+        }
+    }
+}
+
+impl Config {
+    fn path() -> PathBuf {
+        util::config_dir().join("config.json")
+    }
+
+    pub fn load() -> Config {
+        fs::read(Self::path())
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self) {
+        let path = Self::path();
+        let tmp = path.with_extension("json.tmp");
+        if let Ok(bytes) = serde_json::to_vec_pretty(self) {
+            if fs::write(&tmp, bytes).is_ok() {
+                let _ = fs::rename(&tmp, &path);
+            }
+        }
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.paused_until as f64 > util::now_unix()
+    }
+}

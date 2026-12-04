@@ -1,0 +1,190 @@
+//! Is a game running when a clip appears, and when does it end.
+//! Waiting for the end uses RegisterWaitForSingleObject: Windows wakes us when
+//! the process exits, without polling and without network.
+
+use std::ffi::c_void;
+
+use windows_sys::Win32::Foundation::{CloseHandle, BOOLEAN, HANDLE, HWND, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+};
+use windows_sys::Win32::System::Threading::{
+    OpenProcess, QueryFullProcessImageNameW, RegisterWaitForSingleObject, UnregisterWaitEx, INFINITE,
+    PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WT_EXECUTEONLYONCE,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+
+use crate::msg;
+use crate::games;
+use crate::util::{self, from_w};
+
+#[derive(Clone, Debug)]
+pub struct GameProc {
+    pub pid: u32,
+    pub exe: String,
+}
+
+/// Processes that are never "the game": recorders, overlays, the shell, and
+/// browsers and players (a clip saved while watching YouTube uploads right away).
+const NOT_GAMES: &[&str] = &[
+    "explorer.exe", "clipshare.exe", "clipshare-ui.exe", "medal.exe", "nvidia overlay.exe",
+    "nvidia app.exe", "steelseriesgg.exe", "steelseriesggclient.exe", "discord.exe",
+    "shellexperiencehost.exe", "searchhost.exe", "startmenuexperiencehost.exe", "applicationframehost.exe",
+    "chrome.exe", "msedge.exe", "firefox.exe", "opera.exe", "opera_gx.exe", "brave.exe", "vivaldi.exe",
+    "vlc.exe", "mpc-hc64.exe", "spotify.exe", "obs64.exe", "steamwebhelper.exe", "steam.exe",
+];
+
+pub fn processes() -> Vec<(u32, String)> {
+    let mut out = Vec::new();
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap == INVALID_HANDLE_VALUE {
+            return out;
+        }
+        let mut e: PROCESSENTRY32W = std::mem::zeroed();
+        e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        if Process32FirstW(snap, &mut e) != 0 {
+            loop {
+                out.push((e.th32ProcessID, from_w(&e.szExeFile).to_lowercase()));
+                if Process32NextW(snap, &mut e) == 0 {
+                    break;
+                }
+            }
+        }
+        CloseHandle(snap);
+    }
+    out
+}
+
+fn foreground() -> Option<(HWND, u32)> {
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null() {
+            return None;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        (pid != 0).then_some((hwnd, pid))
+    }
+}
+
+fn full_path(pid: u32) -> Option<String> {
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return None;
+        }
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len) != 0;
+        CloseHandle(h);
+        ok.then(|| String::from_utf16_lossy(&buf[..len as usize]).to_lowercase())
+    }
+}
+
+/// The game a new clip comes from. Nothing here looks at fullscreen:
+/// 0. a running game the user added by hand (`custom`, full exe paths),
+/// 1. a running process on Discord's game list (`games.rs`, the same list the
+///    Discord app detects games with), the foreground one first,
+/// 2. otherwise the app in the foreground when the clip file appears (the clip
+///    hotkey is pressed in the game), unless it is a browser, player, launcher...
+///    So a game Discord does not know still holds the uploads until it ends.
+/// Which game it is does not matter here: the Discord bot reports that to the
+/// backend. The client only needs the process to know when the game ends.
+pub fn detect(custom: &[String]) -> Option<GameProc> {
+    let procs = processes();
+    let fg = foreground().map(|(_, pid)| pid);
+    let list = games::load();
+    let custom: Vec<String> = custom.iter().map(|p| p.to_lowercase().replace('\\', "/")).collect();
+    let mut found: Vec<GameProc> = procs
+        .iter()
+        .filter(|(pid, exe)| {
+            // cheap name check first, the full path only for candidates
+            (games::matches(&custom, exe, None) && games::matches(&custom, exe, full_path(*pid).as_deref()))
+                || (!NOT_GAMES.contains(&exe.as_str())
+                    && games::matches(&list, exe, None)
+                    && games::matches(&list, exe, full_path(*pid).as_deref()))
+        })
+        .map(|(pid, exe)| GameProc { pid: *pid, exe: exe.clone() })
+        .collect();
+    if let Some(i) = found.iter().position(|g| Some(g.pid) == fg) {
+        return Some(found.swap_remove(i));
+    }
+    if !found.is_empty() {
+        return Some(found.swap_remove(0));
+    }
+    let pid = fg?;
+    let exe = procs.into_iter().find(|(p, _)| *p == pid).map(|(_, e)| e)?;
+    (!NOT_GAMES.contains(&exe.as_str())).then_some(GameProc { pid, exe })
+}
+
+pub fn is_running(g: &GameProc) -> bool {
+    processes().iter().any(|(p, e)| *p == g.pid && *e == g.exe)
+}
+
+struct Ctx {
+    hwnd: usize,
+    pid: u32,
+}
+
+/// A registered wait for one game process.
+pub struct ExitWait {
+    process: HANDLE,
+    wait: HANDLE,
+    ctx: *mut Ctx,
+}
+
+unsafe extern "system" fn on_exit(ctx: *mut c_void, _timed_out: BOOLEAN) {
+    let c = &*(ctx as *const Ctx);
+    msg::post_plain(c.hwnd, msg::WM_GAME_ENDED, c.pid as usize);
+}
+
+/// `None` when the process cannot be opened (for example anti-cheat protection);
+/// the caller then falls back to foreground-window events.
+pub fn wait_for_exit(hwnd: HWND, pid: u32) -> Option<ExitWait> {
+    unsafe {
+        let process = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            util::log(&format!("cannot open game process {pid}, using foreground fallback"));
+            return None;
+        }
+        let ctx = Box::into_raw(Box::new(Ctx { hwnd: hwnd as usize, pid }));
+        let mut wait: HANDLE = std::ptr::null_mut();
+        let ok = RegisterWaitForSingleObject(
+            &mut wait,
+            process,
+            Some(on_exit),
+            ctx as *const c_void,
+            INFINITE,
+            WT_EXECUTEONLYONCE,
+        );
+        if ok == 0 {
+            drop(Box::from_raw(ctx));
+            CloseHandle(process);
+            return None;
+        }
+        Some(ExitWait { process, wait, ctx })
+    }
+}
+
+impl Drop for ExitWait {
+    fn drop(&mut self) {
+        unsafe {
+            // Blocks until a running callback has finished, then it is safe to free ctx.
+            UnregisterWaitEx(self.wait, INVALID_HANDLE_VALUE);
+            CloseHandle(self.process);
+            drop(Box::from_raw(self.ctx));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Uses the downloaded Discord list: `cargo test -- --ignored detect_now`.
+    #[test]
+    #[ignore]
+    fn detect_now() {
+        crate::games::refresh_if_old();
+        println!("{} games, detect now: {:?}", crate::games::load().len(), super::detect(&[]));
+    }
+}

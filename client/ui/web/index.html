@@ -1,0 +1,754 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clipshare</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Onest:wght@400;500;600;700&display=swap">
+<style>
+/* Desktop window. Dark brand look from clipshare.tech; the clip thumbnail sits on the
+   right of each row and dissolves into the surface with a grain fade. */
+:root {
+  --primary: #6A3EFF; --primary-hover: #7A55FF; --primary-soft: #251B43; --primary-tint: #C2B2FF;
+  --accent: #F2EA00; --bg: #101113; --sidebar: #15151C; --surface: #1B1B24; --elevated: #24242F;
+  --border: #363642; --border-hover: #4A4659; --text: #F5F4F8; --text2: #B7B5C5; --muted: #9694A5;
+  --success: #42D9A0; --success-bg: #15352C; --info: #5AA9FF; --danger: #FF6B7A;
+  --font-sans: "Onest", "Segoe UI", system-ui, sans-serif; --font-mono: "IBM Plex Mono", Consolas, monospace;
+  --spring: cubic-bezier(.34, 1.56, .64, 1); --smooth: cubic-bezier(.2, 0, 0, 1);
+  --noise: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); font: 14px/1.45 var(--font-sans); overflow: hidden; user-select: none; }
+button { font: inherit; color: inherit; cursor: pointer; }
+input, textarea { user-select: text; }
+:focus-visible { outline: 2px solid #B7A4FF; outline-offset: 2px; }
+[hidden] { display: none !important; }
+#app { height: 100%; display: flex; flex-direction: column; }
+
+/* header */
+.status { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--sidebar); }
+.ico { width: 32px; height: 32px; flex: none; border-radius: 9px; background: #1d1d1b; display: grid; place-items: center; position: relative; }
+.ico svg { width: 22px; height: 22px; }
+.status .txt { flex: 1 1 200px; min-width: 0; }
+.status .txt b { display: block; font-size: 14px; font-weight: 600; }
+.status .txt span { color: var(--text2); font-size: 12.5px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.tabs { display: inline-flex; background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 2px; }
+.tabs button { background: none; border: 0; padding: 5px 12px; border-radius: 7px; color: var(--text2); font-weight: 500; transition: background .2s, color .2s; }
+.tabs button[aria-selected="true"] { background: var(--primary); color: #fff; }
+.main { flex: 1; overflow-y: auto; }
+.pad { padding: 14px 16px 24px; }
+.banner { margin: 12px 16px 0; padding: 10px 14px; border-radius: 10px; background: #3a1a21; border: 1px solid #6b2a35; color: #ffd3d9; display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+
+/* buttons, toggles */
+.btn { border: 1px solid var(--border); background: var(--elevated); border-radius: 8px; padding: 7px 12px; font-weight: 500; transition: transform .18s var(--spring), background .12s, border-color .12s, box-shadow .2s; }
+.btn:hover { border-color: var(--border-hover); background: #2c2c39; transform: translateY(-1px); }
+.btn:active { transform: scale(.96); }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.btn.primary:hover { background: var(--primary-hover); box-shadow: 0 6px 20px rgba(106,62,255,.5); }
+.btn.ghost { background: none; }
+.btn.small { padding: 4px 10px; font-size: 12.5px; }
+.btn.lg { padding: 11px 16px; font-size: 15px; }
+.btn.danger { color: var(--danger); }
+.btn.ok { background: var(--success-bg); border-color: var(--success); color: var(--success); }
+.btn:disabled { opacity: .5; pointer-events: none; }
+.lnk { background: none; border: 0; padding: 0; color: var(--primary-tint); text-decoration: underline; font: inherit; }
+.lnk:hover { color: var(--text); }
+.tog { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; }
+.tog input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.tog i { width: 38px; height: 22px; border-radius: 99px; background: var(--border); position: relative; transition: background .15s; flex: none; }
+.tog i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .32s var(--spring); }
+.tog input:checked + i { background: var(--primary); }
+.tog input:checked + i::after { transform: translateX(16px); }
+.tog input:focus-visible + i { outline: 2px solid #B7A4FF; outline-offset: 2px; }
+select, .inp, textarea { background: var(--elevated); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font: inherit; }
+
+/* queue */
+.sec { margin-bottom: 18px; }
+.sec h2 { display: flex; align-items: center; gap: 8px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+.n { font-family: var(--font-mono); background: var(--elevated); color: var(--text2); border-radius: 99px; padding: 1px 8px; letter-spacing: 0; }
+.n.hot { background: var(--accent); color: #101113; animation: ping 1.8s ease-out infinite; }
+.secsub { margin: -4px 0 8px; font-size: 12.5px; color: var(--muted); }
+.list { display: grid; gap: 8px; }
+.clip { position: relative; min-height: 84px; padding: 12px 300px 12px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); overflow: hidden; cursor: pointer; isolation: isolate; transition: border-color .15s, transform .28s var(--spring), box-shadow .28s; }
+.clip:hover { border-color: var(--primary); transform: translateY(-2px); box-shadow: 0 10px 28px rgba(0,0,0,.35); }
+.thw { position: absolute; right: 0; top: 0; bottom: 0; width: 300px; z-index: -1; -webkit-mask-image: linear-gradient(to left, #000 0, #000 45%, transparent 100%); background: var(--elevated); }
+.thw video { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .7s var(--smooth); transform-origin: right center; }
+.clip:hover .thw video { transform: scale(1.07); }
+.thw::after { content: ""; position: absolute; inset: 0; background-image: var(--noise); opacity: .45; mix-blend-mode: soft-light; pointer-events: none; }
+.clip h3 { margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; text-shadow: 0 1px 6px rgba(0,0,0,.55); }
+.clip h3.untitled { font-weight: 400; font-style: italic; color: var(--text2); }
+.line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 4px; }
+.time { font: 400 12px var(--font-mono); color: var(--text2); margin-right: 4px; }
+.stat { position: absolute; top: 10px; right: 14px; font: 500 12px var(--font-mono); color: var(--info); text-shadow: 0 1px 6px rgba(0,0,0,.9); }
+.stat.q { color: var(--text2); }
+.acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.08); }
+.bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--info), #a9d6ff, var(--info)); background-size: 200% 100%; animation: shine 1.8s linear infinite; transition: width .4s; }
+.t { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; padding: 1px 9px; border-radius: 99px; white-space: nowrap; }
+.t button { background: none; border: 0; padding: 0 0 0 2px; opacity: .75; font-size: 13px; line-height: 1; }
+.empty { border: 1px dashed var(--border); border-radius: 12px; padding: 28px 18px; text-align: center; color: var(--text2); }
+.empty b { display: block; color: var(--text); font-size: 15px; margin-bottom: 4px; }
+
+/* settings */
+.set { display: grid; gap: 16px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+.card > h2 { font-size: 15px; margin: 0; padding: 14px 16px 4px; }
+.card > p { margin: 0; padding: 0 16px 8px; color: var(--text2); font-size: 13px; }
+.row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 16px; border-top: 1px solid var(--border); }
+.row .l { flex: 1 1 240px; min-width: 0; }
+.row .l b { font-weight: 500; display: block; }
+.row .l span { color: var(--text2); font-size: 12.5px; }
+.path { font-family: var(--font-mono); font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+
+/* onboarding */
+.onb { position: relative; overflow: hidden; isolation: isolate; height: 100%; display: flex; flex-direction: column; background: color-mix(in srgb, var(--c, #6A3EFF) 7%, var(--bg)); }
+.onb::before, .onb::after { content: ""; position: absolute; width: 820px; height: 820px; right: -280px; top: -300px; pointer-events: none; animation: bloom 1.1s var(--smooth) backwards, float 14s ease-in-out infinite alternate; }
+.onb::before { z-index: -2; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--c, #6A3EFF) 46%, transparent) 0%, color-mix(in srgb, var(--c, #6A3EFF) 38%, transparent) 42%, transparent 70%); }
+.onb::after { z-index: -1; background-image: var(--noise); mix-blend-mode: overlay; opacity: .55; -webkit-mask-image: radial-gradient(circle, #000 0, #000 36%, transparent 68%); }
+.pbar { height: 6px; background: var(--elevated); flex: none; }
+.pbar i { display: block; height: 100%; background: var(--accent); border-radius: 0 99px 99px 0; transition: width .8s var(--smooth); position: relative; overflow: hidden; }
+.pbar i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255,255,255,.65), transparent); animation: sweep 2.2s ease-in-out infinite; }
+.stage { margin: auto; width: 100%; max-width: 540px; padding: 32px; display: grid; gap: 14px; justify-items: start; overflow-y: auto; }
+.stage h2 { font-size: 1.5rem; margin: 0; letter-spacing: -0.02em; text-wrap: balance; }
+.stage p { color: var(--text2); margin: 0; font-size: 14.5px; }
+.stage > * { animation: rise .6s var(--smooth) backwards; }
+.stage > :nth-child(2) { animation-delay: .07s; } .stage > :nth-child(3) { animation-delay: .14s; } .stage > :nth-child(4) { animation-delay: .21s; } .stage > :nth-child(5) { animation-delay: .28s; }
+.detected { display: flex; gap: 16px; align-items: center; width: 100%; padding: 18px; border-radius: 14px; border: 1px solid var(--c); background: color-mix(in srgb, var(--c) 16%, var(--surface)); animation: popin .65s var(--spring) .16s backwards !important; }
+.mark { width: 56px; height: 56px; border-radius: 12px; background: var(--c); color: #101113; display: grid; place-items: center; font: 800 26px var(--font-sans); flex: none; transition: transform .35s var(--spring); }
+.detected:hover .mark { transform: rotate(-7deg) scale(1.1); }
+.detected b { display: block; font-size: 17px; }
+.picks { display: grid; gap: 10px; width: 100%; }
+.pickc { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); text-align: left; transition: transform .25s var(--spring), border-color .12s, background .12s; }
+.pickc:hover { border-color: var(--c); background: color-mix(in srgb, var(--c) 16%, var(--surface)); transform: translateX(5px); }
+.pickc .mark { width: 40px; height: 40px; font-size: 20px; border-radius: 10px; }
+.pickc .sub { color: var(--muted); font-size: 12px; display: block; }
+.custom { display: flex; gap: 8px; width: 100%; }
+.custom .inp { flex: 1; }
+.code { font: 500 24px var(--font-mono); letter-spacing: .12em; }
+.spin { width: 14px; height: 14px; border: 2px solid var(--border-hover); border-top-color: var(--accent); border-radius: 50%; animation: sp 1s linear infinite; display: inline-block; vertical-align: -2px; margin-right: 8px; }
+.hint { font-size: 12px; color: var(--muted); }
+
+/* editor */
+#drawerHost { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
+#drawerHost > * { pointer-events: auto; }
+.scrim { position: absolute; inset: 0; background: rgba(8,8,10,.6); animation: fadein .22s var(--smooth) backwards; }
+.drawer { position: absolute; top: 0; right: 0; bottom: 0; width: min(440px, 100%); background: var(--sidebar); border-left: 1px solid var(--border); display: flex; flex-direction: column; animation: drawer .42s var(--spring) backwards; }
+.dh { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; }
+.editing { display: inline-flex; gap: 6px; align-items: center; background: var(--primary-soft); color: var(--primary-tint); border: 1px solid #3b2d6e; border-radius: 99px; padding: 3px 12px; font-size: 12.5px; font-weight: 600; }
+.x { background: none; border: 0; font-size: 20px; color: var(--text2); padding: 4px 8px; border-radius: 6px; }
+.x:hover { background: var(--elevated); color: var(--text); }
+.db { flex: 1; overflow-y: auto; padding: 0 16px 16px; display: grid; gap: 14px; align-content: start; }
+.db > * { animation: rise .5s var(--smooth) backwards; }
+.db > :nth-child(2) { animation-delay: .04s; } .db > :nth-child(3) { animation-delay: .08s; } .db > :nth-child(4) { animation-delay: .12s; } .db > :nth-child(5) { animation-delay: .16s; }
+.prev { position: relative; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); background: #000; }
+.prev video { width: 100%; height: 100%; display: block; }
+.prev .play { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: 48px; height: 48px; border-radius: 50%; background: rgba(16,17,19,.7); border: 1px solid rgba(255,255,255,.3); font-size: 18px; padding-left: 3px; transition: transform .25s var(--spring), background .15s, opacity .2s; }
+.prev .play:hover { background: var(--primary); transform: scale(1.12); }
+.prev.playing .play { opacity: 0; }
+.prev.playing:hover .play { opacity: 1; }
+.tl { position: relative; height: 40px; border-radius: 8px; overflow: hidden; background: repeating-linear-gradient(90deg, rgba(255,255,255,.06) 0 1px, transparent 1px 36px), var(--elevated); border: 1px solid var(--border); }
+.tl .dim { position: absolute; top: 0; bottom: 0; background: rgba(10,10,14,.75); pointer-events: none; }
+.tl .sel { position: absolute; top: 0; bottom: 0; border-top: 2px solid var(--accent); border-bottom: 2px solid var(--accent); pointer-events: none; }
+.tl .head { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; box-shadow: 0 0 6px rgba(0,0,0,.7); pointer-events: none; }
+.tl input[type=range] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; background: none; -webkit-appearance: none; appearance: none; pointer-events: none; }
+.tl input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; pointer-events: auto; width: 12px; height: 40px; background: var(--accent); border-radius: 3px; cursor: ew-resize; }
+.tl input[type=range]::-webkit-slider-runnable-track { background: none; }
+.trimtxt { display: flex; justify-content: space-between; align-items: center; gap: 8px; font: 400 12.5px var(--font-mono); color: var(--text2); }
+.lbl { display: block; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 6px; }
+.inp.title { width: 100%; font-size: 19px; font-weight: 600; background: none; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; padding: 4px 0; }
+.inp.title:focus { border-bottom-color: var(--primary); outline: none; }
+textarea { width: 100%; resize: vertical; min-height: 72px; }
+.tagrow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.dashed { background: none; border: 1px dashed var(--border-hover); border-radius: 99px; padding: 1px 12px; font-size: 12.5px; color: var(--text2); }
+.dashed:hover { color: var(--text); border-color: var(--primary); }
+.picker { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px; display: grid; gap: 10px; margin-top: 8px; }
+.picker .inp { width: 100%; }
+.plist { display: flex; flex-wrap: wrap; gap: 6px; max-height: 128px; overflow-y: auto; }
+.plist button { border: 0; border-radius: 99px; padding: 4px 12px; font-size: 12.5px; font-weight: 500; }
+.plist button[aria-pressed="true"] { outline: 2px solid #fff; outline-offset: 1px; }
+.vis2 { display: inline-flex; gap: 8px; }
+.vis2 button { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 7px 14px; font-weight: 500; color: var(--text2); }
+.vis2 button[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-soft); color: var(--text); }
+.err { color: var(--danger); font-size: 12.5px; }
+.df { padding: 12px 16px; border-top: 1px solid var(--border); display: grid; gap: 8px; }
+.df .btns { display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; }
+.kbd { font: 400 11px var(--font-mono); background: var(--elevated); border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px; color: var(--text2); }
+.df .hint { text-align: center; }
+
+/* feedback */
+#fx { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 30; }
+.cf { position: absolute; width: 7px; height: 11px; border-radius: 2px; animation: confetti 1.15s var(--smooth) forwards; }
+.tmsg { position: absolute; left: 50%; bottom: 22px; transform: translate(-50%, 0); background: var(--elevated); border: 1px solid var(--success); padding: 9px 18px; border-radius: 99px; font-weight: 500; box-shadow: 0 10px 30px rgba(0,0,0,.5); white-space: nowrap; animation: toastin .45s var(--spring) backwards; transition: opacity .3s, transform .3s; }
+.tmsg.bad { border-color: var(--danger); }
+.tmsg.out { opacity: 0; transform: translate(-50%, 10px); }
+.enter .clip, .enter .card, .enter .sec > h2 { animation: rise .5s var(--smooth) backwards; animation-delay: calc(var(--i, 0) * 40ms); }
+.clip.pop { animation: popcard .6s var(--spring) backwards, glow .95s ease-out .1s backwards; }
+.t.popin { animation: popin .42s var(--spring) backwards; }
+.ico.pulse { animation: breathe 1.6s ease-in-out infinite; }
+.ico.pulse::after { content: ""; position: absolute; inset: 0; border-radius: inherit; border: 2px solid var(--info); animation: ripple 1.6s ease-out infinite; }
+
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+@keyframes popin { 0% { opacity: 0; transform: scale(.6); } 60% { opacity: 1; transform: scale(1.1); } }
+@keyframes popcard { 0% { opacity: .2; transform: scale(.94) translateY(10px); } }
+@keyframes breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.1); } }
+@keyframes ripple { from { opacity: .7; transform: scale(1); } to { opacity: 0; transform: scale(1.8); } }
+@keyframes float { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-30px, 26px, 0); } }
+@keyframes bloom { from { opacity: 0; scale: .7; } }
+@keyframes shine { to { background-position: -200% 0; } }
+@keyframes sweep { from { transform: translateX(-120%); } to { transform: translateX(220%); } }
+@keyframes glow { from { box-shadow: 0 0 0 0 rgba(66,217,160,.75); } to { box-shadow: 0 0 0 20px rgba(66,217,160,0); } }
+@keyframes ping { from { box-shadow: 0 0 0 0 rgba(242,234,0,.7); } to { box-shadow: 0 0 0 9px rgba(242,234,0,0); } }
+@keyframes confetti { 0% { opacity: 1; transform: translate(0, 0) rotate(0); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), calc(var(--dy) + 70px)) rotate(var(--r)); } }
+@keyframes toastin { from { opacity: 0; transform: translate(-50%, 16px) scale(.94); } }
+@keyframes fadein { from { opacity: 0; } }
+@keyframes drawer { from { transform: translateX(44px); opacity: 0; } }
+@keyframes sp { to { transform: rotate(360deg); } }
+html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: .001ms !important; }
+
+@media (max-width: 600px) {
+  .clip { padding-right: 130px; }
+  .thw { width: 190px; }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="logo" viewBox="0 0 85 85">
+    <path fill="#fff" d="M56.7,70.9c0,7.8-5.7,14.2-12.8,14.2s-12.8-6.4-12.8-14.2-7-14.2-15.6-14.2S0,50.3,0,42.5s7-14.2,15.6-14.2,15.6-6.3,15.6-14.2S36.9,0,43.9,0s12.8,6.3,12.8,14.2-5.7,14.2-12.8,14.2-12.8,6.3-12.8,14.2,5.7,14.2,12.8,14.2,12.8,6.4,12.8,14.2Z"/>
+    <circle cx="70.9" cy="42.5" r="14.2" fill="var(--dot, #F2EA00)"/>
+  </symbol>
+</svg>
+<div id="app"></div>
+<div id="drawerHost"></div>
+<div id="fx"></div>
+
+<script>
+(function () {
+  'use strict';
+  var T = window.__TAURI__;
+  var invoke = T.core.invoke;
+  var fileSrc = T.core.convertFileSrc;
+
+  var PART = 8 * 1024 * 1024;
+  var COLORS = { gray: '#8a8899', yellow: '#F2EA00', blue: '#5AA9FF', red: '#FF6B7A' };
+  var SOURCES = {
+    Nvidia: { name: 'NVIDIA ShadowPlay', color: '#76B900', mark: 'N' },
+    Medal: { name: 'Medal.tv', color: '#FFB400', mark: 'M' },
+    SteelSeries: { name: 'SteelSeries Moments', color: '#FF5200', mark: 'S' },
+    Custom: { name: 'Vlastní složka', color: '#6A3EFF', mark: '+' }
+  };
+
+  var S = {
+    data: null, view: 'queue', onb: null, pick: false, pairing: false, sig: '', fresh: true,
+    tags: [], tagErr: null, edit: null, draft: null, picker: false, ring: null, prevStates: {}
+  };
+  var videoCache = new Map();
+
+  function $(s, r) { return (r || document).querySelector(s); }
+  function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function logo(color) { return '<svg style="--dot:' + color + '"><use href="#logo"/></svg>'; }
+  function fmt(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
+  function klipy(n) { return n === 1 ? '1 klip' : n < 5 ? n + ' klipy' : n + ' klipů'; }
+  function when(unix) {
+    var d = new Date(unix * 1000), now = new Date();
+    var hm = d.toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' });
+    var day = Math.round((new Date(now.toDateString()) - new Date(d.toDateString())) / 86400000);
+    if (day === 0) return 'Dnes ' + hm;
+    if (day === 1) return 'Včera ' + hm;
+    return d.toLocaleDateString('cs-CZ', { day: 'numeric', month: 'numeric' }) + ' ' + hm;
+  }
+  function cmd(c) { return invoke('daemon', { cmd: c }).catch(function (e) { toast(String(e), true); }); }
+
+  // ---------- motion setting (per window, stored locally) ----------
+  function motion() { try { return localStorage.getItem('motion') || 'on'; } catch (e) { return 'on'; } }
+  function applyMotion() {
+    var m = motion();
+    document.documentElement.classList.toggle('calm', m === 'off' || (m === 'system' && matchMedia('(prefers-reduced-motion: reduce)').matches));
+  }
+
+  // ---------- state ----------
+  function clips() { return (S.data && S.data.queue && S.data.queue.clips) || []; }
+  function clipById(id) { return clips().filter(function (c) { return c.id === id; })[0]; }
+  function tagsOf(c) { return c.user_tags || c.tag_ids || []; }
+  function tagById(id) { return S.tags.filter(function (t) { return t.id === id; })[0]; }
+  function isPaused() { return S.data && S.data.config.paused_until * 1000 > Date.now(); }
+  function untagged() { return clips().filter(function (c) { return c.state === 'Done' && !c.title; }); }
+
+  function trayState() {
+    var d = S.data, cs = clips();
+    if (!d.paired) return ['gray', 'Nepřihlášeno', 'Přihlas se přes Discord, aby se klipy mohly nahrávat.'];
+    if (!d.config.source) return ['red', 'Nenašli jsme složku s klipy', 'Vyber záznamový program v nastavení.'];
+    var failed = cs.filter(function (c) { return c.state === 'Failed'; }).length;
+    if (failed) return ['red', klipy(failed) + ' se nepodařilo nahrát', 'Zkus je nahrát znovu.'];
+    if (isPaused()) {
+      var until = new Date(d.config.paused_until * 1000).toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' });
+      return ['gray', 'Autoupload je pozastavený', 'Do ' + until + '. Nové klipy počkají ve frontě.'];
+    }
+    var up = cs.filter(function (c) { return c.state === 'Uploading' || (c.state === 'Ready' && c.decision === 'Upload'); }).length;
+    if (up) return ['blue', 'Nahrávám ' + klipy(up), 'Po dokončení dostaneš jedno souhrnné oznámení.'];
+    var wait = cs.filter(function (c) { return c.state === 'WaitingGame' || c.state === 'Finalizing'; });
+    if (wait.length) return ['yellow', 'Čekám na konec hry', 'Klipy se nahrají samy, až hru vypneš.'];
+    return ['yellow', 'Vše připraveno', 'Nové klipy se nahrají po skončení hry.'];
+  }
+
+  // ---------- rendering ----------
+  function render() {
+    var app = $('#app');
+    if (!S.data) { app.innerHTML = ''; return; }
+    var needOnb = !S.data.config.source || !S.data.paired;
+    if (S.onb === null && needOnb) S.onb = 0;
+    if (S.onb !== null) { app.innerHTML = viewOnboarding(); afterOnboarding(); return; }
+    var st = trayState();
+    app.innerHTML =
+      '<div class="status"><div class="ico' + (st[0] === 'blue' ? ' pulse' : '') + '">' + logo(COLORS[st[0]]) + '</div>' +
+      '<div class="txt"><b>' + esc(st[1]) + '</b><span>' + esc(st[2]) + '</span></div>' +
+      '<div class="actions">' +
+      (S.data.paired ? '<label class="tog" title="Autoupload"><input type="checkbox" id="autoTog"' + (isPaused() ? '' : ' checked') + '><i></i><span>Autoupload</span></label>' : '') +
+      '<div class="tabs" role="tablist"><button data-view="queue" aria-selected="' + (S.view === 'queue') + '">Fronta</button><button data-view="settings" aria-selected="' + (S.view === 'settings') + '">Nastavení</button></div>' +
+      '</div></div>' +
+      (S.data.daemon ? '' : '<div class="banner"><span>Clipshare na pozadí neběží, klipy se teď nesledují.</span><button class="btn small" data-act="startDaemon">Spustit</button></div>') +
+      '<div class="main" id="main"><div class="pad' + (S.fresh ? ' enter' : '') + '">' + (S.view === 'settings' ? viewSettings() : viewQueue()) + '</div></div>';
+    S.fresh = false;
+    $$('.clip, .card, .sec > h2').forEach(function (el, i) { el.style.setProperty('--i', Math.min(i, 16)); });
+    attachVideos();
+  }
+
+  function attachVideos() {
+    $$('.thw[data-path]').forEach(function (box) {
+      var p = box.dataset.path, v = videoCache.get(p);
+      if (!v) {
+        v = document.createElement('video');
+        v.muted = true; v.preload = 'metadata'; v.playsInline = true;
+        v.src = fileSrc(p) + '#t=1';
+        videoCache.set(p, v);
+      }
+      box.appendChild(v);
+    });
+  }
+
+  function tagChip(id, removable, pop) {
+    var t = tagById(id);
+    if (!t) return '';
+    return '<span class="t' + (pop ? ' popin' : '') + '" style="background:' + t.background_color + ';color:' + t.text_color + '">' + esc(t.label) +
+      (removable ? '<button data-rmtag="' + id + '" aria-label="Odebrat tag ' + esc(t.label) + '">✕</button>' : '') + '</span>';
+  }
+
+  function progress(c) {
+    if (!c.upload || !c.size) return 0;
+    return Math.min(99, Math.round(c.upload.etags.length * PART / c.size * 100));
+  }
+
+  function clipRow(c) {
+    var stat = '', extra = '', acts = [];
+    var pn = '<button class="btn primary small" data-edit="' + c.id + '">Pojmenovat a otagovat</button>';
+    if (c.state === 'Uploading') {
+      var pct = progress(c);
+      stat = '<span class="stat" data-pct="' + c.id + '">' + pct + ' %</span>';
+      extra = '<div class="bar"><i data-bar="' + c.id + '" style="width:' + pct + '%"></i></div>';
+    } else if (c.state === 'Ready' && c.decision === 'Upload') {
+      stat = '<span class="stat q">ve frontě</span>';
+    }
+    if (c.state === 'Manual') {
+      acts.push(c.title ? '<button class="btn primary small" data-act="upload" data-id="' + c.id + '">Nahrát</button>' : pn,
+        c.title ? '' : '<button class="btn small" data-act="upload" data-id="' + c.id + '">Nahrát hned</button>');
+      acts.push('<button class="btn ghost small" data-act="ignore" data-id="' + c.id + '">Ignorovat</button>');
+    } else if (c.state === 'Failed') {
+      acts.push('<button class="btn primary small" data-act="upload" data-id="' + c.id + '">Zkusit znovu</button>', '<button class="btn ghost small" data-act="ignore" data-id="' + c.id + '">Ignorovat</button>');
+    } else if (c.state === 'Done') {
+      if (!c.title) acts.push(pn);
+      if (c.public_id) acts.push('<button class="btn small" data-act="copy" data-id="' + c.id + '">Kopírovat odkaz</button>');
+    } else if (!c.title) {
+      acts.push(pn);
+    }
+    var title = c.title ? '<h3>' + esc(c.title) + '</h3>' : '<h3 class="untitled">Bez názvu</h3>';
+    return '<div class="clip" tabindex="0" role="button" data-edit="' + c.id + '" data-id="' + c.id + '">' +
+      '<div class="thw" data-path="' + esc(c.path) + '"></div>' + stat +
+      '<div>' + title + '<div class="line"><span class="time">' + when(c.end_unix) + '</span>' +
+      tagsOf(c).map(function (id) { return tagChip(id); }).join('') + '</div>' +
+      (acts.filter(Boolean).length ? '<div class="acts">' + acts.join('') + '</div>' : '') + '</div>' + extra + '</div>';
+  }
+
+  function section(title, list, sub, hot) {
+    if (!list.length) return '';
+    return '<div class="sec"><h2>' + title + ' <span class="n' + (hot ? ' hot' : '') + '">' + list.length + '</span></h2>' +
+      (sub ? '<p class="secsub">' + sub + '</p>' : '') + '<div class="list">' + list.map(clipRow).join('') + '</div></div>';
+  }
+
+  function viewQueue() {
+    var cs = clips().slice().sort(function (a, b) { return b.end_unix - a.end_unix; });
+    var by = function (f) { return cs.filter(f); };
+    var html =
+      section('K otagování', by(function (c) { return c.state === 'Done' && !c.title; }), 'Klipy jsou nahrané. Doplň jim název a tagy.', true) +
+      section('Nahrává se', by(function (c) { return c.state === 'Uploading' || (c.state === 'Ready' && c.decision === 'Upload'); })) +
+      section('Čeká', by(function (c) { return c.state === 'Finalizing' || c.state === 'WaitingGame' || (c.state === 'Ready' && c.decision !== 'Upload'); }), 'Nahrají se po skončení hry.') +
+      section('Nepodařilo se nahrát', by(function (c) { return c.state === 'Failed'; })) +
+      section('Ruční fronta', by(function (c) { return c.state === 'Manual'; }), 'Nebyl jsi při nich ve VC (nebo neběžel bot), proto se nenahrály samy.') +
+      section('Hotovo', by(function (c) { return c.state === 'Done' && c.title; }));
+    if (html) return html;
+    var src = S.data.config.source;
+    return '<div class="empty"><b>Zatím žádné klipy</b>' + (src ? 'Klipy z ' + esc((SOURCES[src.kind] || SOURCES.Custom).name) + ' se tu objeví samy, jakmile nějaký uložíš ve hře.' : 'Nejdřív vyber záznamový program v nastavení.') + '</div>';
+  }
+
+  function tog(id, on) { return '<label class="tog"><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '><i></i></label>'; }
+  function viewSettings() {
+    var c = S.data.config, src = c.source, info = src ? (SOURCES[src.kind] || SOURCES.Custom) : null;
+    return '<div class="set">' +
+      '<div class="card"><h2>Záznamový program</h2><p>Rozpoznali jsme ho podle posledního klipu.</p>' +
+        '<div class="row"><div class="l"><b>' + (info ? info.name : 'Nevybráno') + '</b><span class="path">' + esc(src ? src.folder : '') + '</span></div><button class="lnk" data-act="changeSrc">Změnit</button></div></div>' +
+      '<div class="card"><h2>Klipy</h2><p>Hra a lidé z VC se přidají jako tagy automaticky. Název píšeš ty.</p>' +
+        '<div class="row"><div class="l"><b>Výchozí viditelnost</b><span>Konkrétní klip můžeš kdykoli nastavit jako soukromý.</span></div><select id="defVis"><option value="1"' + (c.default_public !== false ? ' selected' : '') + '>Veřejný</option><option value="0"' + (c.default_public === false ? ' selected' : '') + '>Soukromý</option></select></div></div>' +
+      '<div class="card"><h2>Hry</h2><p>Hru poznáme podle seznamu Discordu. Když v něm chybí, přidej ji tady, dokud běží.</p>' +
+        (c.custom_games || []).map(function (g) { return '<div class="row"><div class="l"><b>' + esc(g.split('\\').pop()) + '</b><span class="path">' + esc(g) + '</span></div><button class="lnk" data-act="rmGame" data-path="' + esc(g) + '">Odebrat</button></div>'; }).join('') +
+        (S.apps
+          ? (S.apps.length ? S.apps.map(function (a) { return '<div class="row"><div class="l"><b>' + esc(a.title) + '</b><span class="path">' + esc(a.exe) + '</span></div><button class="btn small" data-act="addGame" data-path="' + esc(a.path) + '">Přidat</button></div>'; }).join('') : '<p class="hint">Neběží žádný program s oknem.</p>') +
+            '<div class="row"><div class="l"></div><button class="lnk" data-act="cancelApps">Zrušit</button></div>'
+          : '<div class="row"><div class="l"><b>Přidat hru</b><span>Spusť hru a vyber ji ze seznamu běžících programů.</span></div><button class="btn" data-act="listApps">Vybrat</button></div>') +
+      '</div>' +
+      '<div class="card"><h2>Systém</h2>' +
+        '<div class="row"><div class="l"><b>Spustit s Windows</b></div>' + tog('autostart', S.data.autostart) + '</div>' +
+        '<div class="row"><div class="l"><b>Souhrnné oznámení po nahrání</b><span>Jedno oznámení za celou hru. Klikem otevřeš nahrané klipy a doplníš tagy.</span></div>' + tog('notify', c.notify_summary !== false) + '</div>' +
+        '<div class="row"><div class="l"><b>Animace</b><span>„Podle systému“ se řídí nastavením Windows.</span></div><select id="motionSel">' +
+          [['system', 'Podle systému'], ['on', 'Zapnuté'], ['off', 'Vypnuté']].map(function (o) { return '<option value="' + o[0] + '"' + (motion() === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div></div>' +
+      '<div class="card"><h2>Účet</h2>' +
+        '<div class="row"><div class="l"><b>' + (S.data.paired ? 'Přihlášeno přes Discord' : 'Nepřihlášeno') + '</b><span class="path">' + esc(c.api_base || '') + '</span></div>' +
+          (S.data.paired ? '<button class="btn danger" data-act="unpair">Odhlásit</button>' : '<button class="btn primary" data-act="loginStart">Přihlásit</button>') + '</div>' +
+        '<div class="row"><div class="l"><b>Clipshare Client 0.1.0</b><span>Pokud něco nefunguje, přilož logy k hlášení chyby.</span></div><button class="lnk" data-act="logs">Otevřít složku s logy</button></div></div>' +
+      '</div>';
+  }
+
+  // ---------- onboarding ----------
+  function viewOnboarding() {
+    var d = S.data, src = d.config.source, info = src ? (SOURCES[src.kind] || SOURCES.Custom) : SOURCES.Custom;
+    var n = S.onb, stage = '';
+    if (n === 0 && (S.pick || !src)) {
+      stage = '<h2>Vyber svůj program</h2><p>' + (src ? 'Podporujeme tyto programy.' : 'Nenašli jsme žádný klip. Vyber program, kterým klipuješ.') + '</p><div class="picks">' +
+        d.candidates.map(function (c) {
+          var s = SOURCES[c.kind];
+          return '<button class="pickc" style="--c:' + s.color + '" data-src="' + c.kind + '" data-folder="' + esc(c.folder) + '"' + (c.exists ? '' : ' disabled') + '><span class="mark">' + s.mark + '</span><div><b>' + s.name + '</b><span class="sub">' + (c.exists ? esc(c.folder) : 'Složka nenalezena') + '</span></div></button>';
+        }).join('') + '</div>' +
+        '<p class="hint">Tvůj program tu není? Zadej složku s klipy:</p><div class="custom"><input class="inp" id="customFolder" placeholder="D:\\Klipy"><button class="btn" data-act="customSrc">Použít</button></div>';
+    } else if (n === 0) {
+      stage = '<h2>Našli jsme tvůj záznamový program</h2><p>Poznali jsme ho podle posledního klipu. Klipy z něj se budou nahrávat samy.</p>' +
+        '<div class="detected" style="--c:' + info.color + '"><div class="mark">' + info.mark + '</div><div><b>' + info.name + '</b><span class="path">' + esc(src.folder) + '</span></div></div>' +
+        '<button class="btn primary" data-act="onbNext">Pokračovat</button>' +
+        '<p class="hint">Není to ono? <button class="lnk" data-act="pickOther">Vybrat jiný program</button></p>';
+    } else if (n === 1) {
+      stage = '<h2>Přihlas se přes Discord</h2><p>Zadej adresu serveru Clipshare. Pak se otevře prohlížeč s přihlášením přes Discord, stejně jako na webu.</p>' +
+        '<div class="custom"><input class="inp" id="srvUrl" value="' + esc(d.config.api_base || 'https://api.clipshare.tech') + '"' + (S.pairing ? ' disabled' : '') + '></div>' +
+        (S.pairing ? '<p><span class="spin"></span>Čekám na přihlášení v prohlížeči…</p><button class="btn" data-act="loginNow">Otevřít prohlížeč znovu</button>'
+                   : '<button class="btn primary" data-act="loginNow">Přihlásit přes Discord</button>');
+    } else {
+      stage = '<h2>Hotovo, Clipshare běží na pozadí</h2><p>Klipy se budou nahrávat samy po skončení hry. Stav uvidíš podle ikony u hodin.</p>' +
+        '<p class="hint">Tip: Windows 11 skrývá nové ikony. Přetáhni logo Clipshare ze skrytých ikon na hlavní panel.</p>' +
+        '<div class="actions"><button class="btn primary" data-act="close">Zavřít okno</button><button class="btn" data-act="onbDone">Otevřít frontu</button></div>';
+    }
+    return '<div class="onb" style="--c:' + info.color + '"><div class="pbar"><i id="pb" style="width:' + (S.pbFrom || 20) + '%"></i></div><div class="stage">' + stage + '</div></div>';
+  }
+  function afterOnboarding() {
+    var to = [20, 60, 100][S.onb] || 100, pb = $('#pb');
+    requestAnimationFrame(function () { requestAnimationFrame(function () { if (pb) pb.style.width = to + '%'; }); });
+    S.pbFrom = to;
+  }
+
+  // ---------- editor ----------
+  function openEdit(id, ring) {
+    var c = clipById(id); if (!c) return;
+    S.edit = id; S.picker = false;
+    S.ring = ring || null;
+    var dur = c.duration || 30;
+    S.draft = {
+      title: c.title || '', description: c.description || '', tags: tagsOf(c).slice(),
+      vis: c.can_be_public != null ? c.can_be_public : S.data.config.default_public !== false,
+      trim: c.trim ? c.trim.slice() : [0, dur], dur: dur
+    };
+    var ringTxt = S.ring ? ' · ' + (S.ring.indexOf(id) + 1) + ' / ' + S.ring.length : '';
+    var manual = c.state === 'Manual' || c.state === 'Failed';
+    $('#drawerHost').innerHTML = '<div class="scrim" data-close="1"></div><aside class="drawer" role="dialog" aria-label="Úpravy klipu">' +
+      '<div class="dh"><span class="editing">✎ Upravuješ klip' + ringTxt + '</span><button class="x" data-close="1" aria-label="Zavřít">✕</button></div>' +
+      '<div class="db">' +
+        '<div><div class="prev" id="prev"><video id="pv" preload="auto" src="' + fileSrc(c.path) + '"></video><button class="play" id="playBtn" aria-label="Přehrát">▶</button></div>' +
+          '<div class="tl" style="margin-top:8px"><div class="dim" id="dimL"></div><div class="dim" id="dimR"></div><div class="sel" id="sel"></div><div class="head" id="phd"></div>' +
+          '<input type="range" id="t0" min="0" max="' + S.draft.dur + '" step="0.1" aria-label="Začátek ořezu"><input type="range" id="t1" min="0" max="' + S.draft.dur + '" step="0.1" aria-label="Konec ořezu"></div>' +
+          '<div class="trimtxt" style="margin-top:6px"><span id="cur">0:00</span><span id="tTxt"></span><button class="lnk" data-act="resetTrim">Celý klip</button></div></div>' +
+        '<div><input class="inp title" id="fTitle" maxlength="120" placeholder="Název klipu" value="' + esc(S.draft.title) + '"></div>' +
+        '<div><span class="lbl">Tagy</span><div class="tagrow" id="tagRow"></div><div id="pickerHost"></div>' + (S.tagErr ? '<p class="err">Tagy se nepodařilo načíst: ' + esc(S.tagErr) + '</p>' : '') + '</div>' +
+        '<div><label class="lbl" for="fDesc">Popis</label><textarea id="fDesc" placeholder="Kontext klipu: kdo hrál, co tomu předcházelo, proč je to dobré…">' + esc(S.draft.description) + '</textarea></div>' +
+        '<div><span class="lbl">Viditelnost</span><div class="vis2"><button data-vis="1">Veřejný</button><button data-vis="0">Soukromý</button></div><p class="hint" id="visHint" style="margin:8px 0 0"></p></div>' +
+      '</div>' +
+      '<div class="df"><div class="btns"><button class="btn lg" data-close="1">Zrušit</button><button class="btn primary lg" data-save="1">' + (manual ? 'Uložit a nahrát' : S.ring && S.ring.indexOf(id) < S.ring.length - 1 ? 'Uložit a další' : 'Uložit') + '</button></div>' +
+      '<div class="hint"><span class="kbd">Ctrl</span> + <span class="kbd">Enter</span> uložit · <span class="kbd">Esc</span> zavřít</div></div></aside>';
+    updateTrim(); renderTags(); updateVis();
+    var pv = $('#pv');
+    pv.addEventListener('timeupdate', function () {
+      if (pv.currentTime >= S.draft.trim[1]) { pv.currentTime = S.draft.trim[0]; }
+      updateHead();
+    });
+    pv.addEventListener('loadedmetadata', function () { pv.currentTime = S.draft.trim[0]; });
+    pv.addEventListener('play', function () { $('#prev').classList.add('playing'); $('#playBtn').textContent = '❚❚'; });
+    pv.addEventListener('pause', function () { $('#prev').classList.remove('playing'); $('#playBtn').textContent = '▶'; });
+    $('#fTitle').focus();
+  }
+  function closeEdit() {
+    var pv = $('#pv'); if (pv) { pv.pause(); pv.removeAttribute('src'); pv.load(); }
+    S.edit = null; S.draft = null; S.ring = null; $('#drawerHost').innerHTML = '';
+  }
+  function updateTrim() {
+    var t = S.draft.trim, d = S.draft.dur, p1 = t[0] / d * 100, p2 = t[1] / d * 100;
+    $('#dimL').style.cssText = 'left:0;width:' + p1 + '%'; $('#dimR').style.cssText = 'left:' + p2 + '%;width:' + (100 - p2) + '%';
+    $('#sel').style.cssText = 'left:' + p1 + '%;width:' + (p2 - p1) + '%';
+    $('#t0').value = t[0]; $('#t1').value = t[1];
+    $('#tTxt').textContent = 'Ořez ' + fmt(t[0]) + ' – ' + fmt(t[1]) + ' · ' + fmt(t[1] - t[0]);
+    updateHead();
+  }
+  function updateHead() {
+    var pv = $('#pv'); if (!pv) return;
+    $('#phd').style.left = (pv.currentTime / S.draft.dur * 100) + '%';
+    $('#cur').textContent = fmt(pv.currentTime);
+  }
+  function updateVis() {
+    $$('.vis2 button').forEach(function (b) { b.setAttribute('aria-pressed', String((b.dataset.vis === '1') === S.draft.vis)); });
+    $('#visHint').textContent = S.draft.vis ? 'Kdo má odkaz, přehraje klip i bez přihlášení.' : 'Klip uvidíš jen ty a ti, kterým ho zpřístupníš.';
+  }
+  function renderTags(popId) {
+    $('#tagRow').innerHTML = S.draft.tags.map(function (id) { return tagChip(id, true, id === popId); }).join('') +
+      '<button class="dashed" data-picker="1">' + (S.picker ? '✓ Hotovo' : '+ Upravit tagy') + '</button>';
+    var h = $('#pickerHost');
+    if (!S.picker) { h.innerHTML = ''; return; }
+    if (!$('#tagSearch')) {
+      h.innerHTML = '<div class="picker"><input class="inp" id="tagSearch" placeholder="Hledat nebo vytvořit tag…"><div class="plist" id="tagList"></div><div class="hint"><span class="kbd">Enter</span> přidat / vytvořit · <span class="kbd">Esc</span> hotovo</div></div>';
+      $('#tagSearch').focus();
+    }
+    renderTagList($('#tagSearch').value);
+  }
+  function renderTagList(q) {
+    q = q.trim().toLowerCase();
+    var items = S.tags.filter(function (t) { return t.label.toLowerCase().indexOf(q) >= 0; });
+    var html = items.map(function (t) {
+      return '<button style="background:' + t.background_color + ';color:' + t.text_color + '" data-pick="' + t.id + '" aria-pressed="' + (S.draft.tags.indexOf(t.id) >= 0) + '">' + esc(t.label) + '</button>';
+    }).join('');
+    if (q && !S.tags.some(function (t) { return t.label.toLowerCase() === q; })) html += '<button style="background:var(--primary);color:#fff" data-create="' + esc(q) + '">+ Vytvořit „' + esc(q) + '“</button>';
+    $('#tagList').innerHTML = html;
+  }
+  function addTag(label) {
+    var ex = S.tags.filter(function (t) { return t.label.toLowerCase() === label.toLowerCase(); })[0];
+    var done = function (t) {
+      if (S.draft.tags.indexOf(t.id) < 0) S.draft.tags.push(t.id);
+      var s = $('#tagSearch'); if (s) s.value = '';
+      renderTags(t.id);
+    };
+    if (ex) return done(ex);
+    invoke('create_tag', { label: label }).then(function (t) { S.tags.push(t); done(t); }).catch(function (e) { toast(String(e), true); });
+  }
+
+  function save() {
+    var c = clipById(S.edit); if (!c) return closeEdit();
+    var d = S.draft, id = c.id, ring = S.ring;
+    var local = { cmd: 'edit', id: id, title: d.title, description: d.description, tag_ids: d.tags, can_be_public: d.vis, start: d.trim[0], end: d.trim[1] };
+    var btn = $('[data-save]'); if (btn) btn.disabled = true;
+    var p = c.public_id
+      ? invoke('save_uploaded', { edit: { public_id: c.public_id, title: d.title, description: d.description, tag_ids: d.tags, can_be_public: d.vis, start: d.trim[0], end: d.trim[1] } })
+      : Promise.resolve();
+    p.then(function () { return cmd(local); }).then(function () {
+      var manual = c.state === 'Manual' || c.state === 'Failed';
+      if (manual) cmd({ cmd: 'upload', id: id });
+      toast(manual ? 'Přidáno do fronty' : 'Uloženo');
+      var next = ring && ring[ring.indexOf(id) + 1];
+      closeEdit();
+      refresh(true).then(function () {
+        celebrate(id, !next && ring);
+        if (next) openEdit(next, ring);
+      });
+    }).catch(function (e) { if (btn) btn.disabled = false; toast(String(e), true); });
+  }
+
+  // ---------- feedback ----------
+  function toast(msg, bad) {
+    var el = document.createElement('div'); el.className = 'tmsg' + (bad ? ' bad' : ''); el.textContent = (bad ? '' : '✓ ') + msg;
+    $('#fx').appendChild(el);
+    setTimeout(function () { el.classList.add('out'); }, bad ? 3500 : 1900);
+    setTimeout(function () { el.remove(); }, bad ? 3900 : 2300);
+  }
+  function burst(card) {
+    var r = card.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    var cols = ['#F2EA00', '#42D9A0', '#C2B2FF', '#5AA9FF', '#FF6B7A'];
+    for (var k = 0; k < 26; k++) {
+      var s = document.createElement('i'), a = Math.random() * Math.PI * 2, d = 70 + Math.random() * 150;
+      s.className = 'cf';
+      s.style.cssText = 'left:' + cx + 'px;top:' + cy + 'px;background:' + cols[k % 5] + ';--dx:' + Math.cos(a) * d + 'px;--dy:' + (Math.sin(a) * d * .6 - 30) + 'px;--r:' + (Math.random() * 600 - 300) + 'deg;animation-delay:' + Math.random() * 90 + 'ms';
+      $('#fx').appendChild(s);
+      setTimeout(s.remove.bind(s), 1400);
+    }
+  }
+  function celebrate(id, big) {
+    var card = $('.clip[data-id="' + id + '"]'); if (!card) return;
+    card.classList.add('pop');
+    card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    if (big) burst(card);
+    setTimeout(function () { card.classList.remove('pop'); }, 1300);
+  }
+
+  // ---------- data refresh ----------
+  function signature(d) {
+    return JSON.stringify([d.paired, d.daemon, d.config, d.autostart, d.queue.clips.map(function (c) {
+      return [c.id, c.state, c.title, c.decision, c.public_id, c.user_tags, c.tag_ids];
+    })]);
+  }
+  function refresh(force) {
+    return invoke('get_state').then(function (d) {
+      var old = S.data;
+      S.data = d;
+      // Uploads that just finished get a celebration.
+      var finished = [];
+      d.queue.clips.forEach(function (c) {
+        if (S.prevStates[c.id] === 'Uploading' && c.state === 'Done') finished.push(c.id);
+        S.prevStates[c.id] = c.state;
+      });
+      var sig = signature(d);
+      if (force || sig !== S.sig || !old) {
+        S.sig = sig;
+        if (!S.edit || force) render();
+        finished.forEach(function (id) { celebrate(id, true); });
+      } else {
+        d.queue.clips.forEach(function (c) {
+          if (c.state !== 'Uploading') return;
+          var pct = progress(c), bar = $('[data-bar="' + c.id + '"]'), lab = $('[data-pct="' + c.id + '"]');
+          if (bar) bar.style.width = pct + '%';
+          if (lab) lab.textContent = pct + ' %';
+        });
+      }
+      if (S.pairing && d.paired) { S.pairing = false; S.onb = 2; render(); loadTags(); }
+    });
+  }
+  function loadTags() {
+    if (!S.data || !S.data.paired) return;
+    invoke('list_tags').then(function (t) { S.tags = t; S.tagErr = null; S.sig = ''; refresh(); }).catch(function (e) { S.tagErr = String(e); });
+  }
+
+  // ---------- events ----------
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest('[data-view],[data-act],[data-edit],[data-close],[data-save],[data-vis],[data-picker],[data-pick],[data-create],[data-rmtag],[data-src],#playBtn');
+    if (!t) return;
+    if (t.dataset.view) { S.view = t.dataset.view; S.fresh = true; return render(); }
+    if (t.dataset.close) return closeEdit();
+    if (t.dataset.save) return save();
+    if (t.dataset.vis) { S.draft.vis = t.dataset.vis === '1'; return updateVis(); }
+    if (t.dataset.picker) { S.picker = !S.picker; return renderTags(); }
+    if (t.dataset.rmtag) { S.draft.tags = S.draft.tags.filter(function (x) { return x !== +t.dataset.rmtag; }); return renderTags(); }
+    if (t.dataset.pick) {
+      var pid = +t.dataset.pick, i = S.draft.tags.indexOf(pid);
+      if (i >= 0) S.draft.tags.splice(i, 1); else S.draft.tags.push(pid);
+      return renderTags(i < 0 ? pid : null);
+    }
+    if (t.dataset.create) return addTag(t.dataset.create);
+    if (t.id === 'playBtn') { var pv = $('#pv'); if (pv.paused) pv.play(); else pv.pause(); return; }
+    if (t.dataset.src) {
+      invoke('allow_folder', { folder: t.dataset.folder });
+      cmd({ cmd: 'set_source', kind: t.dataset.src, folder: t.dataset.folder }).then(function () { S.pick = false; S.onb = S.data.paired && S.onb === 0 && S.returnToSettings ? null : 0; return refresh(true); });
+      return;
+    }
+    if (t.dataset.edit && !t.dataset.act) {
+      var c = clipById(t.dataset.edit);
+      var ring = c && c.state === 'Done' && !c.title ? untagged().map(function (x) { return x.id; }) : null;
+      return openEdit(t.dataset.edit, ring && ring.length > 1 ? ring : null);
+    }
+    var a = t.dataset.act, id = t.dataset.id;
+    if (a === 'upload') { cmd({ cmd: 'upload', id: id }).then(function () { refresh(true); }); }
+    if (a === 'ignore') { cmd({ cmd: 'ignore', id: id }).then(function () { refresh(true); }); }
+    if (a === 'copy') {
+      var cl = clipById(id);
+      invoke('share_link', { publicId: cl.public_id }).then(function (url) {
+        return navigator.clipboard.writeText(url).then(function () {
+          t.textContent = 'Zkopírováno ✓'; t.classList.add('ok');
+          setTimeout(function () { t.textContent = 'Kopírovat odkaz'; t.classList.remove('ok'); }, 1600);
+        });
+      }).catch(function (err) { toast(String(err), true); });
+    }
+    if (a === 'startDaemon') cmd({ cmd: 'noop' }).then(function () { refresh(true); });
+    if (a === 'changeSrc') { S.onb = 0; S.pick = true; S.returnToSettings = true; render(); }
+    if (a === 'pickOther') { S.pick = true; render(); }
+    if (a === 'customSrc') {
+      var f = $('#customFolder').value.trim();
+      if (!f) return;
+      invoke('allow_folder', { folder: f });
+      cmd({ cmd: 'set_source', kind: 'Custom', folder: f }).then(function () { return refresh(true); }).then(function () {
+        if (!S.data.config.source || S.data.config.source.folder !== f) return toast('Tahle složka neexistuje.', true);
+        S.pick = false; render();
+      });
+    }
+    if (a === 'onbNext') {
+      if (S.returnToSettings && S.data.paired) { S.onb = null; S.returnToSettings = false; S.fresh = true; return render(); }
+      S.onb = S.data.paired ? 2 : 1; render();
+    }
+    if (a === 'loginStart') { S.pairing = false; S.onb = 1; render(); }
+    if (a === 'loginNow') {
+      var url = S.pairing ? S.data.config.api_base : $('#srvUrl').value.trim().replace(/\/+$/, '');
+      invoke('check_server', { url: url }).then(function () {
+        return cmd({ cmd: 'set', api_base: url });
+      }).then(function () {
+        S.pairing = true; cmd({ cmd: 'login' }); render();
+      }).catch(function (err) { toast(String(err), true); });
+    }
+    if (a === 'onbDone') { S.onb = null; S.fresh = true; render(); }
+    if (a === 'close') T.window.getCurrentWindow().close();
+    if (a === 'unpair') cmd({ cmd: 'unpair' }).then(function () { refresh(true); });
+    if (a === 'logs') invoke('open_logs');
+    if (a === 'listApps') invoke('running_apps').then(function (l) { S.apps = l; render(); }).catch(function (err) { toast(String(err), true); });
+    if (a === 'cancelApps') { S.apps = null; render(); }
+    if (a === 'addGame' || a === 'rmGame') {
+      var games = (S.data.config.custom_games || []).filter(function (g) { return g !== t.dataset.path; });
+      if (a === 'addGame') games.push(t.dataset.path);
+      S.apps = null;
+      cmd({ cmd: 'set', custom_games: games }).then(function () { refresh(true); });
+    }
+    if (a === 'resetTrim') { S.draft.trim = [0, S.draft.dur]; updateTrim(); }
+  });
+  document.addEventListener('change', function (e) {
+    var el = e.target;
+    if (el.id === 'autoTog') cmd({ cmd: el.checked ? 'resume' : 'pause' }).then(function () { refresh(true); });
+    if (el.id === 'defVis') cmd({ cmd: 'set', default_public: el.value === '1' });
+    if (el.id === 'notify') cmd({ cmd: 'set', notify_summary: el.checked });
+    if (el.id === 'autostart') invoke('set_autostart', { enabled: el.checked }).catch(function (err) { toast(String(err), true); el.checked = !el.checked; });
+    if (el.id === 'motionSel') { try { localStorage.setItem('motion', el.value); } catch (er) {} applyMotion(); }
+  });
+  document.addEventListener('input', function (e) {
+    var el = e.target;
+    if (!S.draft) return;
+    if (el.id === 'fTitle') S.draft.title = el.value;
+    if (el.id === 'fDesc') S.draft.description = el.value;
+    if (el.id === 'tagSearch') renderTagList(el.value);
+    if (el.id === 't0' || el.id === 't1') {
+      var a = +$('#t0').value, b = +$('#t1').value;
+      if (el.id === 't0' && a > b - 1) a = b - 1;
+      if (el.id === 't1' && b < a + 1) b = a + 1;
+      S.draft.trim = [Math.max(0, a), Math.min(S.draft.dur, b)];
+      updateTrim();
+      var pv = $('#pv'); if (pv) pv.currentTime = el.id === 't0' ? S.draft.trim[0] : Math.max(S.draft.trim[0], S.draft.trim[1] - 1);
+    }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('clip')) { e.preventDefault(); e.target.click(); return; }
+    if (!S.edit) return;
+    if (e.key === 'Escape') { if (S.picker) { S.picker = false; renderTags(); } else closeEdit(); }
+    else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); }
+    else if (e.key === 'Enter' && e.target.id === 'tagSearch') { e.preventDefault(); var q = e.target.value.trim(); if (q) addTag(q); }
+  });
+
+  // ---------- start ----------
+  applyMotion();
+  refresh(true).then(function () {
+    if (S.data.view === 'tag') {
+      var u = untagged().map(function (c) { return c.id; });
+      if (u.length) openEdit(u[0], u.length > 1 ? u : null);
+    }
+    loadTags();
+  });
+  // While the window is open, follow the daemon's queue. The window process ends on close.
+  setInterval(function () { if (document.visibilityState === 'visible') refresh(); }, 1500);
+})();
+</script>
+</body>
+</html>
