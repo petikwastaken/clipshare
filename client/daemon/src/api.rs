@@ -83,11 +83,6 @@ struct Exchange {
 }
 
 #[derive(Deserialize)]
-struct ThumbKey {
-    key: String,
-}
-
-#[derive(Deserialize)]
 pub struct UploadStart {
     #[serde(rename = "uploadId")]
     pub upload_id: String,
@@ -228,12 +223,10 @@ impl Api {
     // ---------- thumbnail (API.md 12) ----------
 
     pub fn thumbnail(&self, public_id: &str, img: &[u8], ext: &str) -> Result<(), ApiError> {
-        let k: ThumbKey = self.post("/api/clip/thumbnail/url", &serde_json::json!({ "public_id": public_id, "ext": ext }))?;
+        // Jeden požadavek: backend obrázek zkontroluje, uloží do R2 a sám mu vymyslí jméno.
         let boundary = format!("----clipshare{}", crate::util::new_id());
         let mut body = Vec::with_capacity(img.len() + 512);
-        for (name, value) in [("public_id", public_id), ("key", k.key.as_str())] {
-            body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").as_bytes());
-        }
+        body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"public_id\"\r\n\r\n{public_id}\r\n").as_bytes());
         body.extend_from_slice(
             format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"thumb.{ext}\"\r\nContent-Type: image/{}\r\n\r\n", if ext == "gif" { "gif" } else { "jpeg" }).as_bytes(),
         );

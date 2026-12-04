@@ -181,23 +181,72 @@ function putPart(url, blob, onProgress, signal) {
 }
 
 // ---- Náhled: nahrání na backend ---------------------------------------------
+// Jeden požadavek: backend obrázek zkontroluje (formát podle obsahu, max. 1 MB),
+// sám ho uloží do R2 a vymyslí mu jméno. Chyby vrací jako kód ({"error": "unsupported_format"}).
 const THUMB_EXT = { "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
 async function uploadThumbnail(publicId, blob, filename) {
-  const ext = THUMB_EXT[blob.type] || "jpg";
-  const { key } = await api("/api/clip/thumbnail/url", { method: "POST", body: JSON.stringify({ public_id: publicId, ext }) });
   const form = new FormData();
   form.append("public_id", publicId);
-  form.append("key", key);
-  form.append("file", blob, filename || `thumbnail.${ext}`);
+  form.append("file", blob, filename || `thumbnail.${THUMB_EXT[blob.type] || "jpg"}`);
   await api("/api/clip/thumbnail", { method: "POST", body: form });
 }
 
+// Kód chyby z backendu ({"error": "<kód>"}) → přeložený text (klíč `<prefix>.<kód>`).
+// Neznámý kód nebo chyba bez kódu → původní zpráva.
+function apiCodeMessage(err, prefix, codes) {
+  const code = err?.data?.error;
+  return codes.includes(code) ? tx(`${prefix}.${code}`) : err?.message || String(err);
+}
+// POST/DELETE /api/clip/thumbnail
+const THUMB_ERROR_CODES = ["thumbnail_too_large", "invalid_public_id", "missing_file", "empty_file", "unsupported_format", "clip_not_found", "storage_upload_failed"];
+const thumbErrorMessage = (err) => apiCodeMessage(err, "thumb.err.code", THUMB_ERROR_CODES);
+// POST /api/upload/start, /part-url, /complete
+const UPLOAD_ERROR_CODES = ["missing_filename", "invalid_duration", "unsupported_video_format", "missing_params", "invalid_key", "invalid_part_number", "invalid_parts", "storage_error", "upload_failed", "internal_error"];
+const uploadErrorMessage = (err) => apiCodeMessage(err, "up.err.code", UPLOAD_ERROR_CODES);
+
+// Vlastní obrázek nad 1 MB zmenší a převede na JPEG (zároveň zahodí EXIF, např. GPS z mobilu).
+// GIF se nezmenšuje (ztratil by animaci). Vrátí soubor k nahrání, nebo null, když se nevejde.
+async function fitThumbnail(file) {
+  if (file.size <= THUMB_MAX_BYTES) return file;
+  if (file.type === "image/gif") return null;
+  let bitmap;
+  try { bitmap = await createImageBitmap(file); } catch { return null; }
+  try {
+    for (const maxW of [1920, 1280, 960]) {
+      const scale = Math.min(1, maxW / bitmap.width);
+      const c = document.createElement("canvas");
+      c.width = Math.round(bitmap.width * scale);
+      c.height = Math.round(bitmap.height * scale);
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#000"; // JPEG neumí průhlednost, průhledná místa budou černá
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(bitmap, 0, 0, c.width, c.height);
+      const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.85));
+      if (blob && blob.size <= THUMB_MAX_BYTES) {
+        const name = (file.name || "thumbnail").replace(/\.[^.]*$/, "") + ".jpg";
+        return new File([blob], name, { type: "image/jpeg" });
+      }
+    }
+    return null;
+  } finally {
+    bitmap.close();
+  }
+}
+
+// Vybraný soubor → náhled k nahrání, nebo text chyby pro uživatele.
+async function prepareThumbFile(f) {
+  if (!THUMB_TYPES.includes(f.type)) return { error: tx("thumb.err.type") };
+  const file = await fitThumbnail(f);
+  if (file) return { file };
+  return { error: f.type === "image/gif" ? tx("thumb.err.size", { size: formatBytes(f.size) }) : tx("thumb.err.compress") };
+}
+
 // ---- Animovaný náhled (GIF, viz gif.js) ---------------------------------------
-// Backend povoluje jen jpg/png/webp, dokud do `allowed` nepřibude „gif“.
-// Při odmítnutí se použije statický snímek a GIF se do konce relace nedělá.
+// Kdyby backend GIF odmítl (kód „unsupported_format“), použije se statický snímek
+// a GIF se do konce relace nedělá.
 let gifThumbsRejected = false;
 let gifQueue = Promise.resolve(); // GIFy dělat po jednom (CPU)
-const isGifRejected = (err) => err.status === 400 && /form[aá]t|gif/i.test(err.message || "");
+const isGifRejected = (err) => err.status === 400 && err.data?.error === "unsupported_format";
 
 function rejectGifThumbs() {
   if (gifThumbsRejected) return;
@@ -317,7 +366,7 @@ async function runItem(item) {
     item.abort = null;
     if (signal.aborted || err.name === "AbortError" || err.status === 401) return;
     item.state = "error";
-    item.error = item.clipId ? tx("up.err.save", { msg: err.message }) : `${err.message}`;
+    item.error = item.clipId ? tx("up.err.save", { msg: err.message }) : uploadErrorMessage(err);
     touch(item);
   } finally {
     pump();
@@ -431,9 +480,9 @@ async function saveItem(item) {
             item.thumbDone = true;
           } catch (err2) {
             if (err2.status === 401) throw err2;
-            warnings.push(tx("up.warn.thumb", { msg: err2.message }));
+            warnings.push(tx("up.warn.thumb", { msg: thumbErrorMessage(err2) }));
           }
-        } else warnings.push(tx("up.warn.thumb", { msg: err.message }));
+        } else warnings.push(tx("up.warn.thumb", { msg: thumbErrorMessage(err) }));
       }
     }
     item.state = "done";
@@ -951,16 +1000,20 @@ function removeItem(item) {
 }
 
 // Náhled (vlastní obrázek)
-$("up-thumb-file").addEventListener("change", (e) => {
+$("up-thumb-file").addEventListener("change", async (e) => {
   const f = e.target.files?.[0];
   e.target.value = "";
   const item = activeItem();
   const errBox = $("up-thumb-error");
   errBox.hidden = true;
   if (!f || !item) return;
-  if (!THUMB_TYPES.includes(f.type)) { errBox.replaceChildren(icon("alert", "icon-sm"), tx("thumb.err.type")); errBox.hidden = false; return; }
-  if (f.size > THUMB_MAX_BYTES) { errBox.replaceChildren(icon("alert", "icon-sm"), tx("thumb.err.size", { size: formatBytes(f.size) })); errBox.hidden = false; return; }
-  item.customThumb = f;
+  const { file, error } = await prepareThumbFile(f);
+  if (!up.items.includes(item)) return; // položku mezitím odebrali
+  if (error) {
+    if (item.id === up.activeId) { errBox.replaceChildren(icon("alert", "icon-sm"), error); errBox.hidden = false; }
+    return;
+  }
+  item.customThumb = file;
   item.thumbDone = false;
   renderUploadThumb(item);
   renderUploadFooter();

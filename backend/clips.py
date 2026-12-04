@@ -14,29 +14,36 @@ bp = Blueprint("clips", __name__)
 @bp.route("/api/clip/stream", methods=["GET"])
 @login_required
 def stream_clip():
-    public_clip_id = request.args.get("c")
-    if not public_clip_id:
+    try:
+        public_clip_id = str(UUID(request.args.get("c", "")))
+    except (ValueError, TypeError, AttributeError):
         return jsonify({"error": "Parametr 'c' je povinný"}), 400
 
     with config.pool.connection() as c:
         clip = c.execute(
-            "SELECT id,storage_key, start_time, end_time, duration FROM clips WHERE public_id = %s",
+            "SELECT id, storage_key, start_time, end_time, duration FROM clips WHERE public_id = %s",
             [public_clip_id],
         ).fetchone()
-        
+
         if not clip:
             return jsonify({"error": "Klip s timto public_id neexistuje"}), 404
 
     try:
         url = config.s3_client.generate_presigned_url(
             "get_object",
-            Params={"Bucket": config.S3_BUCKET, "Key": clip["storage_key"]},
+            Params={
+                "Bucket": config.S3_BUCKET,
+                "Key": clip["storage_key"],
+                # Přebije uložený Content-Type, takže i staré klipy jdou ven jako video.
+                "ResponseContentType": "video/webm" if clip["storage_key"].endswith(".webm") else "video/mp4",
+                "ResponseContentDisposition": "inline",
+            },
             ExpiresIn=300,
         )
     except (BotoCoreError, ClientError):
         current_app.logger.exception("Nepodařilo se vygenerovat stream URL.")
         return jsonify({"error": "Stream není dostupný."}), 500
-           
+
     return jsonify({
         "stream_url": url,
         "start_time": clip["start_time"],

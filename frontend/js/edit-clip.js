@@ -172,23 +172,21 @@ $("edit-title-input").addEventListener("input", () => {
   }
 });
 
-$("edit-thumb-file").addEventListener("change", (e) => {
+$("edit-thumb-file").addEventListener("change", async (e) => {
   const f = e.target.files?.[0];
   e.target.value = "";
   const errBox = $("edit-thumb-error");
   errBox.hidden = true;
   if (!f) return;
-  if (!THUMB_TYPES.includes(f.type)) {
-    errBox.replaceChildren(icon("alert", "icon-sm"), tx("thumb.err.type"));
+  const clip = ed.clip;
+  const { file, error } = await prepareThumbFile(f); // upload.js: kontrola typu, zmenšení nad 1 MB
+  if (ed.clip !== clip) return; // dialog mezitím zavřeli nebo otevřeli jiný klip
+  if (error) {
+    errBox.replaceChildren(icon("alert", "icon-sm"), error);
     errBox.hidden = false;
     return;
   }
-  if (f.size > THUMB_MAX_BYTES) {
-    errBox.replaceChildren(icon("alert", "icon-sm"), tx("thumb.err.size", { size: formatBytes(f.size) }));
-    errBox.hidden = false;
-    return;
-  }
-  ed.thumb = { type: "replace", file: f };
+  ed.thumb = { type: "replace", file };
   renderEditThumb();
 });
 // ---- Náhled ze snímku videa (posuvník) ----
@@ -384,12 +382,18 @@ $("edit-form").addEventListener("submit", async (e) => {
         await uploadThumbnail(id, f, f.name);
       } catch (err) {
         if (f.type === "image/gif" && isGifRejected(err)) throw new ApiError(tx("gif.rejected.edit"), 400);
-        throw err;
+        if (err.status === 401) throw err;
+        throw new ApiError(thumbErrorMessage(err), err.status, err.data);
       }
       patch.thumbnail_url = blobUrl(f); // presigned URL neznáme, ukážeme lokální kopii
       ed.thumb = null;
     } else if (ed.thumb?.type === "remove") {
-      await api(`/api/clip/thumbnail?c=${encodeURIComponent(id)}`, { method: "DELETE" });
+      try {
+        await api(`/api/clip/thumbnail?c=${encodeURIComponent(id)}`, { method: "DELETE" });
+      } catch (err) {
+        if (err.status === 401) throw err;
+        throw new ApiError(thumbErrorMessage(err), err.status, err.data);
+      }
       patch.thumbnail_url = (patch.can_be_public ?? clip.can_be_public) === false ? "private-placeholder.jpg" : "default-thumbnail.jpg";
       ed.thumb = null;
     }

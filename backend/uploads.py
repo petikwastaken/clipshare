@@ -12,7 +12,6 @@ from auth_helpers import login_required
 
 bp = Blueprint("uploads", __name__)
 
-
 @bp.route("/api/upload/start", methods=["POST"])
 @login_required
 def start_upload():
@@ -39,6 +38,8 @@ def start_upload():
         response = config.s3_client.create_multipart_upload(
             Bucket=config.S3_BUCKET,
             Key=key,
+            # R2 pak soubor vždy vydá jako video, prohlížeč ho nespustí jako stránku.
+            ContentType="video/webm" if ext == ".webm" else "video/mp4",
             Metadata={
                 "original-filename": quote(str(filename), safe=""),
                 "duration": str(duration),

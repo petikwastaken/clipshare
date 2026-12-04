@@ -143,7 +143,7 @@ DISCORD_USER_URL = "https://discord.com/api/users/@me"
 # Jak dlouho platí přihlašovací cookie `relace` (v hodinách).
 # Používá se v `login_required` a při vytváření session.
 # Změň, pokud chceš kratší / delší dobu přihlášení.
-SESSION_DELKA_HODIN = 24
+SESSION_DELKA_HODIN = 72
 # ==============================================================================
 # Embed (share odkazy)
 # ==============================================================================

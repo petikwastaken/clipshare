@@ -506,8 +506,7 @@ Ostatní zařízení dostanou při dalším requestu `401` a cookie si smažou s
 | `GET` | `/s/<token>` | ne | SSR HTML pro Discord embed, přesměruje do SPA. |
 | `GET` | `/s/<token>/stream` | ne | Redirect na video, jen veřejné klipy. |
 | `GET` | `/s/<token>/thumbnail` | ne | Redirect na thumbnail/placeholder. |
-| `POST` | `/api/clip/thumbnail/url` | ano | Vrátí S3 key pro upload thumbnailu. |
-| `POST` | `/api/clip/thumbnail` | ano | Přijme thumbnail jako `multipart/form-data` a uloží ho. |
+| `POST` | `/api/clip/thumbnail` | ano | Přijme thumbnail jako `multipart/form-data`, ověří ho a uloží. |
 | `DELETE` | `/api/clip/thumbnail?c=<public_id>` | ano | Smaže thumbnail klipu. |
 | `GET` | `/api/clip/thumbnail?c=<public_id>` | ano | Redirect na thumbnail klipu. |
 | `GET` | `/health` | ne | Healthcheck. |
@@ -524,7 +523,7 @@ Ostatní zařízení dostanou při dalším requestu `401` a cookie si smažou s
 
 | Hodnota | Kde se posílá |
 |---|---|
-| `public_id` | JSON body u `/api/clip/edit`, `/api/clip/share`, `/api/clip/tags`, `/api/clip/thumbnail/url`, `/api/clip/thumbnail`. |
+| `public_id` | JSON body u `/api/clip/edit`, `/api/clip/share`, `/api/clip/tags`; form field u `POST /api/clip/thumbnail`. |
 | `c` | Query param u `GET /api/clip/stream`, `GET /api/clip/info`, `DELETE /api/clip/delete`, `DELETE /api/clip/share`, `GET /api/clip/thumbnail`, `DELETE /api/clip/thumbnail`. |
 | `token` | Path param u `/s/<token>...`; v JSONu ho vrací `/api/clip/share` a `/s/<token>/info`. |
 | `t` | Query param u `/api/tag`. |
@@ -975,9 +974,24 @@ Po dokončení uploadu obvykle následuje:
 ```text
 4. POST /api/clip/edit         → nastavit title, description, can_be_public, start/end
 5. POST /api/clip/tags         → nastavit tagy
-6. POST /api/clip/thumbnail/url → POST /api/clip/thumbnail (multipart)
+6. POST /api/clip/thumbnail      → nahrát náhled (multipart)
 7. GET  /api/clips/search      → obnovit seznam
 ```
+
+Chyby všech tří upload endpointů jsou kódy `{"error": "<kód>"}`. FE je překládá přes `js/lang/` (`up.err.code.<kód>`).
+
+| Kód | Status | Význam |
+|---|---|---|
+| `missing_filename` | `400` | `start`: chybí `filename`. |
+| `invalid_duration` | `400` | `start`: `duration` chybí nebo není kladné číslo. `complete`: neplatná délka v metadatech. |
+| `unsupported_video_format` | `400` | `start`: přípona není `.mp4` ani `.webm`. |
+| `missing_params` | `400` | `part-url` / `complete`: chybí `uploadId`, `key`, `partNumber` nebo `parts`. |
+| `invalid_key` | `400` | `part-url` / `complete`: `key` není ve tvaru `clips/<uuid>.mp4` nebo `.webm`. |
+| `invalid_part_number` | `400` | `part-url`: `partNumber` není celé číslo 1–10000. |
+| `invalid_parts` | `400` | `complete`: `parts` není seznam `{PartNumber, ETag}` (1–10000 položek, čísla 1–10000 bez opakování). |
+| `storage_error` | `502` | R2 nefunguje (start, presign). |
+| `upload_failed` | `502` | R2 odmítl spojit části (neplatný `uploadId`, chybějící část, špatný ETag). |
+| `internal_error` | `500` | Jiná chyba serveru. Podrobnosti jsou jen v logu backendu. |
 
 ### 8.1 `POST /api/upload/start`
 
@@ -1006,14 +1020,15 @@ Povolené přípony: `.mp4`, `.webm` (case-insensitive).
 
 | Status | Význam |
 |---|---|
-| `400` | Chybí `filename` nebo `duration`, nebo nepodporovaná přípona. |
+| `400` | `missing_filename`, `invalid_duration`, `unsupported_video_format` |
 | `401` | Nepřihlášený. |
-| `500` | S3/R2 chyba při inicializaci. |
+| `502` | `storage_error` |
 
 Poznámky:
 
 - `duration` musí být známá před uploadem. FE ji má získat z video metadat.
-- Backend na startu kontroluje jen přítomnost `duration`, kladnost řeší až `complete`.
+- `duration` musí být kladné číslo.
+- Objekt v R2 dostane `Content-Type` `video/mp4` nebo `video/webm` podle přípony (ochrana proti XSS).
 - `key` je potřeba posílat do dalších kroků.
 
 ### 8.2 `POST /api/upload/part-url`
@@ -1043,9 +1058,9 @@ Poznámky:
 
 | Status | Význam |
 |---|---|
-| `400` | Chybí parametr, `partNumber` není číslo, nebo je mimo rozsah. |
+| `400` | `missing_params`, `invalid_key`, `invalid_part_number` |
 | `401` | Nepřihlášený. |
-| `500` | Nepodařilo se vygenerovat URL. |
+| `502` | `storage_error` |
 
 Poznámky:
 
@@ -1076,7 +1091,6 @@ Poznámky:
 
 ```json
 {
-  "message": "Soubor byl úspěšně spojen",
   "clip_id": "1b82b6c8-2f3e-4b55-834a-1874c80d7cbd"
 }
 ```
@@ -1087,17 +1101,18 @@ Poznámky:
 
 | Status | Význam |
 |---|---|
-| `400` | Chybí `uploadId`, `key` nebo `parts`; chybí/je neplatná duration v metadatech. |
+| `400` | `missing_params`, `invalid_key`, `invalid_parts`, `invalid_duration` |
 | `401` | Nepřihlášený. |
-| `500` | Chyba při spojování nebo interní chyba. |
+| `500` | `internal_error` |
+| `502` | `upload_failed` |
 
 Co backend při complete udělá:
 
-- Seřadí `parts` podle `PartNumber`.
+- Ověří `key` a `parts` a seřadí je podle `PartNumber`. Do R2 pošle jen `PartNumber` a `ETag`.
 - Spojí multipart upload v R2.
 - Přečte S3 metadata `original-filename` a `duration`.
 - Vytvoří klip v DB s výchozími hodnotami:
-  - `title`: `"NEOZNAČENÝ KLIP"`
+  - `title`: `"N/A"`
   - `description`: `null`
   - `thumbnail_key`: `null`
   - `can_be_public`: `true`
@@ -1108,6 +1123,7 @@ Co backend při complete udělá:
   - `filename`: z metadat
   - `status`: `"uploaded"`
 - Vrátí `clip_id` (což je `public_id`).
+- Když jsou metadata neplatná, spojený soubor z R2 smaže, ať tam nezůstane sirotek.
 
 Poznámky:
 
@@ -1854,80 +1870,49 @@ Chování:
 
 ## 12. Thumbnaily
 
-Thumbnail se nahrává přes backend. Frontend pošle soubor jako `multipart/form-data` na `POST /api/clip/thumbnail`; backend si ho sám uloží do R2 a zapíše `thumbnail_key` do DB. Tím se vyhne problémům s CORS a mixed-content při přímém uploadu z prohlížeče.
+Thumbnail se nahrává přes backend. Frontend pošle soubor jako `multipart/form-data` na `POST /api/clip/thumbnail` a backend ho zkontroluje, uloží do R2 a zapíše `thumbnail_key` do DB. Přes backend to jde schválně: backend pozná formát podle obsahu souboru (magic bytes), ne podle přípony, a jméno souboru v R2 vymýšlí sám. Nejde tak nahrát HTML převlečené za obrázek (XSS) ani přepsat cizí náhled.
 
-### 12.1 `POST /api/clip/thumbnail/url`
+Chyby vrací jako kód `{"error": "<kód>"}`. Frontend je překládá přes `js/lang/` (`thumb.err.code.<kód>`).
 
-**Auth:** ano  
-**Body:**
+| Kód | Status | Význam |
+|---|---|---|
+| `thumbnail_too_large` | `413` | Soubor (nebo celý požadavek) je větší než 1 MiB (+ 64 KiB na režii formuláře). Také když požadavek nemá `Content-Length`. |
+| `invalid_public_id` | `400` | `public_id` / `c` chybí nebo není UUID. |
+| `missing_file` | `400` | Ve formuláři chybí pole `file`. |
+| `empty_file` | `400` | Soubor je prázdný. |
+| `unsupported_format` | `400` | Obsah souboru není JPEG, PNG, WebP ani GIF. |
+| `clip_not_found` | `404` | Klip neexistuje. |
+| `storage_upload_failed` | `502` | Chyba při uploadu do R2. |
 
-```json
-{
-  "public_id": "1b82b6c8-2f3e-4b55-834a-1874c80d7cbd",
-  "ext": "jpg"
-}
-```
+### 12.1 `POST /api/clip/thumbnail`
 
-`ext` je volitelný, default `jpg`. Povolené: `jpg`, `jpeg`, `png`, `webp`, `gif`.
-
-**Úspěch `200`:**
-
-```json
-{
-  "key": "thumbnails/8f3c2b7e-1234-5678-9abc-def012345678.jpg"
-}
-```
-
-**Chyby:**
-
-| Status | Význam |
-|---|---|
-| `400` | Chybí `public_id` nebo neplatná přípona. |
-| `401` | Nepřihlášený. |
-| `404` | Klip neexistuje. |
-
-Poznámky:
-
-- Vrací jen `key`, nepresigned URL.
-- `key` se použije při následném uploadu na `POST /api/clip/thumbnail`.
-
-### 12.2 `POST /api/clip/thumbnail`
-
-Přijme thumbnail jako `multipart/form-data`, nahraje ho do R2 a uloží `thumbnail_key`.
+Přijme thumbnail, nahraje ho do R2 a uloží `thumbnail_key`. Starý thumbnail nahradí.
 
 **Auth:** ano  
-**Form fields:**
+**Form fields (`multipart/form-data`):**
 
 | Pole | Význam |
 |---|---|
 | `public_id` | UUID klipu. |
-| `key` | Klíč z `POST /api/clip/thumbnail/url`, např. `thumbnails/uuid.jpg`. |
-| `file` | Obrázek (jpg/jpeg/png/webp/gif). |
+| `file` | Obrázek: JPEG, PNG, WebP nebo GIF, max. 1 MiB. |
 
 **Úspěch `200`:**
 
 ```json
-{
-  "message": "Thumbnail uložen."
-}
+{ "ok": true }
 ```
 
-**Chyby:**
-
-| Status | Význam |
-|---|---|
-| `400` | Chybí `public_id`/`key`/`file`; key nezačíná `thumbnails/`; špatný formát; větší než 1 MiB. |
-| `401` | Nepřihlášený. |
-| `404` | Klip neexistuje. |
-| `502` | Chyba při uploadu do R2. |
+**Chyby:** `401` nepřihlášený, jinak kódy z tabulky výše.
 
 Poznámky:
 
-- Max. velikost je 1 MiB (`1024 * 1024`).
-- Starý thumbnail se po úspěšném uložení smaže.
-- Nekontroluje se vlastnictví klipu.
+- Max. velikost je 1 MiB (`1024 * 1024`). Frontend vlastní obrázek nad limit sám zmenší a převede na JPEG (`fitThumbnail` v `upload.js`), GIF zmenšit nejde.
+- Formát (a tedy přípona a `Content-Type` v R2) se určí podle prvních bajtů souboru. Přípona a typ od klienta se ignorují.
+- Klíč v R2 vymýšlí backend: `thumbnails/<uuid>.<ext>`.
+- Starý thumbnail se po úspěšném uložení smaže z R2.
+- Nekontroluje se vlastnictví klipu (záměr: náhled smí měnit kdokoli z whitelistu).
 
-### 12.3 `GET /api/clip/thumbnail?c=<public_id>`
+### 12.2 `GET /api/clip/thumbnail?c=<public_id>`
 
 Redirect na thumbnail konkrétního klipu.
 
@@ -1936,8 +1921,8 @@ Redirect na thumbnail konkrétního klipu.
 
 Chování:
 
-- Chybí `c` → `400` JSON `{"error": "Chybí public_id."}`.
-- Klip neexistuje → `404` JSON `{"error": "Klip neexistuje."}`.
+- `c` chybí nebo není UUID → `400` `{"error": "invalid_public_id"}`.
+- Klip neexistuje → `404` `{"error": "clip_not_found"}`.
 - Klip má thumbnail → `302` na presigned S3 URL s platností 30 sekund.
 - Klip nemá thumbnail → `302` na `DEFAULT_THUMBNAIL_URL`.
 - Chyba presignu → `302` na `DEFAULT_THUMBNAIL_URL`.
@@ -1948,58 +1933,31 @@ Poznámky:
 - Pro `<img src>` je potřeba, aby prohlížeč poslal cookie. Pokud to dělá problém, použij `thumbnail_url` z `/api/clips/search`, které je presigned a nepotřebuje auth.
 - Pro soukromé klipy tento endpoint vrací default thumbnail, ne private placeholder.
 
-### 12.4 `DELETE /api/clip/thumbnail?c=<public_id>`
+### 12.3 `DELETE /api/clip/thumbnail?c=<public_id>`
 
 Smaže thumbnail klipu z DB a z R2.
 
 **Auth:** ano  
 **Query param:** `c` = `public_id`
 
-**Úspěch `200`:**
+**Úspěch `200`** (i když klip thumbnail neměl):
 
 ```json
-{
-  "message": "Thumbnail smazán."
-}
+{ "ok": true }
 ```
 
-nebo
-
-```json
-{
-  "message": "Thumbnail neexistuje."
-}
-```
-
-**Chyby:**
-
-| Status | Význam |
-|---|---|
-| `400` | Chybí `c`. |
-| `401` | Nepřihlášený. |
-| `404` | Klip neexistuje. |
+**Chyby:** `401` nepřihlášený, `400` `invalid_public_id`, `404` `clip_not_found`.
 
 Poznámky:
 
 - Nekontroluje se vlastnictví klipu.
 
-### 12.5 Doporučený flow thumbnailu
+### 12.4 Doporučený flow thumbnailu
 
 ```js
 async function uploadThumbnail(publicId, file) {
-  const ext = file.name.split(".").pop().toLowerCase();
-
-  const start = await api("/api/clip/thumbnail/url", {
-    method: "POST",
-    body: JSON.stringify({
-      public_id: publicId,
-      ext,
-    }),
-  });
-
   const formData = new FormData();
   formData.append("public_id", publicId);
-  formData.append("key", start.key);
   formData.append("file", file);
 
   await api("/api/clip/thumbnail", {
@@ -2154,7 +2112,7 @@ try {
 | Dokončit | `POST /api/upload/complete` |
 | Nastavit metadata | `POST /api/clip/edit` |
 | Nastavit tagy | `POST /api/clip/tags` |
-| Nahrát thumbnail | `POST /api/clip/thumbnail/url` → `POST /api/clip/thumbnail` (multipart) |
+| Nahrát thumbnail | `POST /api/clip/thumbnail` (multipart) |
 | Smazat thumbnail | `DELETE /api/clip/thumbnail?c=<public_id>` |
 | Obnovit seznam | `GET /api/clips/search?sort=uploaded` |
 
@@ -2174,7 +2132,7 @@ try {
 | Uložit metadata | `POST /api/clip/edit` |
 | Načíst tagy | `GET /api/tags` |
 | Uložit tagy klipu | `POST /api/clip/tags` |
-| Nahrát thumbnail | `POST /api/clip/thumbnail/url` → `POST /api/clip/thumbnail` (multipart) |
+| Nahrát thumbnail | `POST /api/clip/thumbnail` (multipart) |
 | Smazat thumbnail | `DELETE /api/clip/thumbnail?c=<public_id>` |
 | Smazat klip | `DELETE /api/clip/delete?c=<public_id>` |
 
@@ -2561,7 +2519,7 @@ Pokud v konkrétním Activity prostředí cookie nefunguje, je alternativou vrac
 - [ ] R2 CORS povoluje `PUT` a expose `ETag`.
 - [ ] Po complete se volá `POST /api/clip/edit` s titulkem a dalšími metadaty.
 - [ ] Tagy klipu se nastavují přes `POST /api/clip/tags` s `tag_ids`.
-- [ ] Thumbnail se nahrává přes `POST /api/clip/thumbnail/url` (vrátí `key`) a pak `POST /api/clip/thumbnail` jako `multipart/form-data`.
+- [ ] Thumbnail se nahrává jedním `POST /api/clip/thumbnail` jako `multipart/form-data` (`public_id` + `file`). Chyby jsou kódy (`thumb.err.code.*`).
 - [ ] Thumbnail se maže přes `DELETE /api/clip/thumbnail?c=<public_id>`.
 - [ ] Share se vytváří přes `POST /api/clip/share`; `share_url` se kopíruje uživateli.
 - [ ] Share se ruší přes `DELETE /api/clip/share?c=<public_id>`; po úspěchu se stará URL přestane zobrazovat.
