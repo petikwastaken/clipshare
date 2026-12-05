@@ -24,7 +24,7 @@ Chceš-li přepínat bez klikání, vytvoř dva tunely (každý s vlastním toke
 
 ## Po změně frontendu
 Zvedni `?v=` u skriptů a CSS v `spa.html`:
-`sed -i -E "s#\?v=[0-9]{12}#?v=$(date +%Y%m%d%H%M)#g" frontend/spa.html`
+`sed -i -E "s#\?v=[0-9]{12}#?v=$(date +%Y%m%d%H%M)#g" frontend/spa.html frontend/index.html frontend/404.html`
 
 ## Databáze
 `deploy/initdb/schema.sql` je jen schéma pro **novou prázdnou** databázi (jednou, ručně):
@@ -45,4 +45,4 @@ URL Mappings v Developer Portalu: `/backend` → `api.clipshare.tech`, `/r2` →
 ## Vlastní nasazení (jiná doména)
 Frontend: uprav jen `frontend/js/config.js` (`domain`, `apiUrl`, `storageHost`, `discordClientId`, `defaultLanguage`).
 Backend: `.env` (FRONTEND_URL, SPA_REDIRECT_URL, PUBLIC_BASE_URL, REDIRECT_URI, DISCORD_CLIENT_ID).
-Úvodní stránka (`index.html`) a `404.html` mají odkazy a texty zatím napevno.
+Úvodní stránka (`index.html`) a `404.html` berou doménu z `config.js` a texty z `js/lang/` (klíče `land.*`, `nf.*`).

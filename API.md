@@ -566,8 +566,8 @@ Ověří přihlášení a vrátí profil.
 Poznámky:
 
 - `id` je Discord UID jako string.
-- U uživatele přidaného přes `POST /api/user` mají `username` i `global_name` do prvního přihlášení hodnotu `"Uživatel se ještě nepřihlásil"`.
-- `global_name` je v DB `NOT NULL`, takže API vrací vždy string (ne `null`).
+- U uživatele přidaného přes `POST /api/user` jsou `username` i `global_name` do prvního přihlášení `null`. `username: null` = pozvaný, ještě nepřihlášený člen.
+- `global_name` může být `null` i po přihlášení (člověk nemá na Discordu zobrazované jméno). FE pak ukáže `username`.
 - `avatar_url` je vždy sestavená URL, i pro default Discord avatar.
 - Při `401` backend maže cookie `relace`.
 
@@ -628,8 +628,8 @@ Vrátí seznam všech uživatelů ve whitelistu.
   },
   {
     "id": "987654321098765432",
-    "username": "Uživatel se ještě nepřihlásil",
-    "global_name": "Uživatel se ještě nepřihlásil",
+    "username": null,
+    "global_name": null,
     "avatar_url": "https://cdn.discordapp.com/embed/avatars/0.png"
   }
 ]
@@ -676,8 +676,8 @@ Admin je Discord UID z env proměnné `ADMIN_UID` (v backendu `config.ADMIN_UID`
   "message": "Uživatel byl přidán.",
   "user": {
     "id": "123456789012345678",
-    "username": "Uživatel se ještě nepřihlásil",
-    "global_name": "Uživatel se ještě nepřihlásil",
+    "username": null,
+    "global_name": null,
     "avatar_url": "https://cdn.discordapp.com/embed/avatars/0.png"
   }
 }
@@ -695,7 +695,7 @@ Admin je Discord UID z env proměnné `ADMIN_UID` (v backendu `config.ADMIN_UID`
 
 Poznámky:
 
-- `username` i `global_name` jsou v DB `NOT NULL`; do prvního loginu drží placeholder `"Uživatel se ještě nepřihlásil"`.
+- Uloží se jen `discord_uid`; `username` i `global_name` zůstanou do prvního loginu `NULL`.
 - Při prvním přihlášení `/callback` hodnoty přepíše skutečnými údaji z Discordu.
 - Endpoint je určený pro admin UI; UID admina se neposílá v requestu, backend ho bere z env.
 - **Nový uživatel:** vloží se řádek a vrátí se `201`.
@@ -2379,9 +2379,9 @@ curl -sS \
 - `users.discord_uid` je primární klíč (tedy unikátní).
 - `users.username` je unikátní Discord handle z API, ne display name.
 - `users.global_name` je Discord display name. Může obsahovat mezery, diakritiku a emoji.
-- `users.username` i `users.global_name` jsou `NOT NULL`. Při přidání přes `POST /api/user` se do nich uloží placeholder `"Uživatel se ještě nepřihlásil"`; `/callback` je při prvním loginu přepíše.
+- `users.username` i `users.global_name` můžou být `NULL`. Při přidání přes `POST /api/user` se uloží jen `discord_uid`; `/callback` jména doplní při prvním loginu. `username IS NULL` = pozvaný, ještě nepřihlášený člen.
 - `users` obsahuje `avatar_hash`, ne `avatar_url`. URL se počítá v backendu.
-- Discord může vrátit `global_name=null`; s aktuálním `NOT NULL` schématem by zápis v `/callback` selhal. FE by měl proto počítat s placeholderem, ne s `null`.
+- Discord může vrátit `global_name=null` (člověk nemá zobrazované jméno); sloupec to dovoluje.
 - `clips.public_id` je UUID a je unikátní.
 - `clips.storage_key` je NOT NULL.
 - `share_links.token` je unikátní.

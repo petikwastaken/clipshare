@@ -7,12 +7,13 @@
 // ========================================================================
 // Data
 // ========================================================================
-// Účet přidaný adminem má do prvního přihlášení místo jména tento text (backend).
-// POZOR: nepřekládat, je to značka z backendu, se kterou se porovnává.
+// Účet přidaný adminem (pozvaný) nemá do prvního přihlášení jméno: username je null.
+// PENDING_USER_NAME = zástupný text starého backendu. Smazat, až bude nasazená
+// migrace 2026-12-05_users_nullable.sql a backend bez NEZNAMY_UZIVATEL.
 const PENDING_USER_NAME = "Uživatel se ještě nepřihlásil";
 const people = { all: null, loading: false, error: null, promise: null, requestId: 0, query: "", personQuery: "", highlight: null, banMode: false };
 
-const isPendingUser = (u) => u?.username === PENDING_USER_NAME;
+const isPendingUser = (u) => !!u && (!u.username || u.username === PENDING_USER_NAME);
 const isAdmin = () => state.user?.is_admin === true;
 const isMe = (uid) => !!state.user && String(uid) === String(state.user.id);
 const clipOwnerId = (c) => String(c?.owner_discord_uid ?? c?.owner?.discord_uid ?? "");
@@ -69,16 +70,23 @@ function personRow(u, counts, preservedAvatar = null) {
   if (people.banMode) {
     const ban = isMe(id) ? null : el("button", {
       class: "btn btn-danger-ghost btn-sm person-ban-btn", type: "button", "data-ban-user": id,
-      "aria-label": pending ? tx("people.ban.ariaPending", { id }) : tx("people.ban.aria", { name }), title: tx("people.ban.title"),
+      "aria-label": pending ? tx("people.revoke.aria", { id }) : tx("people.ban.aria", { name }), title: tx("people.ban.title"),
       onclick: () => banUserFlow(u),
     }, "BAN");
     return el("div", { class: cls, "data-person": id }, [avatar, text, el("span", { class: "person-ban-actions" }, [count, ban])]);
   }
 
-  // Nepřihlášený účet nemá co ukázat → není odkaz.
-  return pending
-    ? el("div", { class: cls, "data-person": id }, [avatar, text])
-    : el("a", { class: cls, href: `#people/${id}`, "data-person": id }, [avatar, text, count]);
+  // Nepřihlášený účet nemá co ukázat → není odkaz. Admin u něj může pozvánku
+  // odvolat křížkem (vidět při najetí/fokusu, na dotykových zařízeních vždy).
+  if (pending) {
+    const revoke = isAdmin() && !isMe(id) ? el("button", {
+      class: "icon-btn person-revoke", type: "button", "data-ban-user": id,
+      "aria-label": tx("people.revoke.aria", { id }), title: tx("people.revoke.title"),
+      onclick: () => banUserFlow(u),
+    }, icon("x", "icon-sm")) : null;
+    return el("div", { class: cls, "data-person": id }, [avatar, text, revoke]);
+  }
+  return el("a", { class: cls, href: `#people/${id}`, "data-person": id }, [avatar, text, count]);
 }
 
 function renderPeople(preservedAvatars = null) {
@@ -151,32 +159,41 @@ $("people-ban-toggle").addEventListener("click", () => {
   renderPeople(avatars);
 });
 
+// Ban člena (režim banování), nebo odvolání pozvánky u nepřihlášeného účtu
+// (křížek u pozvaného i BAN v režimu banování). Obojí volá /api/user/ban:
+// pozvaný nemá žádná data, ban ho jen vyřadí ze seznamu povolených účtů.
 async function banUserFlow(u) {
   const id = String(u.id);
-  if (!isAdmin() || !people.banMode || isMe(id)) return;
   const pending = isPendingUser(u);
+  if (!isAdmin() || isMe(id) || (!pending && !people.banMode)) return;
   const name = displayName(u);
-  const subject = pending ? tx("people.ban.subjectPending", { id }) : tx("people.ban.subject", { name, username: u.username });
   const buttonsBefore = $$("#people-content [data-ban-user]");
   const buttonIndex = buttonsBefore.findIndex((b) => b.dataset.banUser === id);
   const restoreFocus = () => {
     const focus = () => {
-      if (!isAdmin() || !people.banMode || state.route?.page !== "people") return;
+      if (!isAdmin() || state.route?.page !== "people") return;
       const buttons = $$("#people-content [data-ban-user]");
       const index = Math.min(Math.max(buttonIndex, 0), Math.max(buttons.length - 1, 0));
       // Po zrušení hledej stejného člena i když ho mezitím překreslilo načtení;
-      // po úspěšném banu už neexistuje, takže fokus přejde na další BAN.
-      (buttons.find((b) => b.dataset.banUser === id) || buttons[index] || $("people-ban-toggle")).focus();
+      // po úspěšném banu už neexistuje, takže fokus přejde na další BAN / křížek.
+      (buttons.find((b) => b.dataset.banUser === id) || buttons[index] || $(people.banMode ? "people-ban-toggle" : "people-search")).focus();
     };
     // Při odchodové animaci je zbytek stránky ještě inertní.
     if (confirmDlg.open) confirmDlg.addEventListener("close", focus, { once: true });
     else focus();
   };
 
-  const ok = await confirmAction({
+  const texts = pending ? {
+    title: tx("people.revoke.confirmTitle"),
+    body: tx("people.revoke.confirmBody", { id }),
+    confirmLabel: tx("people.revoke.confirm"),
+  } : {
     title: tx("people.ban.confirmTitle"),
-    body: tx("people.ban.confirmBody", { subject }),
+    body: tx("people.ban.confirmBody", { subject: tx("people.ban.subject", { name, username: u.username }) }),
     confirmLabel: tx("people.ban.confirm"),
+  };
+  const ok = await confirmAction({
+    ...texts,
     action: async () => {
       await api("/api/user/ban", { method: "POST", body: JSON.stringify({ discord_uid: id }) });
     },
@@ -188,7 +205,7 @@ async function banUserFlow(u) {
   if (people.highlight === id) people.highlight = null;
   renderPeople();
   toast(pending
-    ? tx("people.ban.donePending")
+    ? tx("people.revoke.done")
     : tx("people.ban.done", { name }));
   restoreFocus();
 }

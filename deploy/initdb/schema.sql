@@ -468,8 +468,8 @@ ALTER SEQUENCE public.tags_id_seq OWNED BY public.tags.id;
 
 CREATE TABLE public.users (
     discord_uid text NOT NULL,
-    username text NOT NULL,
-    global_name text NOT NULL,
+    username text,
+    global_name text,
     avatar_hash text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,

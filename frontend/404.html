@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>404 — Odkaz nenalezen | Clipshare</title>
-  <meta name="description" content="Tento share odkaz neexistuje, nebo byl zrušen.">
+  <title data-i18n="nf.title">404 — Odkaz nenalezen | Clipshare</title>
+  <meta name="description" data-i18n-attr="content:nf.desc" content="Tento share odkaz neexistuje, nebo byl zrušen.">
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#101113">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -456,35 +456,35 @@
     <span class="bg-grid"></span>
   </div>
 
-  <a class="skip-link" href="#main">Přeskočit na obsah</a>
+  <a class="skip-link" href="#main" data-i18n="land.skip">Přeskočit na obsah</a>
 
   <header class="site-header">
     <div class="container header-inner">
-      <a class="brand" href="index.html" aria-label="Clipshare – úvod">
+      <a class="brand" href="index.html" aria-label="Clipshare – úvod" data-i18n-attr="aria-label:a11y.home">
         <img class="brand-logo" src="SVG/Logotyp without bg.svg" alt="Clipshare" width="146" height="30">
       </a>
       <div class="header-actions">
-        <a class="btn btn-ghost btn-sm" href="spa.html">Otevřít Clipshare</a>
+        <a class="btn btn-ghost btn-sm" href="spa.html" data-i18n="land.open">Otevřít Clipshare</a>
       </div>
     </div>
   </header>
 
   <main class="error-main" id="main">
     <section class="error-card" aria-labelledby="error-title">
-      <p class="error-code"><strong>404</strong> / Odkaz nenalezen</p>
+      <p class="error-code"><strong>404</strong> / <span data-i18n="nf.code">Odkaz nenalezen</span></p>
       <div class="error-mark" aria-hidden="true">
         <img src="SVG/Kreslicí plátno 3.svg" alt="" width="72" height="72">
       </div>
-      <h1 id="error-title">Tenhle odkaz nikam nevede.</h1>
-      <p class="error-text">Share odkaz neexistuje, nebo byl zrušen.</p>
+      <h1 id="error-title" data-i18n="nf.heading">Tenhle odkaz nikam nevede.</h1>
+      <p class="error-text" data-i18n="nf.text">Share odkaz neexistuje, nebo byl zrušen.</p>
       <div class="error-actions">
-        <a class="btn btn-primary btn-lg" href="spa.html">
+        <a class="btn btn-primary btn-lg" href="spa.html" data-i18n="land.open">
           Otevřít Clipshare
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>
           </svg>
         </a>
-        <a class="btn btn-secondary btn-lg" href="index.html">Zpět na web</a>
+        <a class="btn btn-secondary btn-lg" href="index.html" data-i18n="nf.back">Zpět na web</a>
       </div>
     </section>
   </main>
@@ -492,10 +492,14 @@
   <footer class="site-footer">
     <div class="container footer-inner">
       <p>© <span id="year">2026</span> Clipshare</p>
-      <a href="spa.html">Otevřít Clipshare</a>
+      <a href="spa.html" data-i18n="land.open">Otevřít Clipshare</a>
     </div>
   </footer>
 
+  <script src="js/config.js?v=202612051744"></script>
+  <script src="js/lang/cs.js?v=202612051744"></script>
+  <script src="js/lang/en.js?v=202612051744"></script>
+  <script src="js/i18n.js?v=202612051744"></script>
   <script>
     (() => {
       const year = document.getElementById("year");

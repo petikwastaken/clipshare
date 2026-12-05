@@ -109,18 +109,18 @@ def create_user():
     if not discord_uid.isdigit() or len(discord_uid) > 32:
         return jsonify({"error": "discord_uid musí být číselné Discord ID."}), 400
 
-    # 3. username i global_name jsou NOT NULL, proto tam zatím uložíme dočasný text.
-    # Při prvním přihlášení je /callback přepíše skutečnými údaji z Discordu.
+    # 3. Jméno a avatar zatím neznáme, doplní je /callback při prvním přihlášení.
+#    Do té doby je username NULL (= pozvaný člen).
     try:
         with config.pool.connection() as c:
             user = c.execute("""
-                INSERT INTO users (discord_uid, username, global_name)
-                VALUES (%s, %s, %s)
+                INSERT INTO users (discord_uid)
+                VALUES (%s)
                 ON CONFLICT (discord_uid) DO UPDATE
                 SET banned_at = NULL
                 WHERE users.banned_at IS NOT NULL
                 RETURNING discord_uid, username, global_name, avatar_hash
-            """, (discord_uid, NEZNAMY_UZIVATEL, NEZNAMY_UZIVATEL)).fetchone()
+            """, (discord_uid,)).fetchone()
         if user is None:
             return jsonify({"error": "Uživatel už existuje."}), 409
         return jsonify({

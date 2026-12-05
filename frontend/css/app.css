@@ -1624,6 +1624,21 @@ a.person-row:hover { border-color: var(--color-border-hover); }
 .person-row.is-pending { border-style: dashed; background: transparent; }
 .person-row.is-pending .person-name { font-weight: 500; color: var(--color-text-secondary); }
 .person-row.is-pending .avatar { opacity: .6; }
+/* Odvolání pozvánky (admin): křížek jen při najetí nebo fokusu a přes konec textu,
+   aby skrytý nezabíral místo. Na dotykových zařízeních je vidět vždy a má své místo. */
+.person-row.is-pending { position: relative; }
+.person-revoke {
+  position: absolute; top: 50%; right: var(--space-2); transform: translateY(-50%);
+  width: 32px; height: 32px; border-radius: var(--radius-full);
+  background: var(--color-bg); box-shadow: -12px 0 12px var(--color-bg);
+  opacity: 0; pointer-events: none;
+  transition: opacity var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
+}
+.person-row:hover .person-revoke, .person-revoke:focus-visible { opacity: 1; pointer-events: auto; }
+.person-revoke:hover { background: var(--color-error-bg); color: var(--color-error); }
+@media (hover: none) {
+  .person-revoke { position: static; transform: none; flex: none; width: 40px; height: 40px; margin-right: calc(-1 * var(--space-2)); box-shadow: none; background: transparent; opacity: 1; pointer-events: auto; }
+}
 /* Právě přidaný člen: krátce zvýrazněný, pak pozvolna splyne */
 .person-row.is-new { animation: person-new 1600ms var(--ease-out); }
 @keyframes person-new { from { border-color: var(--color-cta); background: var(--color-cta-hover-bg); } }

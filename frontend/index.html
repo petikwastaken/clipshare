@@ -3,13 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Clipshare — Nahraj klip, pošli odkaz</title>
-  <meta name="description" content="Clipshare — nahraj video klip, získej odkaz a pošli ho kamkoli. Přehraje se hned v prohlížeči a na Discordu se rozbalí s náhledem. Open source.">
+  <title data-i18n="land.meta.title">Clipshare — Nahraj klip, pošli odkaz</title>
+  <meta name="description" data-i18n-attr="content:land.meta.desc" content="Clipshare — nahraj video klip, získej odkaz a pošli ho kamkoli. Přehraje se hned v prohlížeči a na Discordu se rozbalí s náhledem. Open source.">
   <meta name="theme-color" content="#101113">
   <meta property="og:title" content="Clipshare — Nahraj klip, pošli odkaz">
   <meta property="og:description" content="Nejrychlejší cesta od videa ke sdílenému odkazu. Klipy bez limitů Discordu, s náhledem v chatu.">
   <meta property="og:locale" content="cs_CZ">
-  <meta property="og:url" content="https://clipshare.tech/">
   <meta name="twitter:card" content="summary">
   <meta property="og:type" content="website">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -1608,24 +1607,24 @@
     <span class="bg-grid"></span>
   </div>
 
-  <a class="skip-link" href="#main">Přeskočit na obsah</a>
+  <a class="skip-link" href="#main" data-i18n="land.skip">Přeskočit na obsah</a>
 
   <header class="site-header">
     <div class="container header-inner">
-      <a class="brand" href="#top" aria-label="Clipshare – zpět nahoru">
+      <a class="brand" href="#top" aria-label="Clipshare – zpět nahoru" data-i18n-attr="aria-label:land.backTop">
         <img class="brand-logo" src="SVG/Logotyp without bg.svg" alt="Clipshare" width="146" height="30">
       </a>
 
-      <nav class="site-nav" id="site-nav" aria-label="Hlavní navigace">
-        <a href="#funkce">Funkce</a>
+      <nav class="site-nav" id="site-nav" aria-label="Hlavní navigace" data-i18n-attr="aria-label:a11y.mainNav">
+        <a href="#funkce" data-i18n="land.nav.features">Funkce</a>
         <a href="#discord">Discord</a>
-        <a href="#jak-to-funguje">Jak to funguje</a>
+        <a href="#jak-to-funguje" data-i18n="land.nav.how">Jak to funguje</a>
         <a href="#open-source">Open source</a>
-        <a class="nav-cta" href="spa.html">Otevřít Clipshare</a>
+        <a class="nav-cta" href="spa.html" data-i18n="land.open">Otevřít Clipshare</a>
       </nav>
 
       <div class="header-actions">
-        <a class="btn btn-primary btn-sm" href="spa.html">
+        <a class="btn btn-primary btn-sm" href="spa.html" data-i18n="land.open">
           Otevřít Clipshare
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>
@@ -1633,7 +1632,7 @@
         </a>
       </div>
 
-      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Otevřít navigaci">
+      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Otevřít navigaci" data-i18n-attr="aria-label:land.menuOpen">
         <svg class="icon-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
           <path d="M4 6h16M4 12h16M4 18h16"/>
         </svg>
@@ -1649,22 +1648,22 @@
     <section class="hero" id="top">
       <div class="container hero-grid">
         <div class="hero-copy">
-          <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Open source sdílení klipů</p>
-          <h1>Nahraj klip.<br>Pošli odkaz<span class="title-dot">.</span></h1>
-          <p class="hero-lead">Videa, která se nevejdou na Discord, nahraj celá. Dostaneš odkaz, který se přehraje hned, bez stahování.</p>
+          <p class="eyebrow" data-i18n="land.hero.eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Open source sdílení klipů</p>
+          <h1><span data-i18n="land.hero.title1">Nahraj klip.</span><br><span data-i18n="land.hero.title2">Pošli odkaz</span><span class="title-dot">.</span></h1>
+          <p class="hero-lead" data-i18n="land.hero.lead">Videa, která se nevejdou na Discord, nahraj celá. Dostaneš odkaz, který se přehraje hned, bez stahování.</p>
           <div class="hero-actions">
-            <a class="btn btn-primary btn-lg" href="spa.html">
+            <a class="btn btn-primary btn-lg" href="spa.html" data-i18n="land.open">
               Otevřít Clipshare
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>
               </svg>
             </a>
-            <a class="btn btn-secondary btn-lg" href="#jak-to-funguje">Jak to funguje</a>
+            <a class="btn btn-secondary btn-lg" href="#jak-to-funguje" data-i18n="land.nav.how">Jak to funguje</a>
           </div>
-          <ul class="hero-meta" aria-label="Vlastnosti Clipshare">
-            <li>Bez instalace</li>
-            <li>Přihlášení přes Discord</li>
-            <li>Bez upload limitu</li>
+          <ul class="hero-meta" aria-label="Vlastnosti Clipshare" data-i18n-attr="aria-label:land.hero.metaLabel">
+            <li data-i18n="land.hero.noInstall">Bez instalace</li>
+            <li data-i18n="land.hero.discordLogin">Přihlášení přes Discord</li>
+            <li data-i18n="land.hero.noLimit">Bez upload limitu</li>
           </ul>
         </div>
 
@@ -1678,7 +1677,7 @@
                 </div>
 
                 <nav class="app-nav">
-                  <span class="app-nav-item active">
+                  <span class="app-nav-item active" data-i18n="land.mock.myClips">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <rect width="7" height="7" x="3" y="3" rx="1"/>
                       <rect width="7" height="7" x="14" y="3" rx="1"/>
@@ -1687,21 +1686,21 @@
                     </svg>
                     Moje klipy
                   </span>
-                  <span class="app-nav-item">
+                  <span class="app-nav-item" data-i18n="land.mock.collections">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <path d="M4 20h16"/>
                       <path d="M4 16 9 7l3 5 2-3 3 7"/>
                     </svg>
                     Kolekce
                   </span>
-                  <span class="app-nav-item">
+                  <span class="app-nav-item" data-i18n="land.mock.recent">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="9"/>
                       <path d="M12 7v5l3 2"/>
                     </svg>
                     Nedávné
                   </span>
-                  <span class="app-nav-item">
+                  <span class="app-nav-item" data-i18n="land.mock.settings">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="3"/>
                       <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5h0a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>
@@ -1719,10 +1718,10 @@
               <div class="app-main">
                 <div class="app-topbar">
                   <div>
-                    <p class="app-kicker">Knihovna</p>
-                    <span class="app-title">Moje klipy</span>
+                    <p class="app-kicker" data-i18n="land.mock.library">Knihovna</p>
+                    <span class="app-title" data-i18n="land.mock.myClips">Moje klipy</span>
                   </div>
-                  <span class="app-upload">
+                  <span class="app-upload" data-i18n="land.mock.upload">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <path d="M12 5v14M5 12h14"/>
                     </svg>
@@ -1731,13 +1730,13 @@
                 </div>
 
                 <div class="app-toolbar">
-                  <span class="app-search">
+                  <span class="app-search" data-i18n="land.mock.search">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
                     </svg>
                     Hledat klipy…
                   </span>
-                  <span class="app-filter">Vše</span>
+                  <span class="app-filter" data-i18n="land.mock.all">Vše</span>
                 </div>
 
                 <div class="app-upload-row">
@@ -1748,7 +1747,7 @@
                   </svg>
                   <span class="app-upload-file">gameplay-final.mp4</span>
                   <span class="app-progress"><span></span></span>
-                  <span class="app-progress-value">68 %</span>
+                  <span class="app-progress-value" data-i18n="land.mock.progress">68 %</span>
                 </div>
 
                 <div class="app-feature">
@@ -1757,9 +1756,9 @@
                     <span class="duration">00:14</span>
                   </div>
                   <div class="app-feature-info">
-                    <span class="status-pill">Připraveno</span>
-                    <h3>Poslední zápas</h3>
-                    <p>Valorant · 14,2 MB · dnes</p>
+                    <span class="status-pill" data-i18n="land.mock.ready">Připraveno</span>
+                    <h3 data-i18n="land.mock.clip1">Poslední zápas</h3>
+                    <p data-i18n="land.mock.clip1Meta">Valorant · 14,2 MB · dnes</p>
                   </div>
                 </div>
 
@@ -1769,16 +1768,16 @@
                       <img src="private-placeholder.jpg" alt="">
                       <span class="duration">00:08</span>
                     </div>
-                    <span class="app-clip-title">Dobrý moment</span>
-                    <span class="app-clip-meta">8,4 MB · včera</span>
+                    <span class="app-clip-title" data-i18n="land.mock.clip2">Dobrý moment</span>
+                    <span class="app-clip-meta" data-i18n="land.mock.clip2Meta">8,4 MB · včera</span>
                   </div>
                   <div class="app-clip">
                     <div class="app-thumb">
                       <img src="default-thumbnail.jpg" alt="">
                       <span class="duration">00:21</span>
                     </div>
-                    <span class="app-clip-title">Večerní session</span>
-                    <span class="app-clip-meta">21,6 MB · 2 dny</span>
+                    <span class="app-clip-title" data-i18n="land.mock.clip3">Večerní session</span>
+                    <span class="app-clip-meta" data-i18n="land.mock.clip3Meta">21,6 MB · 2 dny</span>
                   </div>
                 </div>
               </div>
@@ -1786,15 +1785,15 @@
           </div>
 
           <div class="share-pop" aria-hidden="true">
-            <div class="share-pop-label">
+            <div class="share-pop-label" data-i18n="land.mock.shareLink">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
                 <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
               </svg>
               Share odkaz
             </div>
-            <div class="share-pop-url">clipshare.tech/s/1Cu_-jiIRA</div>
-            <div class="share-pop-status">
+            <div class="share-pop-url"><span data-cs-domain>clipshare.tech</span>/s/1Cu_-jiIRA</div>
+            <div class="share-pop-status" data-i18n="share.copied">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M20 6 9 17l-5-5"/>
               </svg>
@@ -1802,7 +1801,7 @@
             </div>
           </div>
 
-          <figcaption class="preview-caption">Clipshare · knihovna klipů</figcaption>
+          <figcaption class="preview-caption" data-i18n="land.mock.caption">Clipshare · knihovna klipů</figcaption>
         </figure>
       </div>
     </section>
@@ -1810,8 +1809,8 @@
     <section class="section" id="funkce">
       <div class="container">
         <div class="section-heading reveal">
-          <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Proč Clipshare</p>
-          <h2>Míň kroků. Víc sdílení.</h2>
+          <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span><span data-i18n="land.why.eyebrow">Proč Clipshare</span></p>
+          <h2 data-i18n="land.why.title">Míň kroků. Víc sdílení.</h2>
         </div>
 
         <div class="feature-grid">
@@ -1887,20 +1886,20 @@
       <div class="container open-grid">
         <div class="open-copy reveal">
           <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Discord</p>
-          <h2>Odkaz se v chatu rozbalí sám.</h2>
-          <p>Vložíš odkaz a ostatní hned vidí, o jaký klip jde. Klip jde pustit i přímo v Discordu přes Clipshare Activity.</p>
+          <h2 data-i18n="land.discord.title">Odkaz se v chatu rozbalí sám.</h2>
+          <p data-i18n="land.discord.text">Vložíš odkaz a ostatní hned vidí, o jaký klip jde. Klip jde pustit i přímo v Discordu přes Clipshare Activity.</p>
         </div>
 
         <div class="chat-mock reveal" aria-hidden="true">
           <div class="chat-msg">
             <span class="chat-avatar">K</span>
             <div class="chat-body">
-              <p class="chat-meta"><strong>Karel</strong><span>dnes 21:14</span></p>
-              <p class="chat-link">clipshare.tech/…</p>
+              <p class="chat-meta"><strong>Karel</strong><span data-i18n="land.mock.chatTime">dnes 21:14</span></p>
+              <p class="chat-link"><span data-cs-domain>clipshare.tech</span>/…</p>
               <div class="chat-embed">
                 <p class="chat-site">Clipshare</p>
-                <p class="chat-title">Clutch na posledním kole</p>
-                <p class="chat-desc">Nahrál Karel · <span class="mono">0:24</span></p>
+                <p class="chat-title" data-i18n="land.mock.chatTitle">Clutch na posledním kole</p>
+                <p class="chat-desc" data-i18n="land.mock.chatBy">Nahrál Karel · <span class="mono">0:24</span></p>
                 <div class="chat-thumb">
                   <img src="default-thumbnail.jpg" alt="" width="320" height="180" loading="lazy" decoding="async">
                   <span class="chat-play">
@@ -1917,26 +1916,26 @@
     <section class="section" id="jak-to-funguje">
       <div class="container">
         <div class="section-heading reveal">
-          <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Jak to funguje</p>
-          <h2>Tři kroky. Hotovo.</h2>
-          <p>Od souboru k odkazu za pár sekund.</p>
+          <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span><span data-i18n="land.nav.how">Jak to funguje</span></p>
+          <h2 data-i18n="land.how.title">Tři kroky. Hotovo.</h2>
+          <p data-i18n="land.how.lead">Od souboru k odkazu za pár sekund.</p>
         </div>
 
         <div class="how-grid">
           <article class="step reveal">
             <span class="step-num" aria-hidden="true">01</span>
-            <h3>Nahraj</h3>
-            <p>Přetáhni video do okna nebo ho vyber. Můžeš jich naráz vybrat víc.</p>
+            <h3 data-i18n="land.step1.title">Nahraj</h3>
+            <p data-i18n="land.step1.text">Přetáhni video do okna nebo ho vyber. Můžeš jich naráz vybrat víc.</p>
           </article>
           <article class="step reveal">
             <span class="step-num" aria-hidden="true">02</span>
-            <h3>Pojmenuj</h3>
-            <p>Stačí název. Tagy, popis a ořez jsou nepovinné.</p>
+            <h3 data-i18n="land.step2.title">Pojmenuj</h3>
+            <p data-i18n="land.step2.text">Stačí název. Tagy, popis a ořez jsou nepovinné.</p>
           </article>
           <article class="step reveal">
             <span class="step-num" aria-hidden="true">03</span>
-            <h3>Sdílej</h3>
-            <p>Zkopíruj odkaz a pošli ho kamkoli.</p>
+            <h3 data-i18n="land.step3.title">Sdílej</h3>
+            <p data-i18n="land.step3.text">Zkopíruj odkaz a pošli ho kamkoli.</p>
           </article>
         </div>
       </div>
@@ -1946,18 +1945,18 @@
       <div class="container open-grid">
         <div class="open-copy reveal">
           <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Open source</p>
-          <h2>Otevřený kód.</h2>
-          <p>Kód je čitelný a rozdělený na malé části, takže si ho můžeš přečíst, upravit nebo provozovat u sebe.</p>
+          <h2 data-i18n="land.open.title">Otevřený kód.</h2>
+          <p data-i18n="land.open.text">Kód je čitelný a rozdělený na malé části, takže si ho můžeš přečíst, upravit nebo provozovat u sebe.</p>
         </div>
 
         <div class="tech-card reveal">
-          <p class="tech-label">Technologie</p>
+          <p class="tech-label" data-i18n="land.tech.label">Technologie</p>
           <ul class="tech-chips">
             <li>Python</li>
             <li>PostgreSQL</li>
             <li>Discord OAuth2</li>
             <li>Cloudflare R2</li>
-            <li>Frontend bez buildu</li>
+            <li data-i18n="land.tech.noBuild">Frontend bez buildu</li>
           </ul>
         </div>
       </div>
@@ -1969,10 +1968,10 @@
           <div class="cta-mark" aria-hidden="true">
             <img src="SVG/Kreslicí plátno 3.svg" alt="" width="44" height="44">
           </div>
-          <h2>Jdeme na to.</h2>
-          <p>Přihlas se přes Discord a nahraj první klip.</p>
+          <h2 data-i18n="land.cta.title">Jdeme na to.</h2>
+          <p data-i18n="land.cta.text">Přihlas se přes Discord a nahraj první klip.</p>
           <div class="cta-actions">
-            <a class="btn btn-primary btn-lg" href="spa.html">
+            <a class="btn btn-primary btn-lg" href="spa.html" data-i18n="land.open">
               Otevřít Clipshare
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>
@@ -1987,26 +1986,35 @@
   <footer class="site-footer">
     <div class="container footer-inner">
       <div class="footer-brand">
-        <a class="brand" href="#top" aria-label="Clipshare – zpět nahoru">
+        <a class="brand" href="#top" aria-label="Clipshare – zpět nahoru" data-i18n-attr="aria-label:land.backTop">
           <img class="brand-logo" src="SVG/Logotyp without bg.svg" alt="Clipshare" width="146" height="30">
         </a>
-        <p>Open-source sdílení klipů.</p>
+        <p data-i18n="land.footer.tagline">Open-source sdílení klipů.</p>
       </div>
 
-      <nav class="footer-nav" aria-label="Navigace v patičce">
-        <a href="#funkce">Funkce</a>
+      <nav class="footer-nav" aria-label="Navigace v patičce" data-i18n-attr="aria-label:land.footer.nav">
+        <a href="#funkce" data-i18n="land.nav.features">Funkce</a>
         <a href="#discord">Discord</a>
-        <a href="#jak-to-funguje">Jak to funguje</a>
+        <a href="#jak-to-funguje" data-i18n="land.nav.how">Jak to funguje</a>
         <a href="#open-source">Open source</a>
-        <a href="spa.html">Otevřít Clipshare</a>
+        <a href="spa.html" data-i18n="land.open">Otevřít Clipshare</a>
       </nav>
 
       <p class="footer-note">© <span id="year">2026</span> Clipshare</p>
     </div>
   </footer>
 
+  <script src="js/config.js?v=202612051744"></script>
+  <script src="js/lang/cs.js?v=202612051744"></script>
+  <script src="js/lang/en.js?v=202612051744"></script>
+  <script src="js/i18n.js?v=202612051744"></script>
   <script>
     (() => {
+      // Doména z config.js (ukázkové odkazy v náhledech)
+      document.querySelectorAll("[data-cs-domain]").forEach((n) => {
+        n.textContent = window.CLIPSHARE_CONFIG.domain;
+      });
+
       const header = document.querySelector(".site-header");
       const navToggle = document.querySelector(".nav-toggle");
       const siteNav = document.getElementById("site-nav");
@@ -2015,7 +2023,7 @@
       const closeNav = () => {
         header.classList.remove("nav-open");
         navToggle.setAttribute("aria-expanded", "false");
-        navToggle.setAttribute("aria-label", "Otevřít navigaci");
+        navToggle.setAttribute("aria-label", tx("land.menuOpen"));
       };
 
       const onScroll = () => {
@@ -2029,7 +2037,7 @@
       navToggle.addEventListener("click", () => {
         const isOpen = header.classList.toggle("nav-open");
         navToggle.setAttribute("aria-expanded", String(isOpen));
-        navToggle.setAttribute("aria-label", isOpen ? "Zavřít navigaci" : "Otevřít navigaci");
+        navToggle.setAttribute("aria-label", isOpen ? tx("land.menuClose") : tx("land.menuOpen"));
       });
 
       siteNav.addEventListener("click", (event) => {
