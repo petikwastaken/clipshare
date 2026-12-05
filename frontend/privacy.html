@@ -4,119 +4,46 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Information about personal data processed by ClipShare, including Discord integration and retention.">
-  <meta name="theme-color" content="#101114">
   <title>Privacy Policy · ClipShare</title>
-  <style>
-:root {
-  color-scheme: dark;
-  --bg: #101114;
-  --surface: #181a20;
-  --surface-2: #20232b;
-  --text: #eceef2;
-  --muted: #a4a9b5;
-  --line: #30343e;
-  --accent: #9aa8ff;
-  --max-width: 860px;
-}
-* { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
-body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--text);
-  font: 16px/1.72 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  -webkit-font-smoothing: antialiased;
-}
-a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 3px; }
-a:hover { color: #c1c9ff; }
-.skip-link {
-  position: absolute; left: -9999px; top: 8px; z-index: 10;
-  padding: 10px 14px; border-radius: 8px; background: var(--surface-2); color: var(--text);
-}
-.skip-link:focus { left: 12px; }
-.site-header {
-  border-bottom: 1px solid var(--line);
-  background: rgba(16, 17, 20, .92);
-}
-.header-inner, main, .footer-inner { width: min(var(--max-width), calc(100% - 40px)); margin: 0 auto; }
-.header-inner {
-  min-height: 76px; display: flex; align-items: center; justify-content: space-between; gap: 20px;
-}
-.brand { color: var(--text); text-decoration: none; font-weight: 750; letter-spacing: -.04em; font-size: 1.22rem; }
-.brand-mark { color: var(--accent); }
-.header-label { color: var(--muted); font-size: .88rem; }
-main { padding: 54px 0 76px; }
-main > h1:first-child { margin-top: 0; font-size: clamp(2rem, 5vw, 2.8rem); line-height: 1.15; letter-spacing: -.045em; }
-main > p:first-of-type { color: var(--muted); font-size: .92rem; }
-h1, h2, h3, h4 { color: #f7f8fb; line-height: 1.3; letter-spacing: -.025em; }
-h2 { margin-top: 2.3em; padding-top: 1.15em; border-top: 1px solid var(--line); font-size: 1.42rem; }
-h3 { margin-top: 1.8em; font-size: 1.12rem; }
-p { margin: 1em 0; }
-ul, ol { padding-left: 1.5rem; }
-li { padding-left: .2rem; margin: .35rem 0; }
-li::marker { color: var(--accent); }
-strong { color: #fff; font-weight: 680; }
-hr { margin: 2rem 0; border: 0; border-top: 1px solid var(--line); }
-blockquote { margin: 1.4rem 0; padding: .2rem 1.1rem; border-left: 3px solid var(--accent); color: var(--muted); background: var(--surface); }
-code { padding: .12em .35em; border: 1px solid var(--line); border-radius: 5px; background: var(--surface-2); font-size: .9em; }
-main > p, main > ul, main > ol { max-width: 78ch; }
-.site-footer { border-top: 1px solid var(--line); background: #131419; }
-.footer-inner { padding: 24px 0 34px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; color: var(--muted); font-size: .88rem; }
-.footer-links { display: flex; flex-wrap: wrap; gap: 18px; }
-.footer-links a { color: var(--muted); }
-.footer-links a:hover { color: var(--text); }
-@media (max-width: 600px) {
-  .header-inner, main, .footer-inner { width: min(var(--max-width), calc(100% - 28px)); }
-  .header-inner { min-height: 64px; }
-  main { padding: 36px 0 54px; }
-  body { font-size: 15px; }
-}
-@media print {
-  :root { color-scheme: light; --bg: white; --surface: #f5f5f5; --surface-2: #eee; --text: #111; --muted: #555; --line: #ddd; --accent: #333; }
-  body, .site-header, .site-footer { background: white; color: #111; }
-  h1, h2, h3, h4, strong { color: #111; }
-  .header-inner { min-height: auto; }
-  main { padding: 24px 0; }
-  a { color: #111; }
-}
-</style>
 </head>
 <body>
-  <a class="skip-link" href="#content">Skip to content</a>
-  <header class="site-header">
-    <div class="header-inner">
-      <a class="brand" href="/" aria-label="ClipShare home">Clip<span class="brand-mark">Share</span></a>
-      <span class="header-label">Legal</span>
-    </div>
-  </header>
-  <main id="content">
+<main>
 <h1>ClipShare – Privacy Policy</h1>
-<p><strong>Last updated:</strong> 5 December 2026</p>
+<p>Last updated: 5 December 2026</p>
+
 <h2>1. About This Policy</h2>
 <p>ClipShare is a private, invite-only service for uploading, storing, organizing and sharing gaming clips. This policy applies to the ClipShare website, Discord Activity, Discord bot, API and related features.</p>
 <p>The person or organization operating a ClipShare instance is responsible for that instance and for handling privacy requests concerning data stored by it. This is normally the Discord server administrator or the person who deployed the instance.</p>
 <p>For questions or requests, contact the server administrator or staff, or the person responsible for deploying and operating the relevant ClipShare instance through the community's usual support channel.</p>
+
 <h2>2. Data We Process</h2>
 <p>Depending on the features enabled by an instance, ClipShare may process the following information.</p>
+
 <h3>Discord account information</h3>
 <p>When you sign in, ClipShare may receive and use your Discord user ID, username, display name and profile image to authenticate you and associate your account with your clips.</p>
+
 <h3>Voice-state information</h3>
-<p>When the Discord bot is enabled on a server, it processes voice-state information for <strong>all members currently present in that server's voice channels</strong>, whether or not those members have a ClipShare account. This may include:</p>
+<p>When the Discord bot is enabled on a server, it processes voice-state information for all members currently present in that server's voice channels, whether or not those members have a ClipShare account. This may include:</p>
 <ul>
 <li>Discord user ID and server ID;</li>
 <li>Voice channel ID;</li>
 <li>Join and leave events and their timestamps;</li>
 <li>Microphone mute and deafen states, where provided by Discord.</li>
 </ul>
+
 <h3>Game activity</h3>
 <p>For members currently present in a voice channel, the bot may process game or application activity that Discord makes available through its API, together with the time information needed to associate that activity with a clip.</p>
 <p>ClipShare processes current activity updates made available to the bot by Discord while a member is in a voice channel. It does not retrieve a user's separate Discord profile activity history or a complete history of games played.</p>
+
 <h3>Server member information</h3>
 <p>The bot may retrieve Discord user IDs, usernames and server display names or nicknames from the server's member list. This information is used to resolve Discord IDs to member names when displaying or suggesting clip tags.</p>
+
 <h3>Clip and account information</h3>
 <p>ClipShare processes uploaded videos, thumbnails, titles, descriptions, tags, clip owners, participant tags, likes, viewing activity and related metadata needed to provide the service.</p>
+
 <h3>Technical information</h3>
 <p>The instance may process technical information needed to operate and secure the service, such as session data, IP addresses, browser or device information and error logs.</p>
+
 <h2>3. Why We Process This Information</h2>
 <p>ClipShare uses the information described above to:</p>
 <ul>
@@ -128,44 +55,40 @@ main > p, main > ul, main > ol { max-width: 78ch; }
 <li>Maintain the security and reliability of the instance.</li>
 </ul>
 <p>The Discord bot does not record or transcribe voice conversations, capture camera footage or process private Discord messages as part of voice and game activity tracking.</p>
+
 <h2>4. Access to Voice and Activity Records</h2>
 <p>Raw voice-state and game-activity records are not presented to ordinary ClipShare users as an activity timeline. They are processed internally to support automatic clip tagging. Access to the underlying database and infrastructure is limited to the instance operator and any administrators they authorize.</p>
 <p>The resulting clip tags may be visible to people who are allowed to view the relevant clip.</p>
 <p>Restricting access to administrators is a security measure; it does not change the nature of the information being processed.</p>
+
 <h2>5. Retention</h2>
-<p>Raw voice-state and game-activity records are automatically deleted after <strong>5 days</strong>.</p>
+<p>Raw voice-state and game-activity records are automatically deleted after 5 days.</p>
 <p>Tags already generated and attached to a clip may remain with that clip after the underlying raw activity records have been deleted. Clip tags and other clip metadata are retained until the clip or relevant metadata is removed, subject to the instance's configuration and applicable requirements.</p>
 <p>Account, clip and technical information is retained for as long as needed to provide and secure the instance, or until it is deleted, subject to applicable legal requirements.</p>
 <p>The bot may cache server member information for member lookup. Such information is used for resolving Discord IDs to display names and is not intended to create a separate history of members' activity. The information is obtained from the Discord server through the Discord API.</p>
+
 <h2>6. Legal Basis</h2>
 <p>For account and clip features, the instance may process information as necessary to provide the service requested by an invited user.</p>
 <p>For voice-state and game-activity information, the proposed legal basis is the instance operator's legitimate interest in associating active gaming sessions with clips shared by the community (Article 6(1)(f) GDPR, where applicable). This processing is limited to members currently present in voice channels, raw event records are retained for 5 days, and access to those records is restricted to the instance operator and authorized administrators. The operator must assess whether this interest is appropriate for the particular community and is not overridden by members' rights and freedoms before enabling the feature.</p>
 <p>Installing the bot on a server does not, by itself, mean that every server member has consented to the processing.</p>
+
 <h2>7. Sharing and Service Providers</h2>
 <p>ClipShare does not sell personal data or use Discord activity data for advertising.</p>
 <p>Information may be processed by Discord and by infrastructure or hosting providers selected by the operator of the relevant instance, to the extent necessary to operate the service. The operator is responsible for the providers and configuration used for their instance.</p>
 <p>ClipShare is not affiliated with, endorsed by or operated by Discord Inc. Discord processes information under its own privacy policy and settings.</p>
+
 <h2>8. Your Choices and Requests</h2>
 <p>Discord provides its own settings for controlling activity sharing. ClipShare only processes game activity that is made available to the bot through Discord's API.</p>
 <p>For questions or requests concerning information processed by a ClipShare instance, contact the Discord server administrator or staff, or the person responsible for deploying and operating that instance. They can review the relevant data and, where appropriate, arrange correction, restriction or deletion.</p>
 <p>You may also use Discord's own support and reporting tools for concerns about Discord or an application's use of Discord. Reporting something to Discord does not automatically delete data stored by a ClipShare instance.</p>
 <p>Depending on applicable law, you may have rights to access, correct, delete or restrict the processing of your personal data, and to object to certain processing.</p>
+
 <h2>9. Security</h2>
 <p>The instance operator is responsible for configuring appropriate safeguards for the instance, including restricting access to databases, credentials and stored data.</p>
 <p>No online service can guarantee absolute security.</p>
+
 <h2>10. Changes to This Policy</h2>
 <p>This policy may be updated when ClipShare features or data processing practices change. The latest version should be made available to users of the relevant instance.</p>
-
-  </main>
-  <footer class="site-footer">
-    <div class="footer-inner">
-      <span>ClipShare · Private gaming clip sharing</span>
-      <nav class="footer-links" aria-label="Legal pages">
-        <a href="/clipshare-terms-of-service.html">Terms of Service</a>
-        <a href="/clipshare-privacy-policy.html">Privacy Policy</a>
-        <a href="/clipshare-terms-of-service.html">Terms of Service</a>
-      </nav>
-    </div>
-  </footer>
+</main>
 </body>
 </html>
