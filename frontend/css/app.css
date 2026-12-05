@@ -1628,7 +1628,8 @@ a.person-row:hover { border-color: var(--color-border-hover); }
    aby skrytý nezabíral místo. Na dotykových zařízeních je vidět vždy a má své místo. */
 .person-row.is-pending { position: relative; }
 .person-revoke {
-  position: absolute; top: 50%; right: var(--space-2); transform: translateY(-50%);
+  /* svisle na střed přes margin, ne transform: ten při stisku přepíše scale z .icon-btn:active */
+  position: absolute; top: 0; bottom: 0; margin-block: auto; right: var(--space-2);
   width: 32px; height: 32px; border-radius: var(--radius-full);
   background: var(--color-bg); box-shadow: -12px 0 12px var(--color-bg);
   opacity: 0; pointer-events: none;
@@ -1637,7 +1638,7 @@ a.person-row:hover { border-color: var(--color-border-hover); }
 .person-row:hover .person-revoke, .person-revoke:focus-visible { opacity: 1; pointer-events: auto; }
 .person-revoke:hover { background: var(--color-error-bg); color: var(--color-error); }
 @media (hover: none) {
-  .person-revoke { position: static; transform: none; flex: none; width: 40px; height: 40px; margin-right: calc(-1 * var(--space-2)); box-shadow: none; background: transparent; opacity: 1; pointer-events: auto; }
+  .person-revoke { position: static; margin-block: 0; flex: none; width: 40px; height: 40px; margin-right: calc(-1 * var(--space-2)); box-shadow: none; background: transparent; opacity: 1; pointer-events: auto; }
 }
 /* Právě přidaný člen: krátce zvýrazněný, pak pozvolna splyne */
 .person-row.is-new { animation: person-new 1600ms var(--ease-out); }
