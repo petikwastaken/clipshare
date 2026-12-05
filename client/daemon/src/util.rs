@@ -104,6 +104,15 @@ pub fn iso(unix: f64) -> String {
 }
 
 /// Short unique id for local queue entries.
+/// Secret random string (hex) from the system RNG, for the login `state`.
+pub fn random_hex(bytes: usize) -> String {
+    use windows_sys::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
+    let mut buf = vec![0u8; bytes];
+    let ok = unsafe { BCryptGenRandom(std::ptr::null_mut(), buf.as_mut_ptr(), bytes as u32, BCRYPT_USE_SYSTEM_PREFERRED_RNG) } == 0;
+    assert!(ok, "system RNG failed");
+    buf.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 pub fn new_id() -> String {
     use std::sync::atomic::{AtomicU32, Ordering};
     static N: AtomicU32 = AtomicU32::new(0);

@@ -30,7 +30,7 @@ pub enum Worker {
 pub enum Pair {
     /// Open this login URL in the browser.
     Open { url: String },
-    Token { token: String, discord_uid: Option<String> },
+    Token { token: String, discord_uid: Option<String>, name: Option<String> },
     Failed { reason: String },
 }
 

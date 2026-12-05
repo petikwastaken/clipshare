@@ -630,10 +630,11 @@ impl App {
     fn on_pair(&mut self, ev: Pair) {
         match ev {
             Pair::Open { url } => shell_open(&url),
-            Pair::Token { token, discord_uid } => {
+            Pair::Token { token, discord_uid, name } => {
                 creds::store(&self.cfg.api_base, &token);
                 self.token = Some(token);
                 self.cfg.discord_uid = discord_uid;
+                self.cfg.account_name = name;
                 self.cfg.setup_done = true;
                 self.cfg.save();
                 util::log("logged in");
@@ -714,6 +715,7 @@ impl App {
                     {
                         self.cfg.api_base = api;
                         self.cfg.discord_uid = None;
+                        self.cfg.account_name = None;
                         self.token = creds::load(&self.cfg.api_base);
                     }
                 }
@@ -795,6 +797,7 @@ impl App {
                 creds::delete(&self.cfg.api_base);
                 self.token = None;
                 self.cfg.discord_uid = None;
+                self.cfg.account_name = None;
                 self.cfg.save();
                 self.refresh();
             }

@@ -270,12 +270,13 @@ pub fn spawn_login(hwnd: usize, api_base: String) {
             Err(e) => return fail(&format!("Nejde otevřít místní port ({e}).")),
         };
         let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
-        let state = util::new_id();
+        // Secret only this client knows: it accepts a key only with it (client/docs/backend-zmeny.md).
+        let state = util::random_hex(24);
         msg::post(hwnd, msg::WM_PAIR, Pair::Open { url: format!("{api_base}/login?desktop={port}&state={state}") });
 
         let _ = listener.set_nonblocking(true);
         let deadline = util::now_unix() + LOGIN_TIMEOUT.as_secs_f64();
-        let code = loop {
+        let token = loop {
             if util::now_unix() > deadline {
                 return fail("Přihlášení vypršelo. Zkus to znovu.");
             }
@@ -283,19 +284,17 @@ pub fn spawn_login(hwnd: usize, api_base: String) {
                 Ok((mut stream, _)) => {
                     let _ = stream.set_nonblocking(false);
                     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-                    let mut line = String::new();
-                    let _ = BufReader::new(&stream).read_line(&mut line);
-                    // "GET /callback?code=...&state=... HTTP/1.1"
-                    let query = line.split_whitespace().nth(1).and_then(|p| p.split_once('?')).map(|(_, q)| q.to_string());
-                    let param = |name: &str| {
-                        query.as_deref().and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix(name)).map(String::from))
+                    let form = read_login_post(&stream);
+                    let token = form.as_ref().and_then(|f| login_token(f, &state));
+                    let (status, page) = match (&form, &token) {
+                        (_, Some(_)) => ("200 OK", "Přihlášeno. Okno můžeš zavřít."),
+                        (Some(_), None) => ("400 Bad Request", "Neplatná odpověď."),
+                        (None, _) => ("404 Not Found", ""),
                     };
-                    let ok = param("state=").as_deref() == Some(state.as_str());
-                    let page = if ok { "Přihlášeno. Okno můžeš zavřít." } else { "Neplatná odpověď." };
                     let html = format!("<!doctype html><meta charset=utf-8><title>Clipshare</title><body style=\"font:16px sans-serif;background:#111;color:#eee;display:grid;place-items:center;height:90vh\">{page}");
-                    let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}", html.len());
-                    if let (true, Some(code)) = (ok, param("code=")) {
-                        break code;
+                    let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}", html.len());
+                    if let Some(t) = token {
+                        break t;
                     }
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(250)),
@@ -304,15 +303,51 @@ pub fn spawn_login(hwnd: usize, api_base: String) {
         };
         drop(listener);
 
-        let api = Api::new(&api_base, None);
-        let token = match api.exchange(&code) {
-            Ok(t) => t,
-            Err(e) => return fail(&format!("Server přihlášení nepřijal ({e}).")),
-        };
-        let authed = Api::new(&api_base, Some(token.clone()));
-        let discord_uid = authed.me().map(|m| m.discord_uid).ok();
-        msg::post(hwnd, msg::WM_PAIR, Pair::Token { token, discord_uid });
+        let api = Api::new(&api_base, Some(token.clone()));
+        match api.me() {
+            Ok(me) => msg::post(hwnd, msg::WM_PAIR, Pair::Token { token, discord_uid: Some(me.discord_uid), name: me.name }),
+            Err(ApiError::Unauthorized) => fail("Server klíč nepřijal. Zkus se přihlásit znovu."),
+            Err(_) => msg::post(hwnd, msg::WM_PAIR, Pair::Token { token, discord_uid: None, name: None }),
+        }
     });
+}
+
+/// Body of `POST /callback` (the form the backend's page submits), `None` for anything else.
+fn read_login_post(stream: &std::net::TcpStream) -> Option<String> {
+    let mut reader = BufReader::new(stream);
+    let mut line = String::new();
+    reader.read_line(&mut line).ok()?;
+    let mut parts = line.split_whitespace();
+    if parts.next() != Some("POST") || parts.next().map(|p| p.split('?').next() == Some("/callback")) != Some(true) {
+        return None;
+    }
+    let mut len = 0usize;
+    loop {
+        let mut h = String::new();
+        if reader.read_line(&mut h).ok()? == 0 || h.trim().is_empty() {
+            break;
+        }
+        if let Some((k, v)) = h.split_once(':') {
+            if k.trim().eq_ignore_ascii_case("content-length") {
+                len = v.trim().parse().ok()?;
+            }
+        }
+    }
+    if len == 0 || len > 4096 {
+        return None;
+    }
+    let mut body = vec![0u8; len];
+    reader.read_exact(&mut body).ok()?;
+    String::from_utf8(body).ok()
+}
+
+/// The key from the form, only when its `state` is ours.
+fn login_token(form: &str, state: &str) -> Option<String> {
+    let field = |name: &str| form.split('&').find_map(|kv| kv.split_once('=').filter(|(k, _)| *k == name).map(|(_, v)| v));
+    // The key and state are [A-Za-z0-9_-], so the form needs no decoding.
+    let ok = |v: &str| !v.is_empty() && v.len() <= 128 && v.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    let token = field("token").filter(|t| ok(t))?;
+    (field("state") == Some(state)).then(|| token.to_string())
 }
 
 #[cfg(test)]
@@ -321,6 +356,30 @@ mod tests {
 
     fn tag(category: &str) -> Tag {
         Tag { id: 1, label: "x".into(), category: Some(category.into()) }
+    }
+
+    #[test]
+    fn reads_form_post_from_browser() {
+        use std::io::Write;
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        let t = thread::spawn(move || {
+            let mut c = std::net::TcpStream::connect(addr).unwrap();
+            let body = "token=abc&state=s3cret";
+            write!(c, "POST /callback HTTP/1.1\r\nHost: x\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+        });
+        let (s, _) = l.accept().unwrap();
+        assert_eq!(read_login_post(&s).as_deref(), Some("token=abc&state=s3cret"));
+        t.join().unwrap();
+    }
+
+    #[test]
+    fn login_form_needs_our_state() {
+        assert_eq!(login_token("token=abc_DEF-1&state=s3cret", "s3cret").as_deref(), Some("abc_DEF-1"));
+        assert_eq!(login_token("state=s3cret&token=abc", "s3cret").as_deref(), Some("abc"));
+        assert_eq!(login_token("token=abc&state=other", "s3cret"), None);
+        assert_eq!(login_token("token=abc", "s3cret"), None);
+        assert_eq!(login_token("token=a%22b&state=s3cret", "s3cret"), None);
     }
 
     #[test]

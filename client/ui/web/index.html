@@ -420,7 +420,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
         '<div class="row"><div class="l"><b>Animace</b><span>„Podle systému“ se řídí nastavením Windows.</span></div><select id="motionSel">' +
           [['system', 'Podle systému'], ['on', 'Zapnuté'], ['off', 'Vypnuté']].map(function (o) { return '<option value="' + o[0] + '"' + (motion() === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div></div>' +
       '<div class="card"><h2>Účet</h2>' +
-        '<div class="row"><div class="l"><b>' + (S.data.paired ? 'Přihlášeno přes Discord' : 'Nepřihlášeno') + '</b><span class="path">' + esc(c.api_base || '') + '</span></div>' +
+        '<div class="row"><div class="l"><b>' + (S.data.paired ? (c.account_name ? 'Přihlášeno jako ' + esc(c.account_name) : 'Přihlášeno přes Discord') : 'Nepřihlášeno') + '</b><span class="path">' + esc(c.api_base || '') + '</span></div>' +
           (S.data.paired ? '<button class="btn danger" data-act="unpair">Odhlásit</button>' : '<button class="btn primary" data-act="loginStart">Přihlásit</button>') + '</div>' +
         '<div class="row"><div class="l"><b>Clipshare Client 0.1.0</b><span>Pokud něco nefunguje, přilož logy k hlášení chyby.</span></div><button class="lnk" data-act="logs">Otevřít složku s logy</button></div></div>' +
       '</div>';

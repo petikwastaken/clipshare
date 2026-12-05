@@ -105,7 +105,7 @@ fn agent() -> ureq::Agent {
 fn api_call(method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
     let base = api_base();
     let tok = token(&base).ok_or("Klient není spárovaný.")?;
-    let req = agent().request(method, &format!("{base}{path}")).set("Authorization", &format!("Bearer {tok}"));
+    let req = agent().request(method, &format!("{base}{path}")).set("Cookie", &format!("relace={tok}"));
     let resp = match body {
         Some(b) => req.send_json(b),
         None => req.call(),

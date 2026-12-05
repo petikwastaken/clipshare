@@ -30,7 +30,7 @@ cargo test
 | `%LOCALAPPDATA%\Clipshare\encoders.json` | Working AV1 encoders, best first (deleted = probe again) |
 | `%LOCALAPPDATA%\Clipshare\games.txt` | Windows exe names from Discord's game list (max 3 days old) |
 | `%LOCALAPPDATA%\Clipshare\logs\daemon.log` | Log |
-| Credential Manager `Clipshare:<api>` | Desktop session token (14 days, extended on use) |
+| Credential Manager `Clipshare:<api>` | Session key (`relace`, an ordinary 24 h session, extended on use) |
 
 ## Modules
 
@@ -56,7 +56,7 @@ The frontend is plain HTML in `ui/web/index.html` (no Node build). The exe icon 
 
 ## Login
 
-Tray menu or first-start window: "Přihlásit přes Discord". The daemon listens on a random `127.0.0.1` port, opens `{api}/login?desktop=<port>&state=…` in the browser, gets a one-time code back and trades it at `POST /api/desktop/exchange` for a token. Details: `../docs/backend-zmeny.md`.
+Tray menu or first-start window: "Přihlásit přes Discord". The daemon listens on a random `127.0.0.1` port, opens `{api}/login?desktop=<port>&state=<random secret>` in the browser; after "Autorizovat" the backend's page POSTs the session key and `state` to that port as a form, and the daemon keeps the key only when `state` is its secret. The key is then sent as `Cookie: relace=…`; `/api/me` gives the Discord ID and name. Details: `../docs/backend-zmeny.md`.
 
 ## Upload decision
 

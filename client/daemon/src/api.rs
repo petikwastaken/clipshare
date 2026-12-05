@@ -61,6 +61,8 @@ pub struct Api {
 #[derive(Deserialize, Debug)]
 pub struct Me {
     pub discord_uid: String,
+    /// Display name (global name, else username), shown in the window.
+    pub name: Option<String>,
 }
 
 /// Tag from `/api/autotag` (API.md 20.3). Only what the client needs.
@@ -75,11 +77,6 @@ pub struct Tag {
 #[derive(Deserialize)]
 struct Tags {
     tags: Vec<Tag>,
-}
-
-#[derive(Deserialize)]
-struct Exchange {
-    token: String,
 }
 
 #[derive(Deserialize)]
@@ -134,7 +131,8 @@ impl Api {
     fn req(&self, method: &str, path: &str) -> ureq::Request {
         let r = self.agent.request(method, &format!("{}{}", self.base, path));
         match &self.token {
-            Some(t) => r.set("Authorization", &format!("Bearer {t}")),
+            // The session key travels like the web's cookie (client/docs/backend-zmeny.md).
+            Some(t) => r.set("Cookie", &format!("relace={t}")),
             None => r,
         }
     }
@@ -144,20 +142,14 @@ impl Api {
         resp.into_json::<R>().map_err(|e| ApiError::Parse(e.to_string()))
     }
 
-    // ---------- login (client/docs/backend-zmeny.md) ----------
-
-    /// One-time code from the Discord login redirect -> long-lived desktop token.
-    pub fn exchange(&self, code: &str) -> Result<String, ApiError> {
-        let r: Exchange = self.post("/api/desktop/exchange", &serde_json::json!({ "code": code }))?;
-        Ok(r.token)
-    }
-
     pub fn me(&self) -> Result<Me, ApiError> {
         let resp = self.req("GET", "/api/me").call().map_err(map_err)?;
         let v: serde_json::Value = resp.into_json().map_err(|e| ApiError::Parse(e.to_string()))?;
         // `/api/me` nests the user; accept both shapes.
-        let uid = v["discord_uid"].as_str().or_else(|| v["user"]["discord_uid"].as_str()).or_else(|| v["user"]["id"].as_str());
-        uid.map(|u| Me { discord_uid: u.to_string() }).ok_or_else(|| ApiError::Parse("no discord_uid in /api/me".into()))
+        let user = if v["user"].is_object() { &v["user"] } else { &v };
+        let uid = user["discord_uid"].as_str().or_else(|| user["id"].as_str());
+        let name = user["global_name"].as_str().or_else(|| user["username"].as_str()).map(String::from);
+        uid.map(|u| Me { discord_uid: u.to_string(), name }).ok_or_else(|| ApiError::Parse("no discord_uid in /api/me".into()))
     }
 
     // ---------- auto-tagging (API.md 20.3) ----------

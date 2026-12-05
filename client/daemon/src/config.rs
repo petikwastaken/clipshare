@@ -28,6 +28,8 @@ pub struct Config {
     pub api_base: String,
     /// Set after the Discord login (from `/api/me`); needed for `/api/autotag`.
     pub discord_uid: Option<String>,
+    /// Discord name of the logged-in account, shown in the window.
+    pub account_name: Option<String>,
     /// False until the user confirmed the server address in the window.
     pub setup_done: bool,
     pub source: Option<Source>,
@@ -50,6 +52,7 @@ impl Default for Config {
         Config {
             api_base: "https://api.clipshare.tech".into(),
             discord_uid: None,
+            account_name: None,
             setup_done: false,
             source: None,
             default_public: true,
