@@ -968,7 +968,7 @@ dialog.clip-dialog[open] { display: block; }
 
 @media (max-width: 900px) {
   dialog.clip-dialog { overflow-y: auto; }
-  .clip-layout, .clip-dialog-edit .clip-layout { grid-template-columns: minmax(0, 1fr); max-height: none; }
+  .clip-layout, .clip-dialog-edit .clip-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; max-height: none; }
   .clip-side { border-left: 0; border-top: 1px solid var(--color-border); contain: none; }
   .clip-side-body { overflow: visible; padding: var(--space-2) var(--space-4) var(--space-4); }
   .clip-side-actions { padding: var(--space-4); }
@@ -1213,6 +1213,18 @@ dialog:not(.is-multi) .up-tabs { border-right-width: 0; }
   .cp-btn { width: 44px; height: 44px; }
   .cp-handle { width: 20px; height: 34px; margin: -17px 0 0 -10px; }
   .cp-editable .cp-timeline { height: 48px; }
+  /* Hlasitost na telefonu řeší tlačítka telefonu */
+  .cp-mute, .cp-volume { display: none; }
+  /* Celá obrazovka: ovládání je průhledné přes video (to je tak větší) a samo mizí */
+  .cp.is-fs:not(.is-pfs) { position: relative; }
+  .cp.is-fs .cp-controls {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 3;
+    padding: 28px max(var(--space-3), env(safe-area-inset-right)) calc(var(--space-2) + env(safe-area-inset-bottom)) max(var(--space-3), env(safe-area-inset-left));
+    background: linear-gradient(to top, rgba(0, 0, 0, .72), transparent);
+    transition: opacity 250ms var(--ease-out);
+  }
+  .cp.is-fs.is-idle .cp-controls { opacity: 0; pointer-events: none; }
+  .cp.is-fs.is-idle { cursor: none; }
 }
 /* Telefon: detail a úprava klipu přes celou obrazovku, video od kraje ke kraji */
 @media (max-width: 600px) {
@@ -1568,6 +1580,7 @@ dialog:not(.is-multi) .up-tabs { border-right-width: 0; }
   .upload-pill { right: var(--space-4); width: auto; }
   .cp-volume { display: none; }
   .cp-chip { padding: 0 8px; }
+  .cp-time { padding: 0 var(--space-1); }
   .icon-btn { width: 44px; height: 44px; }
 }
 
