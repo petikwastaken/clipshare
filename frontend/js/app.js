@@ -84,6 +84,12 @@ function takePendingClip() {
 // ========================================================================
 $$("[data-open-upload]").forEach((b) => b.addEventListener("click", (e) => openUpload(e.currentTarget)));
 $$("[data-logout]").forEach((b) => b.addEventListener("click", (e) => logout(e.currentTarget)));
+$("latest-refresh").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  if (state.loading) return;
+  btn.classList.add("is-spinning");
+  try { await loadClips(true); } finally { btn.classList.remove("is-spinning"); }
+});
 $("load-more-btn").addEventListener("click", () => { state.autoLoadPaused = false; loadClips(false); });
 $("player-edit").addEventListener("click", () => {
   const clip = playerClip;

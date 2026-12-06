@@ -331,6 +331,7 @@ h1, h2, h3, p { margin: 0; }
   display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-4);
   flex-wrap: wrap; margin-bottom: var(--space-6);
 }
+.page-head-actions { display: flex; align-items: center; gap: var(--space-3); }
 .page-head h2 { font-size: var(--text-h1); line-height: 1.286; font-weight: 700; letter-spacing: -0.02em; }
 .page-head p { color: var(--color-text-secondary); margin-top: var(--space-1); }
 
@@ -812,31 +813,33 @@ dialog.modal.modal-sm { width: min(480px, calc(100% - 32px)); }
 .cp:fullscreen, .cp.is-fs { width: 100%; height: 100%; justify-content: flex-end; }
 .cp:fullscreen .cp-stage, .cp.is-fs .cp-stage { flex: 1 1 auto; min-height: 0; max-height: none !important; aspect-ratio: auto; }
 .cp:fullscreen .cp-stage video, .cp.is-fs .cp-stage video { object-fit: contain; }
+/* Activity: pseudo celá obrazovka u přehrávače bez vlastního cíle */
+.cp.is-pfs { position: fixed; inset: 0; z-index: 1000; background: #000; }
 
 /* Detail klipu na celé obrazovce: video přes celou plochu, info o klipu se vysune u pravého okraje. */
 .fs-peek-zone { display: none; }
 /* !important: Firefox (na rozdíl od Chromia) nepřebije max-height dialogu svým výchozím stylem pro :fullscreen */
-dialog.player .clip-layout:fullscreen { display: block; position: fixed; inset: 0; width: 100vw !important; height: 100vh !important; max-width: none !important; max-height: none !important; min-height: 0; margin: 0; background: #000; }
-.clip-layout:fullscreen .clip-media { height: 100%; overflow: hidden; background: #000; }
-.clip-layout:fullscreen .player-stage { height: 100%; display: flex; }
-.clip-layout:fullscreen .player-stage > .cp { flex: 1; }
-.clip-layout:fullscreen .fs-peek-zone {
+dialog.player .clip-layout:is(:fullscreen, .is-pfs) { display: block; position: fixed; inset: 0; width: 100vw !important; height: 100vh !important; max-width: none !important; max-height: none !important; min-height: 0; margin: 0; background: #000; }
+.clip-layout:is(:fullscreen, .is-pfs) .clip-media { height: 100%; overflow: hidden; background: #000; }
+.clip-layout:is(:fullscreen, .is-pfs) .player-stage { height: 100%; display: flex; }
+.clip-layout:is(:fullscreen, .is-pfs) .player-stage > .cp { flex: 1; }
+.clip-layout:is(:fullscreen, .is-pfs) .fs-peek-zone {
   display: block; position: absolute; top: 0; right: 0; bottom: 96px; width: 64px; z-index: 4;
 }
-.clip-layout:fullscreen .fs-peek-zone::after {
+.clip-layout:is(:fullscreen, .is-pfs) .fs-peek-zone::after {
   content: ""; position: absolute; right: 10px; top: 50%; width: 4px; height: 56px; margin-top: -28px;
   border-radius: 4px; background: rgba(255, 255, 255, .28); transition: opacity var(--motion-normal) var(--ease-standard);
 }
-.clip-layout:fullscreen .clip-side {
+.clip-layout:is(:fullscreen, .is-pfs) .clip-side {
   position: absolute; top: 0; right: 0; bottom: 84px; width: min(360px, 90vw); z-index: 5; contain: none;
   background: rgba(18, 18, 19, .94); backdrop-filter: blur(10px);
   border-left: 1px solid var(--color-border); border-bottom: 1px solid var(--color-border); border-bottom-left-radius: var(--radius-lg);
   transform: translateX(105%); transition: transform 260ms var(--ease-out);
 }
-.clip-layout:fullscreen .fs-peek-zone:hover ~ .clip-side,
-.clip-layout:fullscreen .clip-side:hover,
-.clip-layout:fullscreen .clip-side:focus-within { transform: none; }
-@media (prefers-reduced-motion: reduce) { .clip-layout:fullscreen .clip-side { transition: none; } }
+.clip-layout:is(:fullscreen, .is-pfs) .fs-peek-zone:hover ~ .clip-side,
+.clip-layout:is(:fullscreen, .is-pfs) .clip-side:hover,
+.clip-layout:is(:fullscreen, .is-pfs) .clip-side:focus-within { transform: none; }
+@media (prefers-reduced-motion: reduce) { .clip-layout:is(:fullscreen, .is-pfs) .clip-side { transition: none; } }
 /* Editor ořezu */
 .cp-editable .cp-progress { display: none; }
 .cp-editable .cp-thumb { transform: scale(.75); }

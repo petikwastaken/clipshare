@@ -98,7 +98,10 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
   const muteBtn = el("button", { class: "cp-btn", type: "button" });
   const vol = el("input", { class: "cp-volume", type: "range", min: "0", max: "1", step: "0.05", "aria-label": tx("cp.volume") });
   const fsBtn = el("button", { class: "cp-btn", type: "button" });
-  const canFullscreen = !!(document.fullscreenEnabled || video.webkitEnterFullscreen);
+  // Discord Activity: iframe nemá Fullscreen API, tlačítko proto přepíná „pseudo celou obrazovku“
+  // (přehrávač zaplní okno aktivity, třída is-pfs).
+  const pseudoFs = !!window.CLIPSHARE_ACTIVITY && !document.fullscreenEnabled;
+  const canFullscreen = !!(document.fullscreenEnabled || video.webkitEnterFullscreen || pseudoFs);
   fsBtn.hidden = !canFullscreen;
 
   const controls = el("div", { class: "cp-controls" }, [
@@ -236,7 +239,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
       speedSlider.setAttribute("aria-valuetext", `${rate}×`);
       for (const b of presetBtns) b.setAttribute("aria-pressed", String(Number(b.dataset.v) === rate));
     }
-    const isFs = document.fullscreenElement === fsEl();
+    const isFs = document.fullscreenElement === fsEl() || fsEl().classList.contains("is-pfs");
     wrap.classList.toggle("is-fs", isFs);
     setBtn(fsBtn, isFs ? "min" : "max", () => [icon(isFs ? "minimize" : "maximize")]);
     fsBtn.setAttribute("aria-label", isFs ? tx("cp.exitFsF") : tx("cp.fsF"));
@@ -317,6 +320,12 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
 
   function toggleFullscreen() {
     const target = fsEl();
+    if (pseudoFs) {
+      target.classList.toggle("is-pfs");
+      if (!wrap.contains(document.activeElement)) wrap.focus({ preventScroll: true });
+      render();
+      return;
+    }
     if (document.fullscreenElement === target) {
       screen.orientation?.unlock?.();
       document.exitFullscreen?.();
@@ -389,6 +398,16 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
   for (const ev of ["playing", "canplay", "seeked", "pause", "emptied"]) video.addEventListener(ev, () => wrap.classList.remove("is-buffering"));
   video.addEventListener("error", () => { if (video.getAttribute("src")) setStatus(tx("cp.playFailed"), true); });
   document.addEventListener("fullscreenchange", render);
+  // Esc ukončí pseudo celou obrazovku dřív, než zavře dialog s klipem
+  if (pseudoFs) {
+    document.addEventListener("keydown", (e) => {
+      const t = fsEl();
+      if (e.key !== "Escape" || !t.classList.contains("is-pfs")) return;
+      e.preventDefault(); e.stopPropagation();
+      t.classList.remove("is-pfs");
+      render();
+    }, true);
+  }
 
   // ---- ovládání ----
   // Myš: klik = play/pauza, dvojklik = celá obrazovka.

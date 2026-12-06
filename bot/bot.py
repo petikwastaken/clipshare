@@ -228,7 +228,7 @@ async def clipshare_command(interaction: discord.Interaction):
     description = (
         "**Každý klip clutche, hlášky i failu pod jednou střechou.**\n"
         "Klipy v chatu zapadnou. Na Clipshare je najdeš i za rok "
-        "podle hry, lidí nebo akce.\n\n"
+        "podle hry, lidí nebo toho, co se stalo.\n\n"
         "Nahraj klip, nech ho otagovat (bot ví, kdo s tebou hrál a co) "
         "a pošli kamarádům odkaz."
     )

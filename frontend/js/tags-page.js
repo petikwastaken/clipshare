@@ -212,7 +212,7 @@ document.addEventListener("dragend", endTagDrag);
 
 // ========================================================================
 // Klávesové zkratky (mimo textová pole a otevřené dialogy)
-//   stránka Tagy:  N = nový tag, 1–5 = kategorie (Vše, Lidé, Hry, Události, Ostatní)
+//   stránka Tagy:  N = nový tag, 1–5 = kategorie (Vše, Lidé, Hry, Co se stalo, Ostatní)
 //   detail tagu:   E = upravit, M = přesunout klipy do jiného tagu, Delete = smazat
 // ========================================================================
 document.addEventListener("keydown", (e) => {

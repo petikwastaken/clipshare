@@ -200,6 +200,7 @@ player.addEventListener("cancel", (e) => { e.preventDefault(); closePlayer(); })
 player.addEventListener("close", () => {
   playerToken++;
   if (document.fullscreenElement) document.exitFullscreen?.();
+  player.querySelector(".clip-layout")?.classList.remove("is-pfs"); // Activity: pseudo fullscreen
   mainPlayer.clear();
   mpPlayerClosed();
   $("player-mp").hidden = true;
