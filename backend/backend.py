@@ -1,6 +1,8 @@
 import atexit
 import hashlib
 import secrets
+import html
+import re
 from datetime import datetime, timedelta, timezone
 
 import requests
@@ -61,6 +63,8 @@ def logout():
     clear_session_cookie(response)
     return response
 
+# Desktop klient: port jeho serveru na 127.0.0.1 a jeho náhodné heslo (viz /login a /callback).
+DESKTOP_STATE = re.compile(r"d\.(\d{4,5})\.([A-Za-z0-9_-]{16,64})")
 
 @app.route("/login", methods=["GET"])
 def login():
@@ -75,6 +79,10 @@ def login():
         "response_type": "code",
         "scope": "identify",
     }
+    # Desktop klient: ?desktop=<port>&state=<heslo>. Discord vrátí state do /callback beze změny.
+    desktop_state = f"d.{request.args.get('desktop', '')}.{request.args.get('state', '')}"
+    if DESKTOP_STATE.fullmatch(desktop_state):
+        params["state"] = desktop_state
 
     prepared_request = requests.Request(
         "GET",
@@ -180,6 +188,19 @@ def callback():
 
     # --- D) Vytvoření Response objektu a nastavení cookie ---
     # GET přesměruje na FE, POST vrací JSON s přihlášeným uživatelem.
+        # Desktop klient: žádná cookie, klíč dostane klient formulářem na 127.0.0.1.
+    desktop = DESKTOP_STATE.fullmatch(request.args.get("state", "")) if request.method == "GET" else None
+    if desktop and 1024 <= int(desktop.group(1)) <= 65535:
+        port, client_state = int(desktop.group(1)), desktop.group(2)
+        page = f"""<!doctype html><meta charset="utf-8"><title>Clipshare</title>
+        <form method="post" action="http://127.0.0.1:{port}/callback">
+        <input type="hidden" name="token" value="{html.escape(new_token)}">
+        <input type="hidden" name="state" value="{html.escape(client_state)}">
+        <noscript><button>Dokončit přihlášení v aplikaci</button></noscript>
+        </form>
+        <script>document.forms[0].submit()</script>"""
+        return page, 200, {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+
     if request.method == "POST":
         response = jsonify({
             "authenticated": True,
