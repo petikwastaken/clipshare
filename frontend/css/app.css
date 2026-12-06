@@ -1100,6 +1100,8 @@ dialog.player .clip-media .cp-stage { max-height: calc(100vh - 318px); }
   animation: hud-in 420ms 220ms var(--ease-out) backwards;
 }
 .kbd-hud > span { display: inline-flex; align-items: center; gap: 4px; }
+/* Activity: při pseudo celé obrazovce HUD schovat (skutečný fullscreen ho schová sám) */
+dialog.player:has(.clip-layout.is-pfs) .kbd-hud { display: none; }
 dialog.is-closing .kbd-hud { opacity: 0; transition: opacity 120ms var(--ease-in); }
 @keyframes hud-in { from { opacity: 0; transform: translate(-50%, 10px); } }
 @media (hover: none), (max-width: 900px), (max-height: 600px) {
