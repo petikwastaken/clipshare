@@ -2,7 +2,7 @@
 //! kernel until something changes, so there is no polling.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::Arc;
 use std::thread;
@@ -25,7 +25,7 @@ pub struct Watcher {
 }
 
 impl Watcher {
-    pub fn start(hwnd: usize, folder: PathBuf, ignore: Vec<PathBuf>) -> Option<Watcher> {
+    pub fn start(hwnd: usize, folder: PathBuf, ignore: Vec<PathBuf>, only: fn(&Path) -> bool) -> Option<Watcher> {
         let wide = w(&folder.to_string_lossy());
         let h = unsafe {
             CreateFileW(
@@ -47,7 +47,7 @@ impl Watcher {
         let _ = thread::Builder::new()
             .name("watcher".into())
             .stack_size(128 * 1024)
-            .spawn(move || run(hwnd, shared, folder, ignore));
+            .spawn(move || run(hwnd, shared, folder, ignore, only));
         Some(Watcher { handle })
     }
 }
@@ -64,7 +64,7 @@ impl Drop for Watcher {
     }
 }
 
-fn run(hwnd: usize, handle: Arc<AtomicIsize>, folder: PathBuf, ignore: Vec<PathBuf>) {
+fn run(hwnd: usize, handle: Arc<AtomicIsize>, folder: PathBuf, ignore: Vec<PathBuf>, only: fn(&Path) -> bool) {
     let h = handle.load(Ordering::SeqCst);
     // u32 buffer keeps the DWORD alignment that FILE_NOTIFY_INFORMATION needs.
     let mut buf = vec![0u32; 16 * 1024];
@@ -99,7 +99,7 @@ fn run(hwnd: usize, handle: Arc<AtomicIsize>, folder: PathBuf, ignore: Vec<PathB
             let action = info.Action;
             if action == FILE_ACTION_ADDED || action == FILE_ACTION_MODIFIED || action == FILE_ACTION_RENAMED_NEW_NAME {
                 let path = folder.join(String::from_utf16_lossy(name));
-                if is_clip(&path) && !ignore.iter().any(|i| path.starts_with(i)) {
+                if is_clip(&path) && only(&path) && !ignore.iter().any(|i| path.starts_with(i)) {
                     if seen.len() > 1024 {
                         seen.clear();
                     }

@@ -12,7 +12,7 @@ use std::time::Duration;
 use crate::api::{Api, ApiError, Edit, Tag};
 use crate::config::Config;
 use crate::msg::{self, Pair, Worker};
-use crate::queue::{Clip, Decision, Queue, State, UploadProgress};
+use crate::queue::{Clip, Decision, Queue, State, Thumb, UploadProgress};
 use crate::{transcode, util};
 
 const PART_SIZE: u64 = 8 * 1024 * 1024;
@@ -96,13 +96,21 @@ fn run(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: String) {
     loop {
         let next = {
             let mut q = queue.lock().unwrap();
-            q.clips
+            let next = q
+                .clips
                 .iter_mut()
                 .find(|c| c.state == State::Ready && c.decision == Some(Decision::Upload))
                 .map(|c| {
-                    c.state = State::Uploading;
+                    let convert = cfg.convert && c.encoded.is_none() && c.upload.is_none();
+                    c.state = if convert { State::Converting } else { State::Uploading };
+                    c.convert_pct = convert.then_some(0);
                     c.clone()
-                })
+                });
+            // The window reads queue.json: save so it shows the new state.
+            if next.is_some() {
+                q.save();
+            }
+            next
         };
         let Some(mut clip) = next else { break };
         msg::post(hwnd, msg::WM_WORKER, Worker::Progress);
@@ -111,7 +119,16 @@ fn run(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: String) {
         if clip.encoded.is_none() && clip.upload.is_none() {
             let file = if cfg.convert {
                 let list = encoders.get_or_insert_with(|| transcode::encoders_for(cfg.encoder.as_deref()));
-                match transcode::convert(&clip.path, &clip.id, list) {
+                let progress = |pct: u8| {
+                    let mut q = queue.lock().unwrap();
+                    if let Some(c) = q.get_mut(&clip.id) {
+                        c.convert_pct = Some(pct);
+                    }
+                    q.save();
+                    drop(q);
+                    msg::post(hwnd, msg::WM_WORKER, Worker::Progress);
+                };
+                match transcode::convert(&clip.path, &clip.id, list, &progress) {
                     transcode::Converted::File(f) => f,
                     transcode::Converted::Original => clip.path.clone(),
                     transcode::Converted::Failed => {
@@ -129,8 +146,12 @@ fn run(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: String) {
             if let Some(c) = q.get_mut(&clip.id) {
                 c.encoded = Some(file.clone());
                 c.size = size;
+                c.state = State::Uploading;
+                c.convert_pct = None;
             }
             q.save();
+            drop(q);
+            msg::post(hwnd, msg::WM_WORKER, Worker::Progress);
             clip.encoded = Some(file);
             clip.size = size;
         }
@@ -143,6 +164,10 @@ fn run(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: String) {
                     c.public_id = Some(public_id);
                     c.done_unix = util::now_unix();
                     c.upload = None;
+                    c.attempts = 0;
+                    c.error = None;
+                    c.up_sent = 0;
+                    c.up_bps = 0;
                     if let Some(e) = c.encoded.take() {
                         if e != c.path {
                             let _ = std::fs::remove_file(e);
@@ -150,7 +175,7 @@ fn run(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: String) {
                     }
                 }
                 q.save();
-                let game = clip.game_name.clone().unwrap_or_else(|| "hry".into());
+                let game = clip.game_name.clone().unwrap_or_default();
                 match summary.iter_mut().find(|(g, _)| *g == game) {
                     Some(s) => s.1 += 1,
                     None => summary.push((game, 1)),
@@ -162,6 +187,8 @@ fn run(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: String) {
                 if let Some(c) = q.get_mut(&clip.id) {
                     c.attempts += 1;
                     c.state = if c.attempts >= MAX_ATTEMPTS && !unauthorized { State::Failed } else { State::Ready };
+                    c.error = Some(error_kind(&e).into());
+                    c.up_bps = 0;
                 }
                 q.save();
                 drop(q);
@@ -178,8 +205,24 @@ fn run(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: String) {
     msg::post(hwnd, msg::WM_WORKER, Worker::Finished { summary });
 }
 
+/// Short reason for the window, which shows it in the user's language.
+fn error_kind(e: &ApiError) -> &'static str {
+    match e {
+        ApiError::Network(_) => "network",
+        ApiError::Http(c, _) if *c >= 500 || *c == 429 => "server",
+        ApiError::Parse(m) if m.starts_with("open clip") || m.starts_with("read clip") => "file",
+        ApiError::Unauthorized => "auth",
+        _ => "rejected",
+    }
+}
+
 fn upload_one(api: &Api, queue: &Arc<Mutex<Queue>>, clip: &Clip, cfg: &Config) -> Result<String, ApiError> {
     let source = clip.encoded.clone().unwrap_or_else(|| clip.path.clone());
+    // `complete` already went through (the daemon stopped before the edits): only the edits are left.
+    // Completing the same multipart upload again fails on the server.
+    if let (Some(id), Some(_)) = (&clip.public_id, &clip.upload) {
+        return finish(api, clip, cfg, &source, id.clone());
+    }
     let filename = clip
         .path
         .file_stem()
@@ -199,13 +242,31 @@ fn upload_one(api: &Api, queue: &Arc<Mutex<Queue>>, clip: &Clip, cfg: &Config) -
     let size = file.metadata().map(|m| m.len()).unwrap_or(clip.size);
     let parts = size.div_ceil(PART_SIZE).max(1) as u32;
     let mut buf = Vec::with_capacity(PART_SIZE as usize);
+    let started = std::time::Instant::now();
+    let resumed_at = progress.etags.len() as u64 * PART_SIZE;
+    let mut last_save = std::time::Instant::now();
     for part in (progress.etags.len() as u32 + 1)..=parts {
         let offset = (part as u64 - 1) * PART_SIZE;
         let len = PART_SIZE.min(size - offset);
         buf.resize(len as usize, 0);
         file.seek(SeekFrom::Start(offset)).and_then(|_| file.read_exact(&mut buf)).map_err(|e| ApiError::Parse(format!("read clip: {e}")))?;
         let url = api.part_url(&progress.upload_id, &progress.key, part)?;
-        let etag = api.put_part(&url, &buf)?;
+        // Bytes on the way and the speed since this run started, for the window (it reads queue.json every 1.5 s).
+        let mut report = |sent: u64| {
+            if last_save.elapsed() < Duration::from_millis(700) && sent < len {
+                return;
+            }
+            last_save = std::time::Instant::now();
+            let total = offset + sent;
+            let secs = started.elapsed().as_secs_f64().max(0.5);
+            let mut q = queue.lock().unwrap();
+            if let Some(c) = q.get_mut(&clip.id) {
+                c.up_sent = total.min(size);
+                c.up_bps = ((total.saturating_sub(resumed_at)) as f64 / secs) as u64;
+            }
+            q.save();
+        };
+        let etag = api.put_part(&url, &buf, &mut report)?;
         progress.etags.push(etag);
         save_progress(queue, &clip.id, &progress);
     }
@@ -223,12 +284,17 @@ fn upload_one(api: &Api, queue: &Arc<Mutex<Queue>>, clip: &Clip, cfg: &Config) -
         q.save();
         fresh.unwrap_or_else(|| clip.clone())
     };
+    finish(api, &clip, cfg, &source, public_id)
+}
+
+/// After `complete`: title, visibility, trim, tags and the thumbnail.
+fn finish(api: &Api, clip: &Clip, cfg: &Config, source: &std::path::Path, public_id: String) -> Result<String, ApiError> {
     let (start, end) = clip.trim.unwrap_or((0.0, clip.duration));
     api.edit(&Edit {
         public_id: &public_id,
         title: clip.title.as_deref(),
         description: clip.description.as_deref(),
-        clipped_at: util::iso(clip.end_unix),
+        clipped_at: util::iso(clip.clipped_override.unwrap_or(clip.end_unix)),
         can_be_public: clip.can_be_public.unwrap_or(cfg.default_public),
         start_time: start,
         end_time: end,
@@ -238,14 +304,47 @@ fn upload_one(api: &Api, queue: &Arc<Mutex<Queue>>, clip: &Clip, cfg: &Config) -
         api.set_tags(&public_id, tags)?;
     }
     // Thumbnail is a nice-to-have: a failure does not fail the upload.
-    if let Some((img, ext)) = transcode::thumbnail(&source, clip.duration) {
-        match api.thumbnail(&public_id, &img, ext) {
+    if let Some((img, ext)) = thumbnail_for(clip, source) {
+        match api.thumbnail(&public_id, &img, &ext) {
             Err(ApiError::Unauthorized) => return Err(ApiError::Unauthorized),
             Err(e) => util::log(&format!("thumbnail failed {public_id}: {e}")),
             Ok(()) => {}
         }
     }
     Ok(public_id)
+}
+
+/// Image types `/api/clip/thumbnail` accepts and its size limit (API.md 12).
+const THUMB_EXTS: [&str; 5] = ["jpg", "jpeg", "png", "webp", "gif"];
+const THUMB_MAX: u64 = 1024 * 1024;
+
+/// Thumbnail the user picked in the editor: a frame, an own image, or the animated GIF.
+fn thumbnail_for(clip: &Clip, source: &std::path::Path) -> Option<(Vec<u8>, String)> {
+    match &clip.thumb {
+        Some(Thumb::Frame(at)) => transcode::frame(source, *at).map(|j| (j, "jpg".to_string())),
+        Some(Thumb::Image(p)) => {
+            let ext = p.extension()?.to_string_lossy().to_lowercase();
+            let size = std::fs::metadata(p).ok()?.len();
+            if !THUMB_EXTS.contains(&ext.as_str()) || size > THUMB_MAX {
+                util::log(&format!("thumbnail {} is not jpg/png/webp/gif under 1 MiB", p.display()));
+                return None;
+            }
+            std::fs::read(p).ok().map(|b| (b, ext))
+        }
+        Some(Thumb::Gif(at)) => transcode::thumbnail(source, clip.duration, Some(*at)).map(|(b, e)| (b, e.to_string())),
+        None => transcode::thumbnail(source, clip.duration, None).map(|(b, e)| (b, e.to_string())),
+    }
+}
+
+/// Upload a new thumbnail for a clip that is already on the server (edited later in the window).
+pub fn spawn_thumbnail(api_base: String, token: String, clip: Clip, public_id: String) {
+    let _ = thread::Builder::new().name("thumbnail".into()).spawn(move || {
+        let source = clip.encoded.clone().filter(|p| p.exists()).unwrap_or_else(|| clip.path.clone());
+        let Some((img, ext)) = thumbnail_for(&clip, &source) else { return };
+        if let Err(e) = Api::new(&api_base, Some(token)).thumbnail(&public_id, &img, &ext) {
+            util::log(&format!("thumbnail failed {public_id}: {e}"));
+        }
+    });
 }
 
 fn save_progress(queue: &Arc<Mutex<Queue>>, id: &str, p: &UploadProgress) {
@@ -267,7 +366,7 @@ pub fn spawn_login(hwnd: usize, api_base: String) {
         let fail = |reason: &str| msg::post(hwnd, msg::WM_PAIR, Pair::Failed { reason: reason.to_string() });
         let listener = match TcpListener::bind("127.0.0.1:0") {
             Ok(l) => l,
-            Err(e) => return fail(&format!("Nejde otevřít místní port ({e}).")),
+            Err(e) => return fail(&format!("{} ({e}).", util::tr("Nejde otevřít místní port", "Cannot open a local port"))),
         };
         let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
         // Secret only this client knows: it accepts a key only with it (client/docs/backend-zmeny.md).
@@ -278,7 +377,7 @@ pub fn spawn_login(hwnd: usize, api_base: String) {
         let deadline = util::now_unix() + LOGIN_TIMEOUT.as_secs_f64();
         let token = loop {
             if util::now_unix() > deadline {
-                return fail("Přihlášení vypršelo. Zkus to znovu.");
+                return fail(util::tr("Přihlášení vypršelo. Zkus to znovu.", "Sign-in timed out. Try again."));
             }
             match listener.accept() {
                 Ok((mut stream, _)) => {
@@ -287,8 +386,8 @@ pub fn spawn_login(hwnd: usize, api_base: String) {
                     let form = read_login_post(&stream);
                     let token = form.as_ref().and_then(|f| login_token(f, &state));
                     let (status, page) = match (&form, &token) {
-                        (_, Some(_)) => ("200 OK", "Přihlášeno. Okno můžeš zavřít."),
-                        (Some(_), None) => ("400 Bad Request", "Neplatná odpověď."),
+                        (_, Some(_)) => ("200 OK", util::tr("Přihlášeno. Okno můžeš zavřít.", "Signed in. You can close this tab.")),
+                        (Some(_), None) => ("400 Bad Request", util::tr("Neplatná odpověď.", "Invalid response.")),
                         (None, _) => ("404 Not Found", ""),
                     };
                     let html = format!("<!doctype html><meta charset=utf-8><title>Clipshare</title><body style=\"font:16px sans-serif;background:#111;color:#eee;display:grid;place-items:center;height:90vh\">{page}");
@@ -298,7 +397,7 @@ pub fn spawn_login(hwnd: usize, api_base: String) {
                     }
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(250)),
-                Err(e) => return fail(&format!("Přihlášení selhalo ({e}).")),
+                Err(e) => return fail(&format!("{} ({e}).", util::tr("Přihlášení selhalo", "Sign-in failed"))),
             }
         };
         drop(listener);
@@ -306,7 +405,7 @@ pub fn spawn_login(hwnd: usize, api_base: String) {
         let api = Api::new(&api_base, Some(token.clone()));
         match api.me() {
             Ok(me) => msg::post(hwnd, msg::WM_PAIR, Pair::Token { token, discord_uid: Some(me.discord_uid), name: me.name }),
-            Err(ApiError::Unauthorized) => fail("Server klíč nepřijal. Zkus se přihlásit znovu."),
+            Err(ApiError::Unauthorized) => fail(util::tr("Server klíč nepřijal. Zkus se přihlásit znovu.", "The server rejected the key. Try signing in again.")),
             Err(_) => msg::post(hwnd, msg::WM_PAIR, Pair::Token { token, discord_uid: None, name: None }),
         }
     });

@@ -194,3 +194,7 @@ Brzdí převod do 10 bitů a preset 8. Dekódování originálu na grafici (`-hw
 | preset 10, 10 bit, mbr 3000 | 2,0 Mbit/s | 82,1 | 13 s |
 | preset 10, 10 bit, mbr 2000 | 1,4 Mbit/s | 74,6 | 13 s |
 | preset 10, 8 bit, 720p | – | – | 5,7 s |
+
+### SVT-AV1 4.3 (vlastní ffmpeg z `ffmpeg/build.sh`)
+
+Stejné nastavení (preset 10, CRF 38, mbr=6000), 10 s klip 1080p60 H.264 20 Mbit/s: SVT-AV1 3.x (gyan 7.1.1) 4,2 s, 7 949 kB, VMAF 91,75; SVT-AV1 4.3 3,5 s, 7 035 kB, VMAF 91,80. Preset 9: 5,7 s, VMAF 92,6; preset 8: 6,0 s, VMAF 93,0. Varování SVT 4.x, že preset 10 a vyšší je pro automatizaci, kvalitu nezhoršuje, preset 10 zůstává.

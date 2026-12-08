@@ -73,9 +73,18 @@ fn check(hwnd: usize, p: &mut Pending) -> bool {
         p.last_len = len;
     }
     if p.stable_checks >= 1 && !is_locked(&p.path) {
-        match mp4::duration_if_complete(&p.path) {
+        // MP4: the `moov` atom says it is complete. WebM (added by hand) has none: ffmpeg reads its length.
+        let is_mp4 = p.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp4"));
+        let read = if is_mp4 {
+            mp4::duration_if_complete(&p.path)
+        } else {
+            Ok(crate::transcode::probe(&p.path).and_then(|i| i.duration))
+        };
+        match read {
             Ok(Some(duration)) if duration > 0.0 => {
-                let end_unix = meta.modified().map(util::system_time_unix).unwrap_or_else(|_| util::now_unix());
+                // The time in the name (saved = end of the clip) survives copying; the modified time is the fallback.
+                let end_unix = crate::names::clip_time(&p.path)
+                    .unwrap_or_else(|| meta.modified().map(util::system_time_unix).unwrap_or_else(|_| util::now_unix()));
                 msg::post(
                     hwnd,
                     msg::WM_CLIP_FINAL,

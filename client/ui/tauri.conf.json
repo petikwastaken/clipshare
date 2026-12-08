@@ -13,10 +13,12 @@
         "title": "Clipshare",
         "width": 820,
         "height": 680,
-        "minWidth": 480,
-        "minHeight": 480,
+        "minWidth": 640,
+        "minHeight": 520,
         "theme": "Dark",
-        "center": true
+        "center": true,
+        "maximizable": true,
+        "fullscreen": false
       }
     ],
     "security": {

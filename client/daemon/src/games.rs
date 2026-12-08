@@ -1,6 +1,7 @@
 //! Discord's list of games: the same public list the Discord app uses to detect
 //! what you play (`/applications/detectable`). Only the Windows exe names are
-//! kept, one per line, in `%LOCALAPPDATA%\Clipshare\games.txt`.
+//! kept, one per line as `<exe>\t<game name>`, in `%LOCALAPPDATA%\Clipshare\games.txt`
+//! (the window shows the name, e.g. "R.E.P.O." instead of the changing window title).
 //! Downloaded when older than 3 days, never while a game is waiting to end
 //! (at start and after an upload run). Read only when a clip appears.
 
@@ -16,6 +17,14 @@ const MAX_AGE: Duration = Duration::from_secs(3 * 24 * 3600);
 
 #[derive(Deserialize)]
 struct App {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    aliases: Option<Vec<String>>,
+    #[serde(default)]
+    icon_hash: Option<String>,
+    #[serde(default)]
+    name: String,
     #[serde(default)]
     executables: Option<Vec<Exe>>,
 }
@@ -34,8 +43,16 @@ fn file() -> PathBuf {
     util::data_dir().join("games.txt")
 }
 
+/// Every game with its Discord ID (`<id>\t<name>\t<alias|alias>\t<icon hash>`), for linking a games tag in the window.
+fn ids_file() -> PathBuf {
+    util::data_dir().join("games-ids.txt")
+}
+
 fn is_fresh() -> bool {
-    std::fs::metadata(file())
+    // A list from an older client has no names (or no ID list): download again.
+    let named = std::fs::read_to_string(file()).is_ok_and(|s| s.lines().next().is_some_and(|l| l.contains('\t'))) && std::fs::read_to_string(ids_file()).is_ok_and(|s| s.lines().next().is_some_and(|l| l.matches('\t').count() == 3));
+    named
+        && std::fs::metadata(file())
         .and_then(|m| m.modified())
         .ok()
         .and_then(|t| SystemTime::now().duration_since(t).ok())
@@ -44,16 +61,34 @@ fn is_fresh() -> bool {
 
 /// Exe patterns from the JSON: Windows, not launchers, no argument-only matches
 /// (`>hl2.exe` + arguments). Lowercase, `/` as separator, like Discord stores them.
-fn parse(apps: Vec<App>) -> Vec<String> {
+/// One `<exe>\t<game name>` line per exe (tabs and newlines in names become spaces).
+fn parse(apps: &[App]) -> Vec<String> {
     let mut out: Vec<String> = apps
-        .into_iter()
-        .flat_map(|a| a.executables.unwrap_or_default())
-        .filter(|e| e.os == "win32" && !e.is_launcher && e.arguments.is_none() && !e.name.starts_with('>'))
-        .map(|e| e.name.to_lowercase().replace('\\', "/"))
+        .iter()
+        .flat_map(|a| {
+            let name = a.name.replace(['\t', '\n', '\r'], " ");
+            a.executables
+                .iter()
+                .flatten()
+                .filter(|e| e.os == "win32" && !e.is_launcher && e.arguments.is_none() && !e.name.starts_with('>'))
+                .map(move |e| format!("{}\t{}", e.name.to_lowercase().replace('\\', "/"), name.trim()))
+        })
         .collect();
     out.sort();
-    out.dedup();
+    out.dedup_by(|a, b| a.split('\t').next() == b.split('\t').next());
     out
+}
+
+/// `<id>\t<name>\t<aliases>\t<icon hash>` for every game (also those without a Windows exe).
+fn parse_ids(apps: &[App]) -> Vec<String> {
+    let clean = |s: &str| s.replace(['\t', '\n', '\r', '|'], " ").trim().to_string();
+    apps.iter()
+        .filter(|a| !a.id.is_empty() && !a.name.trim().is_empty())
+        .map(|a| {
+            let aliases = a.aliases.iter().flatten().map(|x| clean(x)).collect::<Vec<_>>().join("|");
+            format!("{}\t{}\t{}\t{}", a.id, clean(&a.name), aliases, a.icon_hash.as_deref().map(clean).unwrap_or_default())
+        })
+        .collect()
 }
 
 /// Download the list when it is missing or older than 3 days. Blocking; call it
@@ -74,9 +109,13 @@ pub fn refresh_if_old() {
         },
         Err(e) => return util::log(&format!("games list: download failed: {e}")),
     };
-    let list = parse(apps);
+    let list = parse(&apps);
     if list.is_empty() {
         return util::log("games list: empty, keeping the old one");
+    }
+    let ids = ids_file().with_extension("tmp");
+    if std::fs::write(&ids, parse_ids(&apps).join("\n")).is_ok() {
+        let _ = std::fs::rename(&ids, ids_file());
     }
     let tmp = file().with_extension("tmp");
     if std::fs::write(&tmp, list.join("\n")).is_ok() && std::fs::rename(&tmp, file()).is_ok() {
@@ -88,9 +127,11 @@ pub fn spawn_refresh() {
     let _ = std::thread::Builder::new().name("games".into()).spawn(refresh_if_old);
 }
 
-/// The saved list (empty when it was never downloaded).
+/// The saved exe patterns (empty when the list was never downloaded).
 pub fn load() -> Vec<String> {
-    std::fs::read_to_string(file()).map(|s| s.lines().map(str::to_string).collect()).unwrap_or_default()
+    std::fs::read_to_string(file())
+        .map(|s| s.lines().map(|l| l.split('\t').next().unwrap_or(l).to_string()).collect())
+        .unwrap_or_default()
 }
 
 /// Does a process match an entry? Discord's way: the exe path ends with the
@@ -117,8 +158,11 @@ mod tests {
             {"name":"Mac only","executables":[{"is_launcher":false,"name":"game.app","os":"darwin"}]},
             {"name":"No exes","executables":null}
         ]"#;
-        let list = parse(serde_json::from_str(json).unwrap());
-        assert_eq!(list, vec!["win64/cs2.exe".to_string()]);
+        let apps: Vec<App> = serde_json::from_str(json).unwrap();
+        let lines = parse(&apps);
+        assert!(parse_ids(&apps).is_empty()); // the test JSON has no IDs
+        assert_eq!(lines, vec!["win64/cs2.exe\tCounter-Strike 2".to_string()]);
+        let list: Vec<String> = lines.iter().map(|l| l.split('\t').next().unwrap().to_string()).collect();
         let cs2 = r"D:\SteamLibrary\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe";
         assert!(matches(&list, "cs2.exe", Some(cs2)));
         assert!(matches(&list, "cs2.exe", None));

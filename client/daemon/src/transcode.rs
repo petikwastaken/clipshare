@@ -174,7 +174,7 @@ pub enum Converted {
 ///   fails, try the next encoder,
 /// - the output must be at most 80 % of the original, otherwise the original goes.
 /// Audio tracks are copied (game and mic stay), metadata kept, `+faststart`.
-pub fn convert(input: &Path, id: &str, encoders: &[String]) -> Converted {
+pub fn convert(input: &Path, id: &str, encoders: &[String], progress: &dyn Fn(u8)) -> Converted {
     let Some(src) = probe(input) else {
         util::log(&format!("cannot read {}, uploading original", input.display()));
         return Converted::Original;
@@ -194,19 +194,36 @@ pub fn convert(input: &Path, id: &str, encoders: &[String]) -> Converted {
     let out = work_dir().join(format!("{id}.mp4"));
     for enc in encoders {
         let started = util::now_unix();
-        let ok = cmd()
-            .arg("-y")
-            .arg("-i")
+        progress(0);
+        let child = cmd()
+            .args(["-nostats", "-progress", "pipe:1", "-y", "-i"])
             .arg(input)
             .args(["-map", "0:v:0", "-map", "0:a?"])
             .args(video_args(enc, src.fps))
             .args(["-c:a", "copy", "-map_metadata", "0", "-movflags", "+faststart"])
             .arg(&out)
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false);
+            .spawn();
+        let ok = match child {
+            Ok(mut child) => {
+                // `-progress` prints `out_time_us=<us>` about twice a second.
+                if let (Some(stdout), Some(total)) = (child.stdout.take(), src.duration.filter(|d| *d > 0.0)) {
+                    let mut last = 0u8;
+                    for line in std::io::BufRead::lines(std::io::BufReader::new(stdout)).map_while(Result::ok) {
+                        if let Some(us) = line.strip_prefix("out_time_us=").and_then(|v| v.trim().parse::<f64>().ok()) {
+                            let pct = (us / 1e6 / total * 100.0).clamp(0.0, 99.0) as u8;
+                            if pct != last {
+                                last = pct;
+                                progress(pct);
+                            }
+                        }
+                    }
+                }
+                child.wait().map(|s| s.success()).unwrap_or(false)
+            }
+            Err(_) => false,
+        };
         let res = if ok { probe(&out).filter(|r| r.width > 0) } else { None };
         let Some(res) = res else {
             util::log(&format!("{enc} failed on {}", input.display()));
@@ -245,8 +262,8 @@ pub fn work_dir() -> PathBuf {
 
 /// Thumbnail as (bytes, extension): the animated GIF, or a JPEG frame when no
 /// GIF fits the limit.
-pub fn thumbnail(input: &Path, duration: f64) -> Option<(Vec<u8>, &'static str)> {
-    if let Some(g) = crate::gif::make(input, duration) {
+pub fn thumbnail(input: &Path, duration: f64, gif_start: Option<f64>) -> Option<(Vec<u8>, &'static str)> {
+    if let Some(g) = crate::gif::make(input, duration, gif_start) {
         return Some((g, "gif"));
     }
     jpeg(input, duration).map(|j| (j, "jpg"))
@@ -254,7 +271,12 @@ pub fn thumbnail(input: &Path, duration: f64) -> Option<(Vec<u8>, &'static str)>
 
 /// JPEG frame (640 px wide, under 1 MiB) from about a second into the clip.
 fn jpeg(input: &Path, duration: f64) -> Option<Vec<u8>> {
-    let at = format!("{:.2}", (duration / 2.0).min(1.0).max(0.0));
+    frame(input, (duration / 2.0).min(1.0))
+}
+
+/// JPEG frame (640 px wide, under 1 MiB) at `at` seconds.
+pub fn frame(input: &Path, at: f64) -> Option<Vec<u8>> {
+    let at = format!("{:.3}", at.max(0.0));
     let out = cmd()
         .args(["-ss", &at, "-i"])
         .arg(input)
@@ -296,7 +318,7 @@ mod tests {
         forget();
         let list = encoders_for(None);
         println!("encoders {list:?}, source {:?}", probe(&clip));
-        match convert(&clip, "test", &list) {
+        match convert(&clip, "test", &list, &|_| {}) {
             Converted::File(f) => println!("converted {:?}", probe(&f)),
             Converted::Original => println!("original"),
             Converted::Failed => println!("failed"),

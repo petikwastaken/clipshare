@@ -17,6 +17,7 @@ mod games;
 mod gif;
 mod icons;
 mod mp4;
+mod names;
 mod msg;
 mod pipeline;
 mod queue;
@@ -118,6 +119,13 @@ fn main() {
             util::log(&format!("detected source {:?} at {}", s.kind, s.folder.display()));
         }
         cfg.save();
+    } else if let Some(s) = cfg.source.as_mut().filter(|s| s.kind == config::SourceKind::Custom) {
+        // Picked by hand earlier: recognize the program from the clip names now.
+        let kind = detect::classify(&s.folder);
+        if kind != config::SourceKind::Custom {
+            s.kind = kind;
+            cfg.save();
+        }
     }
     games::spawn_refresh();
     let token = creds::load(&cfg.api_base);
@@ -128,7 +136,7 @@ fn main() {
     let watcher = cfg
         .source
         .as_ref()
-        .and_then(|s| watcher::Watcher::start(hwnd as usize, s.folder.clone(), detect::ignored_dirs(s)));
+        .and_then(|s| watcher::Watcher::start(hwnd as usize, s.folder.clone(), detect::ignored_dirs(s), detect::name_filter(s)));
 
     let tray = Tray::new(hwnd);
     let taskbar_created = unsafe { RegisterWindowMessageW(w("TaskbarCreated").as_ptr()) };
@@ -159,10 +167,7 @@ fn main() {
             // First start: the window asks for the server and the Discord login.
             launch_ui(None);
         }
-        if a.cfg.is_paused() {
-            let left = (a.cfg.paused_until as f64 - util::now_unix()).max(1.0);
-            unsafe { SetTimer(a.hwnd, TIMER_PAUSE, (left * 1000.0) as u32, None) };
-        }
+        a.arm_pause_timer();
         a.maybe_start_worker();
         a.schedule_trim();
     });
@@ -248,10 +253,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
             KillTimer(hwnd, wp);
             with_app(|a| match wp {
                 TIMER_PAUSE => {
-                    a.cfg.paused_until = 0;
-                    a.cfg.save();
-                    a.refresh();
-                    a.maybe_start_worker();
+                    // Long pauses are timed in steps (a timer lasts at most ~24 days).
+                    if a.cfg.is_paused() {
+                        a.arm_pause_timer();
+                    } else {
+                        a.cfg.paused_until = 0;
+                        a.cfg.save();
+                        a.refresh();
+                        a.maybe_start_worker();
+                    }
                 }
                 TIMER_RETRY => a.maybe_start_worker(),
                 TIMER_TRIM => trim_memory(),
@@ -326,22 +336,22 @@ fn show_menu(hwnd: HWND) {
         };
         add(MF_STRING | MF_GRAYED, 0, &status);
         AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
-        add(MF_STRING, CMD_OPEN_UI, "Otevřít frontu");
+        add(MF_STRING, CMD_OPEN_UI, util::tr("Otevřít frontu", "Open queue"));
         if paired {
             if paused {
-                add(MF_STRING, CMD_RESUME, "Obnovit autoupload");
+                add(MF_STRING, CMD_RESUME, util::tr("Zapnout autoupload", "Resume auto-upload"));
             } else {
-                add(MF_STRING, CMD_PAUSE, "Pozastavit autoupload na 1 hodinu");
+                add(MF_STRING, CMD_PAUSE, util::tr("Pozastavit autoupload", "Pause auto-upload"));
             }
         } else {
-            add(MF_STRING, CMD_LOGIN, "Přihlásit přes Discord…");
+            add(MF_STRING, CMD_LOGIN, util::tr("Přihlásit přes Discord…", "Sign in with Discord…"));
         }
-        add(MF_STRING, CMD_OPEN_FOLDER, "Otevřít složku s klipy");
+        add(MF_STRING, CMD_OPEN_FOLDER, util::tr("Otevřít složku s klipy", "Open clip folder"));
         AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
         if paired {
-            add(MF_STRING, CMD_UNPAIR, "Odhlásit");
+            add(MF_STRING, CMD_UNPAIR, util::tr("Odhlásit", "Sign out"));
         }
-        add(MF_STRING, CMD_QUIT, "Ukončit");
+        add(MF_STRING, CMD_QUIT, util::tr("Ukončit", "Quit"));
 
         let mut pt = POINT { x: 0, y: 0 };
         GetCursorPos(&mut pt);
@@ -391,8 +401,11 @@ fn launch_ui(view: Option<&str>) {
     }
 }
 
-/// Czech plural for "klip".
+/// "3 klipy" / "3 clips" in the system language.
 fn klipy(n: usize) -> String {
+    if util::en() {
+        return if n == 1 { "1 clip".into() } else { format!("{n} clips") };
+    }
     match n {
         1 => "1 klip".into(),
         2..=4 => format!("{n} klipy"),
@@ -404,25 +417,28 @@ impl App {
     /// Recompute the tray color and tooltip from the queue.
     fn refresh(&mut self) {
         let q = self.queue.lock().unwrap();
-        let uploading = q.count(State::Uploading);
-        let waiting = q.count(State::WaitingGame) + q.count(State::Finalizing);
+        let converting = q.count(State::Converting);
+        let uploading = q.count(State::Uploading) + converting;
+        let waiting = q.count(State::WaitingGame);
         let ready = q.count(State::Ready);
         let failed = q.count(State::Failed);
         drop(q);
         let (state, tip) = if self.token.is_none() {
-            (TrayState::Gray, "Clipshare: nepřihlášeno".to_string())
+            (TrayState::Gray, util::tr("Clipshare: nepřihlášeno", "Clipshare: signed out").to_string())
         } else if self.cfg.source.is_none() {
-            (TrayState::Red, "Clipshare: nenašli jsme složku s klipy".to_string())
+            (TrayState::Red, util::tr("Clipshare: nenašli jsme složku s klipy", "Clipshare: clip folder not found").to_string())
         } else if failed > 0 {
-            (TrayState::Red, format!("Clipshare: {} se nepodařilo nahrát", klipy(failed)))
+            (TrayState::Red, format!("Clipshare: {} {}", klipy(failed), util::tr("se nepodařilo nahrát", "failed to upload")))
         } else if self.cfg.is_paused() {
-            (TrayState::Gray, "Clipshare: autoupload je pozastavený".to_string())
+            (TrayState::Gray, util::tr("Clipshare: autoupload je pozastavený", "Clipshare: auto-upload is paused").to_string())
+        } else if converting > 0 {
+            (TrayState::Blue, format!("{} ({} {})", util::tr("Clipshare: optimalizuji klip", "Clipshare: optimizing a clip"), uploading + ready, util::tr("ve frontě", "queued")))
         } else if uploading > 0 || (self.worker_busy && ready > 0) {
-            (TrayState::Blue, format!("Clipshare: nahrávám ({} ve frontě)", uploading + ready))
+            (TrayState::Blue, format!("{} ({} {})", util::tr("Clipshare: nahrávám", "Clipshare: uploading"), uploading + ready, util::tr("ve frontě", "queued")))
         } else if waiting > 0 {
-            (TrayState::Yellow, "Clipshare: čekám na konec hry".to_string())
+            (TrayState::Yellow, util::tr("Clipshare: čekám na konec hry", "Clipshare: waiting for the game to end").to_string())
         } else {
-            (TrayState::Yellow, "Clipshare: vše připraveno".to_string())
+            (TrayState::Yellow, util::tr("Clipshare: vše připraveno", "Clipshare: all set").to_string())
         };
         self.status = tip.trim_start_matches("Clipshare: ").to_string();
         if let Some(c) = self.status.get(..1) {
@@ -445,7 +461,10 @@ impl App {
                 State::Finalizing => {
                     let _ = self.finalizer.send(c.path.clone());
                 }
-                State::Uploading => c.state = State::Ready,
+                State::Uploading | State::Converting => {
+                    c.state = State::Ready;
+                    c.convert_pct = None;
+                }
                 State::WaitingGame => {
                     let still = match (c.game_pid, &c.game_exe) {
                         (Some(pid), Some(exe)) => procs.iter().any(|(p, e)| *p == pid && e == exe),
@@ -528,13 +547,23 @@ impl App {
             }
             Final::Ready { path, duration, size, end_unix } => {
                 let running: Vec<u32> = q.clips.iter().filter_map(|c| c.game_pid).filter(|p| self.game_running(*p)).collect();
+                let hash = util::quick_hash(&path);
+                let ignored = hash.as_deref().is_some_and(|h| q.ignored_hash(h));
                 if let Some(c) = q.clips.iter_mut().find(|c| c.path == path) {
                     c.duration = duration;
                     c.size = size;
                     c.end_unix = end_unix;
-                    c.state = match c.game_pid {
-                        Some(pid) if running.contains(&pid) => State::WaitingGame,
-                        _ => State::Ready,
+                    c.hash = hash;
+                    c.state = if ignored {
+                        State::Ignored
+                    } else if c.manual {
+                        c.decision = Some(queue::Decision::Picked);
+                        State::Manual
+                    } else {
+                        match c.game_pid {
+                            Some(pid) if running.contains(&pid) => State::WaitingGame,
+                            _ => State::Ready,
+                        }
                     };
                     util::log(&format!("clip ready {} ({duration:.1}s, {:?})", path.display(), c.state));
                 }
@@ -597,12 +626,15 @@ impl App {
                 self.refresh();
                 if self.cfg.notify_summary && !summary.is_empty() {
                     let total: usize = summary.iter().map(|(_, n)| n).sum();
-                    let title = if summary.len() == 1 {
-                        format!("Nahrané {} ze hry {}", klipy(total), summary[0].0)
-                    } else {
-                        format!("Nahrané {}", klipy(total))
+                    // One game with a known name: "Nahrané 3 klipy ze hry Valorant".
+                    let game = (summary.len() == 1 && !summary[0].0.is_empty()).then(|| summary[0].0.as_str());
+                    let title = match (game, util::en()) {
+                        (Some(g), false) => format!("Nahrané {} ze hry {g}", klipy(total)),
+                        (Some(g), true) => format!("Uploaded {} from {g}", klipy(total)),
+                        (None, false) => format!("Nahrané {}", klipy(total)),
+                        (None, true) => format!("Uploaded {}", klipy(total)),
                     };
-                    self.tray.notify(&title, "Klikni a doplň jim název a tagy.");
+                    self.tray.notify(&title, util::tr("Klikni a doplň jim název a tagy.", "Click to add titles and tags."));
                 }
                 // Clips that became ready meanwhile.
                 self.maybe_start_worker();
@@ -613,16 +645,21 @@ impl App {
                 let wait = secs.max(self.retry_secs);
                 self.retry_secs = (self.retry_secs * 2).min(30 * 60);
                 unsafe { SetTimer(self.hwnd, TIMER_RETRY, wait * 1000, None) };
+                // The window shows when the next try runs.
+                {
+                    let mut q = self.queue.lock().unwrap();
+                    let at = util::now_unix() + wait as f64;
+                    for c in q.clips.iter_mut().filter(|c| c.state == State::Ready && c.error.is_some()) {
+                        c.retry_unix = at;
+                    }
+                    q.save();
+                }
                 self.refresh();
                 self.schedule_trim();
             }
             Worker::Unauthorized => {
                 self.worker_busy = false;
-                util::log("token rejected, logging out");
-                creds::delete(&self.cfg.api_base);
-                self.token = None;
-                self.refresh();
-                self.tray.notify("Clipshare: přihlas se znovu", "Přihlášení vypršelo. Klikni v menu ikony na „Přihlásit přes Discord“.");
+                self.signed_out(true);
             }
         }
     }
@@ -639,12 +676,15 @@ impl App {
                 self.cfg.save();
                 util::log("logged in");
                 self.refresh();
-                self.tray.notify("Clipshare: přihlášeno", "Klipy se budou nahrávat samy po skončení hry.");
+                self.tray.notify(
+                    util::tr("Clipshare: přihlášeno", "Clipshare: signed in"),
+                    util::tr("Klipy se budou nahrávat samy po skončení hry.", "Clips will upload on their own after each game."),
+                );
                 self.maybe_start_worker();
             }
             Pair::Failed { reason } => {
                 util::log(&format!("login failed: {reason}"));
-                self.tray.notify("Přihlášení se nepovedlo", &reason);
+                self.tray.notify(util::tr("Přihlášení se nepovedlo", "Sign-in failed"), &reason);
             }
         }
     }
@@ -670,13 +710,83 @@ impl App {
                         c.decision = Some(queue::Decision::Upload);
                         c.state = State::Ready;
                         c.attempts = 0;
+                        c.error = None;
+                        c.retry_unix = 0.0;
                     }
+                }
+                q.save();
+            }
+            "tag_deleted" => {
+                // A tag deleted in the window: clips waiting for upload must not send its ID (the server would reject the upload).
+                if let Some(tag) = v["id"].as_i64() {
+                    let mut q = self.queue.lock().unwrap();
+                    for c in q.clips.iter_mut() {
+                        c.tag_ids.retain(|t| *t != tag);
+                        if let Some(u) = c.user_tags.as_mut() {
+                            u.retain(|t| *t != tag);
+                        }
+                    }
+                    q.save();
+                }
+            }
+            "remote_gone" => {
+                // The window found these clips deleted on Clipshare: uploaded ones leave the queue,
+                // others (removed, waiting) forget the server copy, so they can be uploaded again.
+                let ids: Vec<&str> = v["ids"].as_array().into_iter().flatten().filter_map(|i| i.as_str()).collect();
+                let mut q = self.queue.lock().unwrap();
+                q.clips.retain(|c| !(c.state == State::Done && c.public_id.as_deref().is_some_and(|p| ids.contains(&p))));
+                for c in q.clips.iter_mut().filter(|c| c.public_id.as_deref().is_some_and(|p| ids.contains(&p))) {
+                    util::log(&format!("{} was deleted on the server", c.path.display()));
+                    c.public_id = None;
+                    c.upload = None;
+                    c.done_unix = 0.0;
                 }
                 q.save();
             }
             "ignore" => {
                 let mut q = self.queue.lock().unwrap();
-                q.clips.retain(|c| !(c.id == id && c.state != State::Uploading));
+                if let Some(c) = q.get_mut(id) {
+                    if !matches!(c.state, State::Uploading | State::Converting) {
+                        c.state = State::Ignored;
+                        if c.hash.is_none() {
+                            c.hash = util::quick_hash(&c.path);
+                        }
+                    }
+                }
+                q.save();
+            }
+            "unignore" => {
+                let mut q = self.queue.lock().unwrap();
+                if let Some(c) = q.get_mut(id) {
+                    if c.state == State::Ignored {
+                        // Back where it can be dealt with: uploaded ones to the uploaded list, the rest to the manual queue.
+                        c.state = if c.public_id.is_some() && c.upload.is_none() { State::Done } else { State::Manual };
+                    }
+                }
+                q.save();
+            }
+            "add_files" => {
+                // "Nahrát klip" / drag and drop in the window: the same checks as
+                // folder clips (finished file), then the manual queue, never auto-upload.
+                let paths: Vec<PathBuf> = v["paths"].as_array().map(|a| a.iter().filter_map(|p| p.as_str()).map(PathBuf::from).collect()).unwrap_or_default();
+                let mut q = self.queue.lock().unwrap();
+                for p in paths {
+                    let ext = p.extension().and_then(|e| e.to_str()).map(|e| e.to_lowercase());
+                    if !p.is_file() || !matches!(ext.as_deref(), Some("mp4") | Some("webm")) {
+                        continue;
+                    }
+                    if let Some(c) = q.clips.iter_mut().find(|c| c.path == p) {
+                        // Already known (also ignored ones): bring it to the manual queue.
+                        if c.state == State::Ignored {
+                            c.state = if c.public_id.is_some() && c.upload.is_none() { State::Done } else { State::Manual };
+                        }
+                        continue;
+                    }
+                    let mut clip = Clip::new(p.clone());
+                    clip.manual = true;
+                    q.clips.push(clip);
+                    let _ = self.finalizer.send(p);
+                }
                 q.save();
             }
             "edit" => {
@@ -699,12 +809,39 @@ impl App {
                             c.trim = Some((s, e));
                         }
                     }
+                    // "Čas natočení": unix seconds, null = the file's own time.
+                    if let Some(t) = v.get("clipped_at") {
+                        c.clipped_override = t.as_f64().filter(|t| *t > 0.0);
+                    }
+                    // Thumbnail: {"frame": s}, {"gif": s}, {"image": path} or null (animated GIF, default place).
+                    if let Some(t) = v.get("thumb") {
+                        let new = if let Some(s) = t["frame"].as_f64() {
+                            Some(queue::Thumb::Frame(s.max(0.0)))
+                        } else if let Some(s) = t["gif"].as_f64() {
+                            Some(queue::Thumb::Gif(s.max(0.0)))
+                        } else {
+                            t["image"].as_str().map(|p| queue::Thumb::Image(PathBuf::from(p)))
+                        };
+                        if new != c.thumb {
+                            c.thumb = new;
+                            // Already on the server: replace its thumbnail now.
+                            if let (Some(pid), Some(token)) = (c.public_id.clone(), self.token.clone()) {
+                                pipeline::spawn_thumbnail(self.cfg.api_base.clone(), token, c.clone(), pid);
+                            }
+                        }
+                    }
                 }
                 q.save();
             }
-            "pause" => self.on_command(CMD_PAUSE),
+            "pause" => {
+                // "until": unix seconds when auto-upload turns back on; missing = until the user turns it on.
+                let until = v["until"].as_u64().filter(|u| *u as f64 > util::now_unix());
+                self.pause(until.unwrap_or(config::PAUSED_FOREVER));
+            }
             "resume" => self.on_command(CMD_RESUME),
             "login" => self.login(),
+            // The window got 401 from the backend.
+            "expired" => self.signed_out(false),
             "unpair" => self.on_command(CMD_UNPAIR),
             "set" => {
                 // Server address from the first-start screen or settings (the UI checked /health).
@@ -757,13 +894,36 @@ impl App {
                     _ => config::SourceKind::Custom,
                 };
                 if let Some(folder) = v["folder"].as_str().filter(|f| std::path::Path::new(f).is_dir()) {
+                    // A folder picked by hand still gets recognized by its clip names.
+                    let kind = if kind == config::SourceKind::Custom { detect::classify(std::path::Path::new(folder)) } else { kind };
                     let source = config::Source { kind, folder: PathBuf::from(folder) };
                     self.watcher = None; // stops the old watcher thread
                     self.watcher =
-                        watcher::Watcher::start(self.hwnd as usize, source.folder.clone(), detect::ignored_dirs(&source));
+                        watcher::Watcher::start(self.hwnd as usize, source.folder.clone(), detect::ignored_dirs(&source), detect::name_filter(&source));
                     self.cfg.source = Some(source);
                     self.cfg.save();
                 }
+            }
+            "reset" => {
+                // "Resetovat aplikaci": like a fresh install. Signed out, settings and queue
+                // forgotten, converted copies deleted. Clip files themselves are never touched.
+                util::log("reset to first run");
+                creds::delete(&self.cfg.api_base);
+                self.token = None;
+                self.watcher = None;
+                unsafe {
+                    KillTimer(self.hwnd, TIMER_PAUSE);
+                    KillTimer(self.hwnd, TIMER_RETRY);
+                }
+                self.retry_secs = 60;
+                self.cfg = Config { api_base: self.cfg.api_base.clone(), ..Config::default() };
+                self.cfg.save();
+                {
+                    let mut q = self.queue.lock().unwrap();
+                    q.clips.clear();
+                    q.save();
+                }
+                transcode::cleanup(&[]);
             }
             _ => {}
         }
@@ -772,15 +932,45 @@ impl App {
         self.schedule_trim();
     }
 
+    /// The server rejected the session key (expired after 24 h unused, or signed out elsewhere).
+    /// `notify`: tray notification; not needed when the window found out (it shows the sign-in).
+    fn signed_out(&mut self, notify: bool) {
+        if self.token.is_none() {
+            return;
+        }
+        util::log("token rejected, logging out");
+        creds::delete(&self.cfg.api_base);
+        self.token = None;
+        self.refresh();
+        if notify {
+            self.tray.notify(
+                util::tr("Clipshare: přihlas se znovu", "Clipshare: sign in again"),
+                util::tr("Přihlášení vypršelo. Klikni v menu ikony na „Přihlásit přes Discord“.", "Your sign-in expired. Choose \"Sign in with Discord\" in the icon menu."),
+            );
+        }
+    }
+
+    fn pause(&mut self, until: u64) {
+        self.cfg.paused_until = until;
+        self.cfg.save();
+        self.arm_pause_timer();
+        self.refresh();
+    }
+
+    /// Timer that turns auto-upload back on. None for an open-ended pause.
+    fn arm_pause_timer(&self) {
+        unsafe { KillTimer(self.hwnd, TIMER_PAUSE) };
+        if !self.cfg.is_paused() || self.cfg.paused_until == config::PAUSED_FOREVER {
+            return;
+        }
+        let left = (self.cfg.paused_until as f64 - util::now_unix()).clamp(1.0, 7.0 * 86_400.0);
+        unsafe { SetTimer(self.hwnd, TIMER_PAUSE, (left * 1000.0) as u32, None) };
+    }
+
     fn on_command(&mut self, cmd: usize) {
         match cmd {
             CMD_LOGIN => self.login(),
-            CMD_PAUSE => {
-                self.cfg.paused_until = util::now_unix() as u64 + 3600;
-                self.cfg.save();
-                unsafe { SetTimer(self.hwnd, TIMER_PAUSE, 3_600_000, None) };
-                self.refresh();
-            }
+            CMD_PAUSE => self.pause(config::PAUSED_FOREVER),
             CMD_RESUME => {
                 self.cfg.paused_until = 0;
                 self.cfg.save();
@@ -812,7 +1002,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn czech_plural() {
+    fn plural_in_system_language() {
+        if util::en() {
+            assert_eq!((klipy(1).as_str(), klipy(3).as_str()), ("1 clip", "3 clips"));
+            return;
+        }
         assert_eq!(klipy(1), "1 klip");
         assert_eq!(klipy(3), "3 klipy");
         assert_eq!(klipy(5), "5 klipů");

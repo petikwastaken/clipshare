@@ -68,8 +68,19 @@ fn frames(input: &Path, a: f64, b: f64, w: u32, h: u32, fps: u32) -> Option<Vec<
 }
 
 /// Video -> GIF (at most 500 kB), or `None` when nothing fits or ffmpeg fails.
-pub fn make(input: &Path, duration: f64) -> Option<Vec<u8>> {
-    let (a, b) = segment(duration)?;
+/// `start`: the 5 s segment starts here (picked in the window), else as on the web.
+pub fn make(input: &Path, duration: f64, start: Option<f64>) -> Option<Vec<u8>> {
+    let (a, b) = match start {
+        Some(s) => {
+            let b = (s.max(0.0) + SEGMENT_S).min(duration - 0.05);
+            let a = s.max(0.0).min(b - 0.5).max(0.0);
+            if b <= a {
+                return None;
+            }
+            (a, b)
+        }
+        None => segment(duration)?,
+    };
     let (w0, h0) = video_size(input)?;
     let (cw, ch) = scaled(w0, h0, MAX_SIDE);
     let cap_side = cw.max(ch);
@@ -485,7 +496,7 @@ mod tests {
         let clip = std::path::PathBuf::from(std::env::var("CLIPSHARE_TEST_CLIP").unwrap());
         let t = std::time::Instant::now();
         let dur: f64 = std::env::var("CLIPSHARE_TEST_DURATION").map_or(20.0, |d| d.parse().unwrap());
-        let g = make(&clip, dur).expect("no gif");
+        let g = make(&clip, dur, None).expect("no gif");
         println!("gif {} B in {:?}", g.len(), t.elapsed());
         std::fs::write(clip.with_extension("gif"), g).unwrap();
     }

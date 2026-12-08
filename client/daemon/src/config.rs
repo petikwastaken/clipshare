@@ -15,6 +15,9 @@ pub enum SourceKind {
     Custom,
 }
 
+/// `paused_until` for a pause with no end time.
+pub const PAUSED_FOREVER: u64 = u64::MAX;
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Source {
     pub kind: SourceKind,
@@ -36,7 +39,7 @@ pub struct Config {
     /// Visibility for auto-uploaded clips. Public by default.
     pub default_public: bool,
     pub notify_summary: bool,
-    /// Unix seconds until which auto-upload is paused; 0 = not paused.
+    /// Unix seconds until which auto-upload is paused; 0 = not paused, `PAUSED_FOREVER` = until the user turns it on.
     pub paused_until: u64,
     /// Games the user added by hand (full exe paths), like Discord's "Registered
     /// games". They count as games even when Discord's list does not know them.

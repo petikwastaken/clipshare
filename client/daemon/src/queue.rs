@@ -16,12 +16,17 @@ pub enum State {
     WaitingGame,
     /// Game ended; waiting for the upload worker.
     Ready,
+    /// Being converted to AV1 before the upload (`convert_pct`).
+    Converting,
     Uploading,
     /// Not uploaded automatically (rules said no). Stays for manual upload.
     Manual,
     Done,
     /// Gave up after several attempts.
     Failed,
+    /// The user does not want it uploaded. Kept (and remembered by file hash),
+    /// so it can be brought back and is not picked up again when renamed.
+    Ignored,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
@@ -30,6 +35,19 @@ pub enum Decision {
     ManualNoVoice,
     ManualAfk,
     ManualNoContext,
+    /// Added by hand in the window ("Nahrát klip"): never uploaded automatically.
+    Picked,
+}
+
+/// Thumbnail chosen in the editor. `None` on the clip = the animated GIF.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub enum Thumb {
+    /// Still frame at this second of the clip.
+    Frame(f64),
+    /// Animated GIF (same as the web) starting at this second instead of the default place.
+    Gif(f64),
+    /// Image file picked by the user (jpg/png/webp/gif, at most 1 MiB).
+    Image(PathBuf),
 }
 
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
@@ -75,6 +93,31 @@ pub struct Clip {
     /// did not help. Set once, so a resumed upload keeps the same file.
     #[serde(default)]
     pub encoded: Option<PathBuf>,
+    /// Identity of the file content (size + start + end), so an ignored clip
+    /// stays ignored after a rename or copy.
+    #[serde(default)]
+    pub hash: Option<String>,
+    /// Added by hand in the window, not by the clip folder watcher.
+    #[serde(default)]
+    pub manual: bool,
+    /// AV1 conversion progress while `Converting`, 0-100.
+    #[serde(default)]
+    pub convert_pct: Option<u8>,
+    /// "Čas natočení" changed in the editor (unix seconds); `end_unix` otherwise.
+    #[serde(default)]
+    pub clipped_override: Option<f64>,
+    #[serde(default)]
+    pub thumb: Option<Thumb>,
+    /// Bytes of the upload file already on the server and the speed (B/s), while `Uploading`.
+    #[serde(default)]
+    pub up_sent: u64,
+    #[serde(default)]
+    pub up_bps: u64,
+    /// Why the last upload attempt failed (`network`, `server`, `file`, `rejected`) and when the next one runs.
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub retry_unix: f64,
 }
 
 impl Clip {
@@ -101,6 +144,15 @@ impl Clip {
             can_be_public: None,
             trim: None,
             encoded: None,
+            hash: None,
+            manual: false,
+            convert_pct: None,
+            clipped_override: None,
+            thumb: None,
+            up_sent: 0,
+            up_bps: 0,
+            error: None,
+            retry_unix: 0.0,
         }
     }
 }
@@ -134,6 +186,11 @@ impl Queue {
 
     pub fn has_path(&self, p: &Path) -> bool {
         self.clips.iter().any(|c| c.path == p)
+    }
+
+    /// Is a clip with this content hash ignored?
+    pub fn ignored_hash(&self, hash: &str) -> bool {
+        self.clips.iter().any(|c| c.state == State::Ignored && c.hash.as_deref() == Some(hash))
     }
 
     pub fn get_mut(&mut self, id: &str) -> Option<&mut Clip> {

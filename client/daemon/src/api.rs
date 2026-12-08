@@ -176,12 +176,15 @@ impl Api {
     }
 
     /// PUT one part straight to R2 (no auth header). Returns the ETag.
-    pub fn put_part(&self, url: &str, data: &[u8]) -> Result<String, ApiError> {
+    /// `sent` is called with the bytes of this part sent so far.
+    pub fn put_part(&self, url: &str, data: &[u8], sent: &mut dyn FnMut(u64)) -> Result<String, ApiError> {
+        let body = Counting { data, pos: 0, sent };
         let resp = self
             .agent
             .put(url)
             .set("Content-Type", "video/mp4")
-            .send_bytes(data)
+            .set("Content-Length", &data.len().to_string())
+            .send(body)
             .map_err(map_err)?;
         resp.header("ETag")
             .map(|s| s.to_string())
@@ -220,7 +223,7 @@ impl Api {
         let mut body = Vec::with_capacity(img.len() + 512);
         body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"public_id\"\r\n\r\n{public_id}\r\n").as_bytes());
         body.extend_from_slice(
-            format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"thumb.{ext}\"\r\nContent-Type: image/{}\r\n\r\n", if ext == "gif" { "gif" } else { "jpeg" }).as_bytes(),
+            format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"thumb.{ext}\"\r\nContent-Type: image/{}\r\n\r\n", match ext { "jpg" | "jpeg" => "jpeg", e => e }).as_bytes(),
         );
         body.extend_from_slice(img);
         body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
@@ -229,5 +232,23 @@ impl Api {
             .send_bytes(&body)
             .map_err(map_err)?;
         Ok(())
+    }
+}
+
+/// Request body that reports how much of it was read (= sent).
+struct Counting<'a> {
+    data: &'a [u8],
+    pos: usize,
+    sent: &'a mut dyn FnMut(u64),
+}
+
+impl std::io::Read for Counting<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        // Small pieces, so the progress moves smoothly even on a slow line.
+        let n = buf.len().min(self.data.len() - self.pos).min(64 * 1024);
+        buf[..n].copy_from_slice(&self.data[self.pos..self.pos + n]);
+        self.pos += n;
+        (self.sent)(self.pos as u64);
+        Ok(n)
     }
 }

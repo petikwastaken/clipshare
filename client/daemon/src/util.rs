@@ -5,6 +5,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
 use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::UI::Shell::{FOLDERID_Videos, SHGetKnownFolderPath};
 
@@ -113,6 +114,35 @@ pub fn random_hex(bytes: usize) -> String {
     buf.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// Content hash of a video file: FNV-1a 64 over the size, the first and the
+/// last MiB. Cheap (reads 2 MiB) and stable across Rust versions; enough to
+/// recognise the same clip after a rename or copy.
+pub fn quick_hash(path: &std::path::Path) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    const CHUNK: u64 = 1024 * 1024;
+    let mut f = fs::File::open(path).ok()?;
+    let size = f.metadata().ok()?.len();
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut eat = |bytes: &[u8]| {
+        for b in bytes {
+            h ^= *b as u64;
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+    };
+    eat(&size.to_le_bytes());
+    let mut buf = vec![0u8; CHUNK.min(size) as usize];
+    f.read_exact(&mut buf).ok()?;
+    eat(&buf);
+    if size > CHUNK {
+        let tail = CHUNK.min(size - CHUNK);
+        f.seek(SeekFrom::End(-(tail as i64))).ok()?;
+        let mut buf = vec![0u8; tail as usize];
+        f.read_exact(&mut buf).ok()?;
+        eat(&buf);
+    }
+    Some(format!("{h:016x}-{size:x}"))
+}
+
 pub fn new_id() -> String {
     use std::sync::atomic::{AtomicU32, Ordering};
     static N: AtomicU32 = AtomicU32::new(0);
@@ -121,6 +151,20 @@ pub fn new_id() -> String {
 }
 
 /// Append one line to %LOCALAPPDATA%\Clipshare\logs\daemon.log. The file is not kept open.
+/// English unless Windows is in Czech or Slovak (the window decides the same way).
+pub fn en() -> bool {
+    static EN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *EN.get_or_init(|| {
+        let primary = unsafe { GetUserDefaultUILanguage() } & 0x3ff;
+        primary != 0x05 && primary != 0x1b // LANG_CZECH, LANG_SLOVAK
+    })
+}
+
+/// Text in the system language: Czech, else English.
+pub fn tr<'a>(cs: &'a str, en: &'a str) -> &'a str {
+    if self::en() { en } else { cs }
+}
+
 pub fn log(msg: &str) {
     let dir = data_dir().join("logs");
     let _ = fs::create_dir_all(&dir);
@@ -129,7 +173,8 @@ pub fn log(msg: &str) {
         let _ = fs::rename(&path, dir.join("daemon.old.log"));
     }
     if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&path) {
-        let _ = writeln!(f, "{} {}", iso(now_unix()), msg);
+        // One write per line: threads logging at once must not interleave.
+        let _ = f.write_all(format!("{} {}\n", iso(now_unix()), msg).as_bytes());
     }
     #[cfg(debug_assertions)]
     eprintln!("{msg}");

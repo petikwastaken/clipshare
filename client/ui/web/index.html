@@ -4,15 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Clipshare</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Onest:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="fonts/fonts.css">
 <style>
 /* Desktop window. Dark brand look from clipshare.tech; the clip thumbnail sits on the
    right of each row and dissolves into the surface with a grain fade. */
 :root {
-  --primary: #6A3EFF; --primary-hover: #7A55FF; --primary-soft: #251B43; --primary-tint: #C2B2FF;
-  --accent: #F2EA00; --bg: #101113; --sidebar: #15151C; --surface: #1B1B24; --elevated: #24242F;
-  --border: #363642; --border-hover: #4A4659; --text: #F5F4F8; --text2: #B7B5C5; --muted: #9694A5;
-  --success: #42D9A0; --success-bg: #15352C; --info: #5AA9FF; --danger: #FF6B7A;
+  /* Brand v2: neutral greys carry the UI. Violet only means "Clipshare is working"
+     (progress, loading, sliders, focus), yellow is the main action, orange a warning. */
+  --primary: #7C5CFF; --primary-soft: #241D45; --primary-tint: #A894FF;
+  --accent: #EFE521; --accent-soft: rgba(239,229,33,.12); --warn: #FF9548;
+  --bg: #0F0F10; --sidebar: #121213; --surface: #1A1A1C; --elevated: #232326;
+  --border: #2E2E33; --border-hover: #46464C; --text: #F2F2F3; --text2: #B0B0B6; --muted: #8E8E95;
+  --sel: rgba(255,255,255,.08);
+  --success: #42D9A0; --success-bg: #15352C; --info: #80A7FF; --danger: #FF647C; --danger-bg: #3A2029;
   --font-sans: "Onest", "Segoe UI", system-ui, sans-serif; --font-mono: "IBM Plex Mono", Consolas, monospace;
   --spring: cubic-bezier(.34, 1.56, .64, 1); --smooth: cubic-bezier(.2, 0, 0, 1);
   --noise: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
@@ -23,46 +27,75 @@ html, body { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--text); font: 14px/1.45 var(--font-sans); overflow: hidden; user-select: none; }
 button { font: inherit; color: inherit; cursor: pointer; }
 input, textarea { user-select: text; }
-:focus-visible { outline: 2px solid #B7A4FF; outline-offset: 2px; }
+:focus-visible { outline: 1.5px dashed var(--primary-tint); outline-offset: 3px; }
 [hidden] { display: none !important; }
-#app { height: 100%; display: flex; flex-direction: column; }
+#app { height: 100%; display: flex; flex-direction: column; overflow: hidden; }
 
 /* header */
 .status { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--sidebar); }
 .ico { width: 32px; height: 32px; flex: none; border-radius: 9px; background: #1d1d1b; display: grid; place-items: center; position: relative; }
 .ico svg { width: 22px; height: 22px; }
+/* Game being played: its exe icon, the Clipshare state as a small badge. */
+.ico.game { background: none; }
+.ico.game > img { width: 30px; height: 30px; display: block; animation: popin .45s var(--spring) backwards; }
+.ico .badge { position: absolute; right: -5px; bottom: -5px; width: 17px; height: 17px; border-radius: 50%; background: var(--sidebar); display: grid; place-items: center; }
+.ico .badge svg { width: 12px; height: 12px; }
+.status .txt b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .status .txt { flex: 1 1 200px; min-width: 0; }
 .status .txt b { display: block; font-size: 14px; font-weight: 600; }
 .status .txt span { color: var(--text2); font-size: 12.5px; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .tabs { display: inline-flex; background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 2px; }
 .tabs button { background: none; border: 0; padding: 5px 12px; border-radius: 7px; color: var(--text2); font-weight: 500; transition: background .2s, color .2s; }
-.tabs button[aria-selected="true"] { background: var(--primary); color: #fff; }
+.tabs button[aria-selected="true"] { background: var(--text); color: var(--bg); }
+.tabs button svg { width: 15px; height: 15px; display: block; }
+.tabs button.ic { padding: 5px 8px; }
+/* Manual upload: quiet, the client uploads on its own. */
+.quiet { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 5px 6px; border-radius: 7px; color: var(--text2); font-size: 12.5px; }
+.quiet:hover { color: var(--text); background: var(--elevated); }
+.quiet svg { width: 15px; height: 15px; }
+/* Auto-upload pause: button + menu with how long. */
+.pz { position: relative; display: inline-flex; }
+.pz .btn { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; font-size: 12.5px; }
+.pz .btn svg { width: 13px; height: 13px; }
+.pz .main1 { border-radius: 8px 0 0 8px; }
+.pz .caret { border-radius: 0 8px 8px 0; border-left: 0; padding: 5px 7px; }
+.pz.on .main1 { border-color: var(--text2); color: var(--text); }
+.pmenu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 230px; background: var(--elevated); border: 1px solid var(--border-hover); border-radius: 10px; padding: 6px; display: grid; gap: 2px; box-shadow: 0 14px 36px rgba(0,0,0,.55); animation: fadein .12s backwards; }
+.pmenu .ml { font-size: 11.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); padding: 4px 8px 2px; }
+.pmenu button.mi { text-align: left; background: none; border: 0; border-radius: 7px; padding: 6px 8px; color: var(--text); }
+.pmenu button.mi:hover, .pmenu button.mi:focus-visible { background: var(--surface); }
+.pmenu .mrow { display: flex; gap: 6px; padding: 6px 4px 2px; border-top: 1px solid var(--border); margin-top: 4px; }
+.pmenu .mrow .inp { flex: 1; min-width: 0; padding: 5px 8px; font-size: 12.5px; }
 .main { flex: 1; overflow-y: auto; }
 .pad { padding: 14px 16px 24px; }
-.banner { margin: 12px 16px 0; padding: 10px 14px; border-radius: 10px; background: #3a1a21; border: 1px solid #6b2a35; color: #ffd3d9; display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.banner { margin: 12px 16px 0; padding: 10px 14px; border-radius: 10px; background: var(--danger-bg); border: 1px solid #6b2a35; color: #ffd3d9; display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 
 /* buttons, toggles */
 .btn { border: 1px solid var(--border); background: var(--elevated); border-radius: 8px; padding: 7px 12px; font-weight: 500; transition: transform .18s var(--spring), background .12s, border-color .12s, box-shadow .2s; }
-.btn:hover { border-color: var(--border-hover); background: #2c2c39; transform: translateY(-1px); }
+.btn:hover { border-color: var(--border-hover); background: #2B2B2F; transform: translateY(-1px); }
 .btn:active { transform: scale(.96); }
-.btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
-.btn.primary:hover { background: var(--primary-hover); box-shadow: 0 6px 20px rgba(106,62,255,.5); }
+.btn.primary { background: var(--text); border-color: var(--text); color: var(--bg); }
+.btn.primary:hover { background: #fff; border-color: #fff; }
+/* Main action: yellow outline + text, soft fill on hover (never a solid yellow fill). */
+.btn.cta { background: none; border-color: var(--accent); color: var(--accent); }
+.btn.cta:hover { background: var(--accent-soft); border-color: var(--accent); }
 .btn.ghost { background: none; }
 .btn.small { padding: 4px 10px; font-size: 12.5px; }
 .btn.lg { padding: 11px 16px; font-size: 15px; }
 .btn.danger { color: var(--danger); }
 .btn.ok { background: var(--success-bg); border-color: var(--success); color: var(--success); }
 .btn:disabled { opacity: .5; pointer-events: none; }
-.lnk { background: none; border: 0; padding: 0; color: var(--primary-tint); text-decoration: underline; font: inherit; }
+.lnk { background: none; border: 0; padding: 0; color: var(--text2); text-decoration: underline; font: inherit; }
 .lnk:hover { color: var(--text); }
-.tog { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; }
+.tog { position: relative; display: inline-flex; align-items: center; gap: 10px; cursor: pointer; }
 .tog input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .tog i { width: 38px; height: 22px; border-radius: 99px; background: var(--border); position: relative; transition: background .15s; flex: none; }
 .tog i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .32s var(--spring); }
-.tog input:checked + i { background: var(--primary); }
+.tog input:checked + i { background: var(--text); }
+.tog input:checked + i::after { background: var(--bg); }
 .tog input:checked + i::after { transform: translateX(16px); }
-.tog input:focus-visible + i { outline: 2px solid #B7A4FF; outline-offset: 2px; }
+.tog input:focus-visible + i { outline: 1.5px dashed var(--primary-tint); outline-offset: 3px; }
 select, .inp, textarea { background: var(--elevated); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font: inherit; }
 
 /* queue */
@@ -73,23 +106,31 @@ select, .inp, textarea { background: var(--elevated); color: var(--text); border
 .secsub { margin: -4px 0 8px; font-size: 12.5px; color: var(--muted); }
 .list { display: grid; gap: 8px; }
 .clip { position: relative; min-height: 84px; padding: 12px 300px 12px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); overflow: hidden; cursor: pointer; isolation: isolate; transition: border-color .15s, transform .28s var(--spring), box-shadow .28s; }
-.clip:hover { border-color: var(--primary); transform: translateY(-2px); box-shadow: 0 10px 28px rgba(0,0,0,.35); }
+.clip:hover { border-color: var(--border-hover); transform: translateY(-2px); box-shadow: 0 10px 28px rgba(0,0,0,.35); }
 .thw { position: absolute; right: 0; top: 0; bottom: 0; width: 300px; z-index: -1; -webkit-mask-image: linear-gradient(to left, #000 0, #000 45%, transparent 100%); background: var(--elevated); }
-.thw video { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .7s var(--smooth); transform-origin: right center; }
-.clip:hover .thw video { transform: scale(1.07); }
+.thw video, .thw img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .7s var(--smooth); transform-origin: right center; }
+.clip:hover .thw video, .clip:hover .thw img { transform: scale(1.07); }
 .thw::after { content: ""; position: absolute; inset: 0; background-image: var(--noise); opacity: .45; mix-blend-mode: soft-light; pointer-events: none; }
 .clip h3 { margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; text-shadow: 0 1px 6px rgba(0,0,0,.55); }
 .clip h3.untitled { font-weight: 400; font-style: italic; color: var(--text2); }
 .line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 4px; }
 .time { font: 400 12px var(--font-mono); color: var(--text2); margin-right: 4px; }
-.stat { position: absolute; top: 10px; right: 14px; font: 500 12px var(--font-mono); color: var(--info); text-shadow: 0 1px 6px rgba(0,0,0,.9); }
+.stat { position: absolute; top: 10px; right: 14px; font: 500 12px var(--font-mono); color: var(--primary-tint); text-shadow: 0 1px 6px rgba(0,0,0,.9); }
 .stat.q { color: var(--text2); }
+.stat.err { color: var(--danger); max-width: 60%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.08); }
-.bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--info), #a9d6ff, var(--info)); background-size: 200% 100%; animation: shine 1.8s linear infinite; transition: width .4s; }
+.bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--primary), var(--primary-tint), var(--primary)); background-size: 200% 100%; animation: shine 1.8s linear infinite; transition: width .4s; }
+/* Converting: striped bar, so it reads differently from the upload itself. */
+.bar.conv i { background: repeating-linear-gradient(-45deg, var(--primary) 0 8px, var(--primary-soft) 8px 16px); background-size: 22.6px 22.6px; animation: stripes .9s linear infinite; }
+.phase { display: inline-flex; align-items: center; gap: 6px; }
+.phase::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--primary); animation: breathe 1.2s ease-in-out infinite; }
+.secbtn { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-transform: inherit; letter-spacing: inherit; display: inline-flex; align-items: center; gap: 8px; }
+.secbtn:hover { color: var(--text); }
 .t { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; padding: 1px 9px; border-radius: 99px; white-space: nowrap; }
 .t button { background: none; border: 0; padding: 0 0 0 2px; opacity: .75; font-size: 13px; line-height: 1; }
 .empty { border: 1px dashed var(--border); border-radius: 12px; padding: 28px 18px; text-align: center; color: var(--text2); }
+.empty + .sec { margin-top: 20px; }
 .empty b { display: block; color: var(--text); font-size: 15px; margin-bottom: 4px; }
 
 /* settings */
@@ -104,9 +145,9 @@ select, .inp, textarea { background: var(--elevated); color: var(--text); border
 .path { font-family: var(--font-mono); font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 
 /* onboarding */
-.onb { position: relative; overflow: hidden; isolation: isolate; height: 100%; display: flex; flex-direction: column; background: color-mix(in srgb, var(--c, #6A3EFF) 7%, var(--bg)); }
+.onb { position: relative; overflow: hidden; isolation: isolate; height: 100%; display: flex; flex-direction: column; background: color-mix(in srgb, var(--c, #8E8E95) 7%, var(--bg)); }
 .onb::before, .onb::after { content: ""; position: absolute; width: 820px; height: 820px; right: -280px; top: -300px; pointer-events: none; animation: bloom 1.1s var(--smooth) backwards, float 14s ease-in-out infinite alternate; }
-.onb::before { z-index: -2; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--c, #6A3EFF) 46%, transparent) 0%, color-mix(in srgb, var(--c, #6A3EFF) 38%, transparent) 42%, transparent 70%); }
+.onb::before { z-index: -2; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--c, #8E8E95) 46%, transparent) 0%, color-mix(in srgb, var(--c, #8E8E95) 38%, transparent) 42%, transparent 70%); }
 .onb::after { z-index: -1; background-image: var(--noise); mix-blend-mode: overlay; opacity: .55; -webkit-mask-image: radial-gradient(circle, #000 0, #000 36%, transparent 68%); }
 .pbar { height: 6px; background: var(--elevated); flex: none; }
 .pbar i { display: block; height: 100%; background: var(--accent); border-radius: 0 99px 99px 0; transition: width .8s var(--smooth); position: relative; overflow: hidden; }
@@ -124,59 +165,155 @@ select, .inp, textarea { background: var(--elevated); color: var(--text); border
 .pickc { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); text-align: left; transition: transform .25s var(--spring), border-color .12s, background .12s; }
 .pickc:hover { border-color: var(--c); background: color-mix(in srgb, var(--c) 16%, var(--surface)); transform: translateX(5px); }
 .pickc .mark { width: 40px; height: 40px; font-size: 20px; border-radius: 10px; }
+.mark.app { background: var(--elevated); }
+.mark.app img { width: 70%; height: 70%; object-fit: contain; display: block; }
+.mark.app.full { overflow: hidden; }
+.mark.app.full img { width: 100%; height: 100%; object-fit: cover; }
 .pickc .sub { color: var(--muted); font-size: 12px; display: block; }
 .custom { display: flex; gap: 8px; width: 100%; }
 .custom .inp { flex: 1; }
 .code { font: 500 24px var(--font-mono); letter-spacing: .12em; }
-.spin { width: 14px; height: 14px; border: 2px solid var(--border-hover); border-top-color: var(--accent); border-radius: 50%; animation: sp 1s linear infinite; display: inline-block; vertical-align: -2px; margin-right: 8px; }
+.spin { width: 14px; height: 14px; border: 2px solid var(--border-hover); border-top-color: var(--primary); border-radius: 50%; animation: sp 1s linear infinite; display: inline-block; vertical-align: -2px; margin-right: 8px; }
 .hint { font-size: 12px; color: var(--muted); }
 
 /* editor */
 #drawerHost { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
 #drawerHost > * { pointer-events: auto; }
-.scrim { position: absolute; inset: 0; background: rgba(8,8,10,.6); animation: fadein .22s var(--smooth) backwards; }
-.drawer { position: absolute; top: 0; right: 0; bottom: 0; width: min(440px, 100%); background: var(--sidebar); border-left: 1px solid var(--border); display: flex; flex-direction: column; animation: drawer .42s var(--spring) backwards; }
-.dh { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; }
-.editing { display: inline-flex; gap: 6px; align-items: center; background: var(--primary-soft); color: var(--primary-tint); border: 1px solid #3b2d6e; border-radius: 99px; padding: 3px 12px; font-size: 12.5px; font-weight: 600; }
+.editor { position: absolute; inset: 0; background: var(--bg); display: flex; flex-direction: column; animation: fadein .2s var(--smooth) backwards; }
+.eh { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--sidebar); }
+.eh .grow { flex: 1; }
+.editing { display: inline-flex; gap: 6px; align-items: center; background: var(--sel); color: var(--text2); border-radius: 99px; padding: 3px 12px; font-size: 12.5px; font-weight: 600; }
+.eb { flex: 1; overflow-y: auto; padding: 16px; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(280px, 1fr); gap: 20px; align-content: start; }
+.eb .col { display: grid; gap: 16px; align-content: start; min-width: 0; }
+.eb .col > * { animation: rise .5s var(--smooth) backwards; }
+.eb .col > :nth-child(2) { animation-delay: .05s; } .eb .col > :nth-child(3) { animation-delay: .1s; } .eb .col > :nth-child(4) { animation-delay: .15s; }
+@media (max-width: 760px) { .eb { grid-template-columns: 1fr; } }
+.adv { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.adv summary { cursor: pointer; padding: 10px 12px; font-weight: 500; color: var(--text2); list-style: none; display: flex; justify-content: space-between; }
+.adv summary::after { content: "▾"; transition: transform .2s; }
+.adv[open] summary::after { transform: rotate(180deg); }
+.adv summary:hover { color: var(--text); }
+.eb > .adv { grid-column: 1 / -1; }
+.adv .in { padding: 4px 12px 12px; display: grid; gap: 16px 24px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.adv .in .full { grid-column: 1 / -1; }
+.opts { display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 760px) { .adv .in, .opts { grid-template-columns: 1fr; } }
+/* Selected thumbnail: live preview + "use the player position". */
+.tpanel { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 14px; align-items: center; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--elevated); }
+.tpanel video, .tpanel img { width: 192px; aspect-ratio: 16 / 9; border-radius: 7px; object-fit: cover; background: #000; display: block; flex: none; }
+.tpanel .tinfo { display: grid; gap: 8px; flex: 1; min-width: 210px; justify-items: start; }
+.tpanel .tinfo b { font-size: 14px; }
+.tpanel .tinfo .row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.path { margin: 0 0 8px; font: 12px var(--font-mono); color: var(--text2); overflow-wrap: anywhere; }
+.filerow { display: flex; flex-wrap: wrap; gap: 8px; }
+.opt { display: flex; gap: 10px; align-items: center; width: 100%; padding: 9px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--elevated); text-align: left; }
+.opt:hover { border-color: var(--border-hover); }
+.opt[aria-pressed="true"] { border-color: var(--text); background: var(--sel); }
+.opt .dot { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--border-hover); flex: none; }
+.opt[aria-pressed="true"] .dot { border: 4px solid var(--text); }
+.opt small { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.thumbimg { max-width: 180px; max-height: 110px; border-radius: 6px; display: block; margin-top: 6px; }
+.whenrow { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .x { background: none; border: 0; font-size: 20px; color: var(--text2); padding: 4px 8px; border-radius: 6px; }
 .x:hover { background: var(--elevated); color: var(--text); }
-.db { flex: 1; overflow-y: auto; padding: 0 16px 16px; display: grid; gap: 14px; align-content: start; }
-.db > * { animation: rise .5s var(--smooth) backwards; }
-.db > :nth-child(2) { animation-delay: .04s; } .db > :nth-child(3) { animation-delay: .08s; } .db > :nth-child(4) { animation-delay: .12s; } .db > :nth-child(5) { animation-delay: .16s; }
 .prev { position: relative; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); background: #000; }
 .prev video { width: 100%; height: 100%; display: block; }
-.prev .play { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: 48px; height: 48px; border-radius: 50%; background: rgba(16,17,19,.7); border: 1px solid rgba(255,255,255,.3); font-size: 18px; padding-left: 3px; transition: transform .25s var(--spring), background .15s, opacity .2s; }
-.prev .play:hover { background: var(--primary); transform: scale(1.12); }
+.prev video { cursor: pointer; }
+.prev .play { position: absolute; inset: 0; margin: auto; width: 72px; height: 72px; padding: 0; border: 0; background: none; color: #fff; display: grid; place-items: center; filter: drop-shadow(0 2px 10px rgba(0,0,0,.75)); transition: transform .25s var(--spring), opacity .2s; }
+.prev .play svg { width: 46px; height: 46px; display: block; }
+.prev .play:hover { transform: scale(1.12); }
 .prev.playing .play { opacity: 0; }
 .prev.playing:hover .play { opacity: 1; }
-.tl { position: relative; height: 40px; border-radius: 8px; overflow: hidden; background: repeating-linear-gradient(90deg, rgba(255,255,255,.06) 0 1px, transparent 1px 36px), var(--elevated); border: 1px solid var(--border); }
+.prev .fs { position: absolute; right: 8px; bottom: 8px; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 8px; background: rgba(0,0,0,.55); color: #fff; display: grid; place-items: center; opacity: .75; transition: opacity .15s, transform .2s var(--spring); }
+.prev .fs:hover { opacity: 1; transform: scale(1.08); }
+.prev .fs svg { width: 18px; height: 18px; }
+/* Video fullscreen: the player (video + timeline) over the whole window, the window itself fullscreen. */
+#player.vfull { position: fixed; inset: 0; z-index: 60; background: #000; display: flex; flex-direction: column; gap: 8px; padding: 0 0 12px; }
+#player.vfull .prev { flex: 1; min-height: 0; aspect-ratio: auto; border: 0; border-radius: 0; }
+#player.vfull .prev video { object-fit: contain; }
+#player.vfull .tl, #player.vfull .trimtxt { margin-left: 16px; margin-right: 16px; }
+.tl { cursor: pointer; touch-action: none; position: relative; height: 40px; border-radius: 8px; overflow: hidden; background: repeating-linear-gradient(90deg, rgba(255,255,255,.06) 0 1px, transparent 1px 36px), var(--elevated); border: 1px solid var(--border); }
 .tl .dim { position: absolute; top: 0; bottom: 0; background: rgba(10,10,14,.75); pointer-events: none; }
-.tl .sel { position: absolute; top: 0; bottom: 0; border-top: 2px solid var(--accent); border-bottom: 2px solid var(--accent); pointer-events: none; }
-.tl .head { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; box-shadow: 0 0 6px rgba(0,0,0,.7); pointer-events: none; }
+.tl .sel { position: absolute; top: 0; bottom: 0; border-top: 2px solid var(--primary); border-bottom: 2px solid var(--primary); pointer-events: none; }
+.tl .head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 6px rgba(0,0,0,.7); pointer-events: none; }
+.tl .head::before { content: ""; position: absolute; top: -1px; left: -5px; width: 12px; height: 8px; border-radius: 0 0 6px 6px; background: #fff; }
+.tl.seeking .head { width: 3px; }
 .tl input[type=range] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; background: none; -webkit-appearance: none; appearance: none; pointer-events: none; }
-.tl input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; pointer-events: auto; width: 12px; height: 40px; background: var(--accent); border-radius: 3px; cursor: ew-resize; }
+.tl input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; pointer-events: auto; width: 12px; height: 40px; background: var(--primary); border-radius: 3px; cursor: ew-resize; }
 .tl input[type=range]::-webkit-slider-runnable-track { background: none; }
 .trimtxt { display: flex; justify-content: space-between; align-items: center; gap: 8px; font: 400 12.5px var(--font-mono); color: var(--text2); }
 .lbl { display: block; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 6px; }
 .inp.title { width: 100%; font-size: 19px; font-weight: 600; background: none; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; padding: 4px 0; }
-.inp.title:focus { border-bottom-color: var(--primary); outline: none; }
+.inp.title:focus { border-bottom-color: var(--text2); outline: none; }
 textarea { width: 100%; resize: vertical; min-height: 72px; }
 .tagrow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .dashed { background: none; border: 1px dashed var(--border-hover); border-radius: 99px; padding: 1px 12px; font-size: 12.5px; color: var(--text2); }
-.dashed:hover { color: var(--text); border-color: var(--primary); }
+.dashed:hover { color: var(--text); border-color: var(--text2); }
+.dashed.at { display: inline-flex; align-items: center; gap: 6px; }
+.dashed.at svg { width: 14px; height: 14px; }
 .picker { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px; display: grid; gap: 10px; margin-top: 8px; }
 .picker .inp { width: 100%; }
-.plist { display: flex; flex-wrap: wrap; gap: 6px; max-height: 128px; overflow-y: auto; }
+/* Tag editor as a dialog over the editor. */
+.modal { position: fixed; inset: 0; z-index: 50; background: rgba(8,8,10,.72); display: grid; place-items: center; padding: 24px; animation: fadein .15s backwards; }
+.modal .picker { width: min(640px, 100%); max-height: calc(100vh - 48px); overflow-y: auto; margin: 0; padding: 16px; gap: 12px; background: var(--sidebar); border-color: var(--border-hover); box-shadow: 0 24px 60px rgba(0,0,0,.6); animation: popcard .35s var(--spring) backwards; }
+.mhead { display: flex; align-items: center; gap: 10px; }
+.mhead b { flex: 1; font-size: 16px; }
+.mtags { min-height: 26px; }
+.mtags .none { color: var(--muted); font-size: 12.5px; }
+.plist { display: flex; flex-wrap: wrap; gap: 10px 12px; max-height: 42vh; overflow-y: auto; padding: 10px 10px 4px 4px; align-items: center; }
 .plist button { border: 0; border-radius: 99px; padding: 4px 12px; font-size: 12.5px; font-weight: 500; }
 .plist button[aria-pressed="true"] { outline: 2px solid #fff; outline-offset: 1px; }
+.plist button { transition: transform .18s var(--spring); }
+/* What Enter picks: bigger (no transform, so the list never clips it), with a ring. */
+.plist button.act { font-size: 14px; padding: 6px 14px; box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--primary-tint); }
+.plist button.act::after { content: "↵"; margin-left: 6px; opacity: .8; }
 .vis2 { display: inline-flex; gap: 8px; }
 .vis2 button { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 7px 14px; font-weight: 500; color: var(--text2); }
-.vis2 button[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-soft); color: var(--text); }
+.vis2 button[aria-pressed="true"] { border-color: var(--text); background: var(--sel); color: var(--text); }
+.plist .newt { background: none; border: 1px dashed var(--accent); color: var(--accent); }
+.plist .newt:hover { background: var(--accent-soft); }
+.tnew { display: grid; gap: 10px; border-top: 1px solid var(--border); padding-top: 10px; }
+.tnew b { font-size: 14px; }
+.tlink { display: grid; gap: 8px; }
+.plist .pi { position: relative; display: inline-flex; }
+.plist .ed { position: absolute; top: -8px; right: -8px; width: 22px; height: 22px; padding: 0 !important; border-radius: 50% !important; background: var(--elevated) !important; border: 1px solid var(--border) !important;
+  color: var(--text); display: grid; place-items: center; opacity: 0; transform: scale(.7); transition: opacity .12s, transform .12s; z-index: 1; }
+.plist .ed svg { width: 12px; height: 12px; }
+.plist .pi:hover .ed, .plist .ed:focus-visible, .plist .act + .ed { opacity: 1; transform: none; }
+.plist .ed:hover { background: var(--surface) !important; border-color: var(--text2) !important; }
+.plist .ed::after { content: none !important; }
+.av { position: relative; overflow: hidden; }
+.av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.tdel { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px; border-radius: 8px; background: var(--danger-bg); }
+.tdel span { flex: 1 1 220px; font-size: 13px; color: #ffd3d9; }
+.lnk.danger { color: var(--danger); }
+.llist { display: grid; gap: 2px; max-height: 210px; overflow-y: auto; }
+.lopt, .lcard { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 8px; text-align: left; background: none; border: 0; color: var(--text); }
+.lcard { background: var(--elevated); }
+.lopt:hover, .lopt.act { background: var(--elevated); }
+.lopt.act { box-shadow: inset 0 0 0 1.5px var(--primary-tint); }
+.lopt.plain .lt b { font-weight: 500; color: var(--text2); }
+.av { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); border: 1px solid var(--border); font-weight: 600; font-size: 12px; }
+.lt { display: grid; min-width: 0; flex: 1; }
+.lt b { font-size: 13px !important; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lt small, .lopt .badge { color: var(--text2); font-size: 11.5px; }
+.lt small.warn { color: var(--accent); }
+.lcard .x { background: none; border: 0; color: var(--text2); padding: 4px 6px; border-radius: 6px; }
+.lcard .x:hover { color: var(--text); background: var(--surface); }
+.cats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.cat { text-align: left; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--elevated); }
+.cat:hover { border-color: var(--border-hover); }
+.cat[aria-pressed="true"] { border-color: var(--text); background: var(--sel); }
+.cat small { display: block; color: var(--muted); font-size: 11.5px; }
+.sw { display: flex; flex-wrap: wrap; gap: 7px; }
+.sw button { width: 22px; height: 22px; border-radius: 50%; border: 1px solid rgba(255,255,255,.15); padding: 0; }
+.sw button[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 2px; }
+.tnrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tnrow .grow { flex: 1; }
+.drop { position: fixed; inset: 10px; z-index: 40; border: 2px dashed var(--accent); border-radius: 16px; background: rgba(15,15,16,.88); display: grid; place-items: center; text-align: center; pointer-events: none; animation: fadein .15s backwards; }
+.drop b { display: block; font-size: 20px; color: var(--accent); }
 .err { color: var(--danger); font-size: 12.5px; }
-.df { padding: 12px 16px; border-top: 1px solid var(--border); display: grid; gap: 8px; }
-.df .btns { display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; }
 .kbd { font: 400 11px var(--font-mono); background: var(--elevated); border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px; color: var(--text2); }
-.df .hint { text-align: center; }
 
 /* feedback */
 #fx { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 30; }
@@ -188,7 +325,7 @@ textarea { width: 100%; resize: vertical; min-height: 72px; }
 .clip.pop { animation: popcard .6s var(--spring) backwards, glow .95s ease-out .1s backwards; }
 .t.popin { animation: popin .42s var(--spring) backwards; }
 .ico.pulse { animation: breathe 1.6s ease-in-out infinite; }
-.ico.pulse::after { content: ""; position: absolute; inset: 0; border-radius: inherit; border: 2px solid var(--info); animation: ripple 1.6s ease-out infinite; }
+.ico.pulse::after { content: ""; position: absolute; inset: 0; border-radius: inherit; border: 2px solid var(--primary); animation: ripple 1.6s ease-out infinite; }
 
 @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
 @keyframes popin { 0% { opacity: 0; transform: scale(.6); } 60% { opacity: 1; transform: scale(1.1); } }
@@ -204,7 +341,7 @@ textarea { width: 100%; resize: vertical; min-height: 72px; }
 @keyframes confetti { 0% { opacity: 1; transform: translate(0, 0) rotate(0); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), calc(var(--dy) + 70px)) rotate(var(--r)); } }
 @keyframes toastin { from { opacity: 0; transform: translate(-50%, 16px) scale(.94); } }
 @keyframes fadein { from { opacity: 0; } }
-@keyframes drawer { from { transform: translateX(44px); opacity: 0; } }
+@keyframes stripes { to { background-position: 22.6px 0; } }
 @keyframes sp { to { transform: rotate(360deg); } }
 html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: .001ms !important; }
 
@@ -218,7 +355,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="logo" viewBox="0 0 85 85">
     <path fill="#fff" d="M56.7,70.9c0,7.8-5.7,14.2-12.8,14.2s-12.8-6.4-12.8-14.2-7-14.2-15.6-14.2S0,50.3,0,42.5s7-14.2,15.6-14.2,15.6-6.3,15.6-14.2S36.9,0,43.9,0s12.8,6.3,12.8,14.2-5.7,14.2-12.8,14.2-12.8,6.3-12.8,14.2,5.7,14.2,12.8,14.2,12.8,6.4,12.8,14.2Z"/>
-    <circle cx="70.9" cy="42.5" r="14.2" fill="var(--dot, #F2EA00)"/>
+    <circle cx="70.9" cy="42.5" r="14.2" fill="var(--dot, #EFE521)"/>
   </symbol>
 </svg>
 <div id="app"></div>
@@ -233,33 +370,66 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
   var fileSrc = T.core.convertFileSrc;
 
   var PART = 8 * 1024 * 1024;
-  var COLORS = { gray: '#8a8899', yellow: '#F2EA00', blue: '#5AA9FF', red: '#FF6B7A' };
+  // Tray colors: violet = working (brand v2), yellow = ready, gray = off, red = problem.
+  // Language: Czech on a Czech/Slovak Windows, else English (get_state confirms it).
+  var EN = !/^(cs|sk)\b/i.test(navigator.language || '');
+  function L(cs, en) { return EN ? en : cs; }
+  function LOC() { return EN ? undefined : 'cs-CZ'; }
+  var COLORS = { gray: '#8E8E95', yellow: '#EFE521', blue: '#7C5CFF', red: '#FF647C' };
+  var ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.5 4.5v15l12-7.5z"/></svg>';
+  var ICON_WRENCH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>';
+  var ICON_UPLOAD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M7 9l5-5 5 5M5 20h14"/></svg>';
+  var ICON_FS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
+  var ICON_FS_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
+  var ICON_PEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
+  var ICON_SPARK = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.1 6.4L20.5 10l-6.4 2.1L12 18.5l-2.1-6.4L3.5 10l6.4-1.6zM19 15l.9 2.6 2.6.9-2.6.9L19 22l-.9-2.6-2.6-.9 2.6-.9z"/></svg>';
+  var ICON_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/></svg>';
+  // Same tag model as the web (frontend/js: TAG_CATEGORIES, TAG_COLORS).
+  function tagCats() { return [
+    ['members', L('Lidé', 'People'), L('Kdo je v klipu', 'Who is in the clip')], ['games', L('Hry', 'Games'), L('Ve které hře se to stalo', 'Which game it happened in')],
+    ['events', L('Události', 'Events'), L('Turnaj, akce, sezóna', 'Tournament, event, season')], ['other', L('Ostatní', 'Other'), L('Cokoliv dalšího', 'Anything else')]
+  ]; }
+  var TAG_COLORS = ['#6a3eff', '#1d4ed8', '#047857', '#c2410c', '#be185d', '#b91c1c', '#f2ea00', '#363642',
+    '#0f766e', '#0369a1', '#7e22ce', '#4d7c0f', '#a16207', '#9f1239', '#c026d3', '#475569'];
+  var CATEGORY_DEFAULT_COLOR = { members: '#6a3eff', games: '#1d4ed8', events: '#c2410c', other: '#363642' };
+  function textColorFor(bg) {
+    var h = bg.replace('#', ''), c = [0, 2, 4].map(function (i) {
+      var v = parseInt(h.substr(i, 2), 16) / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 0.4 ? '#101113' : '#ffffff';
+  }
   var SOURCES = {
-    Nvidia: { name: 'NVIDIA ShadowPlay', color: '#76B900', mark: 'N' },
-    Medal: { name: 'Medal.tv', color: '#FFB400', mark: 'M' },
-    SteelSeries: { name: 'SteelSeries Moments', color: '#FF5200', mark: 'S' },
-    Custom: { name: 'Vlastní složka', color: '#6A3EFF', mark: '+' }
+    Nvidia: { name: 'NVIDIA ShadowPlay', color: '#76B900', mark: 'N', logo: 'img/nvidia.png' },
+    Medal: { name: 'Medal.tv', color: '#FFB400', mark: 'M', logo: 'img/medal.png' },
+    SteelSeries: { name: 'SteelSeries Moments', color: '#FF5200', mark: 'S', logo: 'img/steelseries.png' },
+    Custom: { get name() { return L('Vlastní složka', 'Custom folder'); }, color: '#8E8E95', mark: '+' }
   };
 
   var S = {
     data: null, view: 'queue', onb: null, pick: false, pairing: false, sig: '', fresh: true,
-    tags: [], tagErr: null, edit: null, draft: null, picker: false, ring: null, prevStates: {}
+    tags: [], tagErr: null, edit: null, draft: null, picker: false, ring: null, prevStates: {}, prevAtt: {}, newTag: null, showIgnored: false, game: null, gameIcons: {},
+    remote: {}, remoteThumb: {}, pauseMenu: false, pauseCustom: '', pickIdx: -1, vfull: false, winFull: false
   };
   var videoCache = new Map();
 
+  // Text fields: no remembered suggestions (Chromium/Edge autofill dropdown).
+  new MutationObserver(function () {
+    $$('input:not([autocomplete]), textarea:not([autocomplete])').forEach(function (el) { el.setAttribute('autocomplete', 'off'); });
+  }).observe(document.documentElement, { childList: true, subtree: true });
   function $(s, r) { return (r || document).querySelector(s); }
   function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function logo(color) { return '<svg style="--dot:' + color + '"><use href="#logo"/></svg>'; }
   function fmt(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
-  function klipy(n) { return n === 1 ? '1 klip' : n < 5 ? n + ' klipy' : n + ' klipů'; }
+  function klipy(n) { if (EN) return n === 1 ? '1 clip' : n + ' clips'; return n === 1 ? '1 klip' : n < 5 ? n + ' klipy' : n + ' klipů'; }
   function when(unix) {
     var d = new Date(unix * 1000), now = new Date();
-    var hm = d.toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' });
+    var hm = d.toLocaleTimeString(LOC(), { hour: '2-digit', minute: '2-digit' });
     var day = Math.round((new Date(now.toDateString()) - new Date(d.toDateString())) / 86400000);
-    if (day === 0) return 'Dnes ' + hm;
-    if (day === 1) return 'Včera ' + hm;
-    return d.toLocaleDateString('cs-CZ', { day: 'numeric', month: 'numeric' }) + ' ' + hm;
+    if (day === 0) return L('Dnes ', 'Today ') + hm;
+    if (day === 1) return L('Včera ', 'Yesterday ') + hm;
+    return d.toLocaleDateString(LOC(), { day: 'numeric', month: 'numeric' }) + ' ' + hm;
   }
   function cmd(c) { return invoke('daemon', { cmd: c }).catch(function (e) { toast(String(e), true); }); }
 
@@ -274,25 +444,35 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
   function clips() { return (S.data && S.data.queue && S.data.queue.clips) || []; }
   function clipById(id) { return clips().filter(function (c) { return c.id === id; })[0]; }
   function tagsOf(c) { return c.user_tags || c.tag_ids || []; }
+  // Tags show with a capital first letter, as on the web (frontend/js/tags.js cap).
+  function cap(s) { return s ? s.charAt(0).toLocaleUpperCase('cs') + s.slice(1) : ''; }
   function tagById(id) { return S.tags.filter(function (t) { return t.id === id; })[0]; }
   function isPaused() { return S.data && S.data.config.paused_until * 1000 > Date.now(); }
+  // The daemon's "until I turn it on" is u64::MAX.
+  function pausedForever() { return S.data && S.data.config.paused_until > 1e12; }
   function untagged() { return clips().filter(function (c) { return c.state === 'Done' && !c.title; }); }
 
   function trayState() {
     var d = S.data, cs = clips();
-    if (!d.paired) return ['gray', 'Nepřihlášeno', 'Přihlas se přes Discord, aby se klipy mohly nahrávat.'];
-    if (!d.config.source) return ['red', 'Nenašli jsme složku s klipy', 'Vyber záznamový program v nastavení.'];
+    if (!d.paired) return ['gray', L('Nepřihlášeno', 'Signed out'), L('Přihlas se přes Discord, aby se klipy mohly nahrávat.', 'Sign in with Discord so clips can upload.')];
+    if (!d.config.source) return ['red', L('Nenašli jsme složku s klipy', 'Clip folder not found'), L('Vyber záznamový program v nastavení.', 'Choose your recording app in Settings.')];
     var failed = cs.filter(function (c) { return c.state === 'Failed'; }).length;
-    if (failed) return ['red', klipy(failed) + ' se nepodařilo nahrát', 'Zkus je nahrát znovu.'];
+    if (failed) return ['red', klipy(failed) + L(' se nepodařilo nahrát', ' failed to upload'), L('Zkus je nahrát znovu.', 'Try uploading them again.')];
     if (isPaused()) {
-      var until = new Date(d.config.paused_until * 1000).toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' });
-      return ['gray', 'Autoupload je pozastavený', 'Do ' + until + '. Nové klipy počkají ve frontě.'];
+      if (pausedForever()) return ['gray', L('Autoupload je pozastavený', 'Auto-upload is paused'), L('Dokud ho nezapneš. Nové klipy počkají ve frontě.', 'Until you turn it back on. New clips wait in the queue.')];
+      return ['gray', L('Autoupload je pozastavený', 'Auto-upload is paused'), L('Zapne se ', 'Turns back on ') + when(d.config.paused_until).toLowerCase() + L('. Nové klipy počkají ve frontě.', '. New clips wait in the queue.')];
     }
+    var conv = cs.filter(function (c) { return c.state === 'Converting'; })[0];
+    if (conv) return ['blue', L('Optimalizuji klip (', 'Optimizing clip (') + (conv.convert_pct || 0) + ' %)', L('Hned potom se nahraje.', 'It uploads right after.')];
     var up = cs.filter(function (c) { return c.state === 'Uploading' || (c.state === 'Ready' && c.decision === 'Upload'); }).length;
-    if (up) return ['blue', 'Nahrávám ' + klipy(up), 'Po dokončení dostaneš jedno souhrnné oznámení.'];
-    var wait = cs.filter(function (c) { return c.state === 'WaitingGame' || c.state === 'Finalizing'; });
-    if (wait.length) return ['yellow', 'Čekám na konec hry', 'Klipy se nahrají samy, až hru vypneš.'];
-    return ['yellow', 'Vše připraveno', 'Nové klipy se nahrají po skončení hry.'];
+    if (up) return ['blue', L('Nahrávám ', 'Uploading ') + klipy(up), L('Po dokončení dostaneš jedno souhrnné oznámení.', 'You get one summary notification when done.')];
+    var fin = cs.filter(function (c) { return c.state === 'Finalizing'; }).length;
+    var wait = cs.filter(function (c) { return c.state === 'WaitingGame'; });
+    var g = S.game;
+    if (wait.length) return ['yellow', g && g.waiting ? L('Čekám na konec hry ', 'Waiting for the game to end: ') + g.name : L('Čekám na konec hry', 'Waiting for the game to end'), (wait.length === 1 ? L('Klip se nahraje', 'The clip uploads') : klipy(wait.length) + L(' se nahrají', ' upload')) + L(', až hru vypneš.', ' when you close the game.')];
+    if (fin && !wait.length) return ['yellow', L('Kontroluji nový klip', 'Checking a new clip'), L('Počkám, až bude soubor celý uložený.', 'Waiting until the file is fully saved.')];
+    if (g) return ['yellow', L('Hraješ ', 'Playing ') + g.name, L('Klipy z této hry se nahrají, až ji vypneš.', 'Clips from this game upload when you close it.')];
+    return ['yellow', L('Vše připraveno', 'All set'), L('Nové klipy se nahrají po skončení hry.', 'New clips upload after the game ends.')];
   }
 
   // ---------- rendering ----------
@@ -300,21 +480,89 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     var app = $('#app');
     if (!S.data) { app.innerHTML = ''; return; }
     var needOnb = !S.data.config.source || !S.data.paired;
-    if (S.onb === null && needOnb) S.onb = 0;
+    if (S.onb === null && needOnb) {
+      // Signed out after setup (session expired): only the sign-in is needed again.
+      S.relogin = !!(S.data.config.setup_done && S.data.config.source);
+      S.onb = S.relogin ? 1 : 0;
+    }
     if (S.onb !== null) { app.innerHTML = viewOnboarding(); afterOnboarding(); return; }
     var st = trayState();
+    // Keep the scroll position when only the data changed (clicks in settings re-render).
+    var oldMain = $('#main'), keep = oldMain && !S.fresh ? oldMain.scrollTop : 0;
     app.innerHTML =
-      '<div class="status"><div class="ico' + (st[0] === 'blue' ? ' pulse' : '') + '">' + logo(COLORS[st[0]]) + '</div>' +
-      '<div class="txt"><b>' + esc(st[1]) + '</b><span>' + esc(st[2]) + '</span></div>' +
+      '<div class="status">' + headIcon(st) +
+      '<div class="txt"><b id="stTitle">' + esc(st[1]) + '</b><span id="stSub">' + esc(st[2]) + '</span></div>' +
       '<div class="actions">' +
-      (S.data.paired ? '<label class="tog" title="Autoupload"><input type="checkbox" id="autoTog"' + (isPaused() ? '' : ' checked') + '><i></i><span>Autoupload</span></label>' : '') +
-      '<div class="tabs" role="tablist"><button data-view="queue" aria-selected="' + (S.view === 'queue') + '">Fronta</button><button data-view="settings" aria-selected="' + (S.view === 'settings') + '">Nastavení</button></div>' +
+      (S.data.paired ? '<button class="quiet" data-act="pickVideos" title="' + L('Starší klip vybereš ze souboru nebo ho přetáhni do okna. Nové klipy se nahrají samy.', 'Pick an older clip from a file or drag it into the window. New clips upload on their own.') + '">' + ICON_UPLOAD + L('Nahrát ručně', 'Upload manually') + '</button>' : '') +
+      (S.data.paired ? pauseHtml() : '') +
+      '<div class="tabs" role="tablist"><button data-view="queue" aria-selected="' + (S.view === 'queue') + '"' + L('>Fronta<', '>Queue<') + '/button><button class="ic" data-view="settings" aria-selected="' + (S.view === 'settings') + '" title="' + L('Nastavení', 'Settings') + '" aria-label="' + L('Nastavení', 'Settings') + '">' + ICON_WRENCH + '</button></div>' +
       '</div></div>' +
-      (S.data.daemon ? '' : '<div class="banner"><span>Clipshare na pozadí neběží, klipy se teď nesledují.</span><button class="btn small" data-act="startDaemon">Spustit</button></div>') +
+      (S.data.daemon ? '' : '<div class="banner"><span>' + L('Clipshare na pozadí neběží, klipy se teď nesledují.', 'Clipshare is not running in the background, clips are not being watched.') + '</span><button class="btn small" data-act="startDaemon"' + L('>Spustit<', '>Start<') + '/button></div>') +
       '<div class="main" id="main"><div class="pad' + (S.fresh ? ' enter' : '') + '">' + (S.view === 'settings' ? viewSettings() : viewQueue()) + '</div></div>';
     S.fresh = false;
+    if (keep) $('#main').scrollTop = keep;
     $$('.clip, .card, .sec > h2').forEach(function (el, i) { el.style.setProperty('--i', Math.min(i, 16)); });
     attachVideos();
+  }
+
+  // Auto-upload: pause until the user turns it on; the menu sets a time when it turns back on.
+  function pauseHtml() {
+    var p = isPaused();
+    var main = p
+      ? '<button class="btn main1" data-act="resume" title="' + L('Zapnout autoupload', 'Turn auto-upload back on') + '">' + ICON_PLAY + L('Zapnout autoupload', 'Resume auto-upload') + '</button>'
+      : '<button class="btn main1" data-act="pauseNow" title="' + L('Pozastavit autoupload, dokud ho nezapneš', 'Pause auto-upload until you turn it back on') + '">' + ICON_PAUSE + L('Autoupload', 'Auto-upload') + '</button>';
+    var menu = '';
+    if (S.pauseMenu) {
+      var opt = function (secs, label) { return '<button class="mi" role="menuitem" data-act="pauseFor" data-secs="' + secs + '">' + label + '</button>'; };
+      var tm = new Date(); tm.setDate(tm.getDate() + 1); tm.setHours(8, 0, 0, 0);
+      menu = '<div class="pmenu" role="menu"><span class="ml">' + (p ? L('Zapnout znovu', 'Turn back on') : L('Pozastavit', 'Pause')) + '</span>' +
+        opt(1800, L('Za 30 minut', 'In 30 minutes')) + opt(3600, L('Za hodinu', 'In 1 hour')) + opt(3 * 3600, L('Za 3 hodiny', 'In 3 hours')) +
+        opt(Math.round((tm - Date.now()) / 1000), L('Zítra v 8:00', 'Tomorrow at 8:00')) +
+        opt(0, L('Až ho zapnu sám', 'When I turn it on')) +
+        '<div class="mrow"><input type="datetime-local" class="inp" id="pauseAt" aria-label="' + L('Vlastní čas', 'Custom time') + '" value="' + esc(S.pauseCustom) + '"><button class="btn small" data-act="pauseAt"' + L('>Nastavit<', '>Set<') + '/button></div></div>';
+    }
+    return '<div class="pz' + (p ? ' on' : '') + '">' + main +
+      '<button class="btn caret" data-act="pauseMenu" aria-haspopup="menu" aria-expanded="' + S.pauseMenu + '" title="' + L('Pozastavit na určitou dobu', 'Pause for a while') + '" aria-label="' + L('Pozastavit na určitou dobu', 'Pause for a while') + '">▾</button>' + menu + '</div>';
+  }
+  function pauseUntil(until) {
+    S.pauseMenu = false;
+    cmd(until ? { cmd: 'pause', until: Math.floor(until) } : { cmd: 'pause' }).then(function () { refresh(true); });
+  }
+
+  // Recording program: its logo bundled in img/ (works even when the program is not installed).
+  function srcMark(kind) {
+    var s = SOURCES[kind] || SOURCES.Custom;
+    if (s.logo) return '<span class="mark app full"><img alt="" src="' + s.logo + '"></span>';
+    return '<span class="mark">' + s.mark + '</span>';
+  }
+
+  function headIcon(st) {
+    var icon = S.game && S.game.path && S.gameIcons[S.game.path];
+    if (!icon || icon === 'none') return '<div class="ico' + (st[0] === 'blue' ? ' pulse' : '') + '">' + logo(COLORS[st[0]]) + '</div>';
+    return '<div class="ico game" title="' + esc(S.game.name) + '"><img alt="" src="' + icon + '"><span class="badge">' + logo(COLORS[st[0]]) + '</span></div>';
+  }
+
+  // ---------- game being played (only while the window is open) ----------
+  function pollGame() {
+    if (!S.data || S.onb !== null || document.visibilityState !== 'visible') return;
+    var waiting = clips().filter(function (c) { return c.state === 'WaitingGame' && c.game_pid; }).map(function (c) { return c.game_pid; });
+    invoke('current_game', { waiting: waiting }).then(function (g) {
+      if (g && S.game && g.pid === S.game.pid) g.name = S.game.name; // no flicker while the game loads
+      var key = function (x) { return x ? [x.pid, x.name, x.waiting].join('|') : ''; };
+      if (key(g) === key(S.game)) return;
+      S.game = g || null;
+      if (g && g.path && !S.gameIcons[g.path]) {
+        S.gameIcons[g.path] = 'none';
+        invoke('exe_icon', { path: g.path }).then(function (ic) {
+          if (!ic) return;
+          var cv = document.createElement('canvas'); cv.width = ic.w; cv.height = ic.h;
+          cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(ic.rgba), ic.w, ic.h), 0, 0);
+          S.gameIcons[g.path] = cv.toDataURL();
+          if (!S.edit) render();
+        });
+      }
+      if (!S.edit) render();
+    }).catch(function () {});
   }
 
   function attachVideos() {
@@ -324,6 +572,14 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
         v = document.createElement('video');
         v.muted = true; v.preload = 'metadata'; v.playsInline = true;
         v.src = fileSrc(p) + '#t=1';
+        // A brand new clip may still be written (or locked) when the row appears: try again.
+        v.dataset.tries = '0';
+        v.addEventListener('error', function () {
+          var el = this;
+          if (+el.dataset.tries >= 6) return;
+          el.dataset.tries = String(+el.dataset.tries + 1);
+          setTimeout(function () { el.src = fileSrc(p) + '#t=1.' + el.dataset.tries; el.load(); }, 2500);
+        });
         videoCache.set(p, v);
       }
       box.appendChild(v);
@@ -333,40 +589,73 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
   function tagChip(id, removable, pop) {
     var t = tagById(id);
     if (!t) return '';
-    return '<span class="t' + (pop ? ' popin' : '') + '" style="background:' + t.background_color + ';color:' + t.text_color + '">' + esc(t.label) +
-      (removable ? '<button data-rmtag="' + id + '" aria-label="Odebrat tag ' + esc(t.label) + '">✕</button>' : '') + '</span>';
+    return '<span class="t' + (pop ? ' popin' : '') + '" style="background:' + t.background_color + ';color:' + t.text_color + '">' + esc(cap(t.label)) +
+      (removable ? '<button data-rmtag="' + id + '" aria-label="' + L('Odebrat tag ', 'Remove tag ') + esc(cap(t.label)) + '">✕</button>' : '') + '</span>';
   }
 
+  // Bytes the daemon reports while sending (up_sent), at least the finished 8 MiB parts.
   function progress(c) {
-    if (!c.upload || !c.size) return 0;
-    return Math.min(99, Math.round(c.upload.etags.length * PART / c.size * 100));
+    if (!c.size) return 0;
+    var sent = Math.max(c.up_sent || 0, c.upload ? c.upload.etags.length * PART : 0);
+    return Math.min(99, Math.floor(sent / c.size * 100));
+  }
+  function speed(bps) {
+    if (!bps) return '';
+    var mb = bps * 8 / 1e6;
+    return ' · ' + (mb >= 10 ? Math.round(mb) : mb.toFixed(1)).toString().replace('.', EN ? '.' : ',') + ' Mbit/s';
+  }
+  // What the worker is doing with a clip: [text, percent], or null.
+  function phase(c) {
+    if (c.state === 'Converting') return [L('Optimalizuji', 'Optimizing'), c.convert_pct || 0, ''];
+    if (c.state === 'Uploading') return [L('Nahrávám', 'Uploading'), progress(c), speed(c.up_bps)];
+    return null;
+  }
+  // Why the last upload try failed, in words (daemon pipeline::error_kind).
+  function errText(c) {
+    return ({
+      network: L('Bez připojení k internetu', 'No internet connection'),
+      server: L('Server Clipshare teď neodpovídá', 'The Clipshare server is not responding'),
+      file: L('Soubor nejde přečíst (přesunutý nebo smazaný?)', 'The file cannot be read (moved or deleted?)'),
+      auth: L('Přihlášení vypršelo', 'Sign-in expired'),
+      rejected: L('Server klip odmítl', 'The server rejected the clip')
+    })[c.error] || L('Nahrávání se nepovedlo', 'The upload failed');
+  }
+  function retryText(c) {
+    var s = Math.round((c.retry_unix || 0) - Date.now() / 1000);
+    if (s <= 0) return L('zkouším znovu', 'trying again');
+    return s < 90 ? L('znovu za chvíli', 'retrying shortly') : L('znovu v ', 'retrying at ') + new Date(c.retry_unix * 1000).toLocaleTimeString(EN ? 'en-GB' : 'cs-CZ', { hour: '2-digit', minute: '2-digit' });
   }
 
   function clipRow(c) {
     var stat = '', extra = '', acts = [];
-    var pn = '<button class="btn primary small" data-edit="' + c.id + '">Pojmenovat a otagovat</button>';
-    if (c.state === 'Uploading') {
-      var pct = progress(c);
-      stat = '<span class="stat" data-pct="' + c.id + '">' + pct + ' %</span>';
-      extra = '<div class="bar"><i data-bar="' + c.id + '" style="width:' + pct + '%"></i></div>';
+    var pn = '<button class="btn cta small" data-edit="' + c.id + '"' + L('>Pojmenovat a otagovat<', '>Add title and tags<') + '/button>';
+    var ph = phase(c);
+    if (ph) {
+      stat = '<span class="stat phase" data-pct="' + c.id + '">' + ph[0] + ' ' + ph[1] + ' %' + ph[2] + '</span>';
+      extra = '<div class="bar' + (c.state === 'Converting' ? ' conv' : '') + '"><i data-bar="' + c.id + '" style="width:' + ph[1] + '%"></i></div>';
     } else if (c.state === 'Ready' && c.decision === 'Upload') {
-      stat = '<span class="stat q">ve frontě</span>';
+      stat = c.error ? '<span class="stat err" title="' + esc(errText(c)) + '">' + esc(errText(c)) + ' · ' + retryText(c) + '</span>'
+        : '<span class="stat q">' + L('ve frontě', 'queued') + '</span>';
+    } else if (c.state === 'Failed') {
+      stat = '<span class="stat err">' + esc(errText(c)) + '</span>';
     }
     if (c.state === 'Manual') {
-      acts.push(c.title ? '<button class="btn primary small" data-act="upload" data-id="' + c.id + '">Nahrát</button>' : pn,
-        c.title ? '' : '<button class="btn small" data-act="upload" data-id="' + c.id + '">Nahrát hned</button>');
-      acts.push('<button class="btn ghost small" data-act="ignore" data-id="' + c.id + '">Ignorovat</button>');
+      acts.push(c.title ? '<button class="btn cta small" data-act="upload" data-id="' + c.id + '"' + L('>Nahrát<', '>Upload<') + '/button>' : pn,
+        c.title ? '' : '<button class="btn small" data-act="upload" data-id="' + c.id + '"' + L('>Nahrát hned<', '>Upload now<') + '/button>');
     } else if (c.state === 'Failed') {
-      acts.push('<button class="btn primary small" data-act="upload" data-id="' + c.id + '">Zkusit znovu</button>', '<button class="btn ghost small" data-act="ignore" data-id="' + c.id + '">Ignorovat</button>');
+      acts.push('<button class="btn cta small" data-act="upload" data-id="' + c.id + '"' + L('>Zkusit znovu<', '>Try again<') + '/button>');
     } else if (c.state === 'Done') {
       if (!c.title) acts.push(pn);
-      if (c.public_id) acts.push('<button class="btn small" data-act="copy" data-id="' + c.id + '">Kopírovat odkaz</button>');
+      if (c.public_id) acts.push('<button class="btn ' + (c.title ? 'cta ' : '') + 'small" data-act="copy" data-id="' + c.id + '"' + L('>Kopírovat odkaz<', '>Copy link<') + '/button>');
+    } else if (c.state === 'Ignored') {
+      acts.push('<button class="btn small" data-act="unignore" data-id="' + c.id + '"' + L('>Vrátit do fronty<', '>Back to the queue<') + '/button>');
     } else if (!c.title) {
       acts.push(pn);
     }
-    var title = c.title ? '<h3>' + esc(c.title) + '</h3>' : '<h3 class="untitled">Bez názvu</h3>';
+    if (c.state !== 'Converting' && c.state !== 'Uploading' && c.state !== 'Ignored') acts.push('<button class="btn ghost small" data-act="ignore" data-id="' + c.id + '" title="' + L('Klip se přesune do Odebraných, odkud ho vrátíš. Soubor zůstane na disku, na Clipshare se nic nemaže.', 'The clip moves to Removed, where you can bring it back. The file stays on disk, nothing is deleted on Clipshare.') + '"' + L('>Odebrat z fronty<', '>Remove from queue<') + '/button>');
+    var title = c.title ? '<h3>' + esc(c.title) + '</h3>' : '<h3 class="untitled">' + L('Bez názvu', 'Untitled') + '</h3>';
     return '<div class="clip" tabindex="0" role="button" data-edit="' + c.id + '" data-id="' + c.id + '">' +
-      '<div class="thw" data-path="' + esc(c.path) + '"></div>' + stat +
+      (c.thumb_url ? '<div class="thw"><img alt="" src="' + esc(c.thumb_url) + '"></div>' : '<div class="thw" data-path="' + esc(c.path) + '"></div>') + stat +
       '<div>' + title + '<div class="line"><span class="time">' + when(c.end_unix) + '</span>' +
       tagsOf(c).map(function (id) { return tagChip(id); }).join('') + '</div>' +
       (acts.filter(Boolean).length ? '<div class="acts">' + acts.join('') + '</div>' : '') + '</div>' + extra + '</div>';
@@ -382,47 +671,57 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     var cs = clips().slice().sort(function (a, b) { return b.end_unix - a.end_unix; });
     var by = function (f) { return cs.filter(f); };
     var html =
-      section('K otagování', by(function (c) { return c.state === 'Done' && !c.title; }), 'Klipy jsou nahrané. Doplň jim název a tagy.', true) +
-      section('Nahrává se', by(function (c) { return c.state === 'Uploading' || (c.state === 'Ready' && c.decision === 'Upload'); })) +
-      section('Čeká', by(function (c) { return c.state === 'Finalizing' || c.state === 'WaitingGame' || (c.state === 'Ready' && c.decision !== 'Upload'); }), 'Nahrají se po skončení hry.') +
-      section('Nepodařilo se nahrát', by(function (c) { return c.state === 'Failed'; })) +
-      section('Ruční fronta', by(function (c) { return c.state === 'Manual'; }), 'Nebyl jsi při nich ve VC (nebo neběžel bot), proto se nenahrály samy.') +
-      section('Hotovo', by(function (c) { return c.state === 'Done' && c.title; }));
-    if (html) return html;
+      section(L('K otagování', 'To tag'), by(function (c) { return c.state === 'Done' && !c.title; }), L('Klipy jsou nahrané. Doplň jim název a tagy.', 'The clips are uploaded. Add titles and tags.'), true) +
+      section(L('Optimalizuje se', 'Optimizing'), by(function (c) { return c.state === 'Converting'; })) +
+      section(L('Nahrává se', 'Uploading'), by(function (c) { return c.state === 'Uploading' || (c.state === 'Ready' && c.decision === 'Upload'); }), L('Klipy ve frontě se před nahráním nejdřív optimalizují.', 'Queued clips are optimized before they upload.')) +
+      section(L('Připravuje se', 'Preparing'), by(function (c) { return c.state === 'Finalizing'; }), L('Kontroluji, že je soubor celý uložený.', 'Checking that the file is fully saved.')) +
+      section(L('Čeká', 'Waiting'), by(function (c) { return c.state === 'WaitingGame' || (c.state === 'Ready' && c.decision !== 'Upload'); }), L('Nahrají se po skončení hry.', 'They upload after the game ends.')) +
+      section(L('Nepodařilo se nahrát', 'Failed to upload'), by(function (c) { return c.state === 'Failed'; })) +
+      section(L('Přidané ručně', 'Added by hand'), by(function (c) { return c.state === 'Manual' && c.decision === 'Picked'; }), L('Doplň název a tagy, pak klikni na Nahrát.', 'Add a title and tags, then click Upload.')) +
+      section(L('Ruční fronta', 'Manual queue'), by(function (c) { return c.state === 'Manual' && c.decision !== 'Picked'; }), L('Nebyl jsi při nich ve VC (nebo neběžel bot), proto se nenahrály samy.', 'You were not in voice chat (or the bot was not running), so they did not upload on their own.')) +
+      section(L('Hotovo', 'Done'), by(function (c) { return c.state === 'Done' && c.title; }));
+    var ign = by(function (c) { return c.state === 'Ignored'; });
+    var ignHtml = ign.length ? '<div class="sec"><h2><button class="secbtn" data-act="toggleIgnored" aria-expanded="' + S.showIgnored + '">' + (S.showIgnored ? '▾' : '▸') + L(' Odebrané', ' Removed') + '</button></h2>' +
+      (S.showIgnored ? '<p class="secsub">' + L('Tyhle klipy se nenahrají. Poznáme je i po přejmenování nebo přesunu. Tlačítkem Vrátit do fronty je vrátíš.', 'These clips will not upload. We recognize them even after renaming or moving. Bring one back with Back to the queue.') + '</p><div class="list">' + ign.map(clipRow).join('') + '</div>' : '') + '</div>' : '';
+    if (html) return html + ignHtml;
     var src = S.data.config.source;
-    return '<div class="empty"><b>Zatím žádné klipy</b>' + (src ? 'Klipy z ' + esc((SOURCES[src.kind] || SOURCES.Custom).name) + ' se tu objeví samy, jakmile nějaký uložíš ve hře.' : 'Nejdřív vyber záznamový program v nastavení.') + '</div>';
+    return '<div class="empty"><b>' + L('Zatím žádné klipy', 'No clips yet') + '</b>' + (src ? L('Klipy z ', 'Clips from ') + esc((SOURCES[src.kind] || SOURCES.Custom).name) + L(' se tu objeví samy, jakmile nějaký uložíš ve hře.<br>Starší klip nahraješ tlačítkem „Nahrát ručně“ nebo ho přetáhni do okna.', ' show up here on their own as soon as you save one in a game.<br>Upload an older clip with the "Upload manually" button or drag it into the window.') : L('Nejdřív vyber záznamový program v nastavení.', 'First choose your recording app in Settings.')) + '</div>' + ignHtml;
   }
 
-  var ENC = { av1_nvenc: 'NVIDIA (RTX 40+)', av1_amf: 'AMD (RX 7000+)', av1_qsv: 'Intel (Arc, Core Ultra)', libsvtav1: 'Procesor (SVT-AV1)' };
+  var ENC = { av1_nvenc: 'NVIDIA (RTX 40+)', av1_amf: 'AMD (RX 7000+)', av1_qsv: 'Intel (Arc, Core Ultra)', get libsvtav1() { return L('Procesor (SVT-AV1)', 'CPU (SVT-AV1)'); } };
   function tog(id, on) { return '<label class="tog"><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '><i></i></label>'; }
   function viewSettings() {
     var c = S.data.config, src = c.source, info = src ? (SOURCES[src.kind] || SOURCES.Custom) : null;
     return '<div class="set">' +
-      '<div class="card"><h2>Záznamový program</h2><p>Rozpoznali jsme ho podle posledního klipu.</p>' +
-        '<div class="row"><div class="l"><b>' + (info ? info.name : 'Nevybráno') + '</b><span class="path">' + esc(src ? src.folder : '') + '</span></div><button class="lnk" data-act="changeSrc">Změnit</button></div></div>' +
-      '<div class="card"><h2>Klipy</h2><p>Hra a lidé z VC se přidají jako tagy automaticky. Název píšeš ty.</p>' +
-        '<div class="row"><div class="l"><b>Výchozí viditelnost</b><span>Konkrétní klip můžeš kdykoli nastavit jako soukromý.</span></div><select id="defVis"><option value="1"' + (c.default_public !== false ? ' selected' : '') + '>Veřejný</option><option value="0"' + (c.default_public === false ? ' selected' : '') + '>Soukromý</option></select></div></div>' +
-      '<div class="card"><h2>Komprese</h2><p>Klip se před nahráním převede do AV1: zhruba třetinová velikost, rozdíl v kvalitě na první pohled nepoznáš. Originál zůstává.</p>' +
-        '<div class="row"><div class="l"><b>Převádět do AV1</b><span>Po skončení hry, s nízkou prioritou.</span></div>' + tog('convert', c.convert !== false) + '</div>' +
-        '<div class="row"><div class="l"><b>Enkodér</b><span>' + (S.data.encoders ? (S.data.encoders.length ? 'Funguje: ' + S.data.encoders.map(function (e) { return ENC[e] || e; }).join(', ') : 'Žádný enkodér nefunguje, nahrávají se originály.') : (S.probing ? '<span class="spin"></span>Zjišťuji…' : 'Zjistí se při prvním převodu.')) + '</span></div>' +
-          '<select id="encSel">' + [['auto', 'Automaticky']].concat(Object.keys(ENC).map(function (k) { return [k, ENC[k]]; })).map(function (o) { return '<option value="' + o[0] + '"' + ((c.encoder || 'auto') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>' +
-        '<div class="row"><div class="l"><span>Po výměně grafiky nebo ovladače.</span></div><button class="lnk" data-act="reprobe">Znovu zjistit</button></div></div>' +
-      '<div class="card"><h2>Hry</h2><p>Hru poznáme podle seznamu Discordu. Když v něm chybí, přidej ji tady, dokud běží.</p>' +
-        (c.custom_games || []).map(function (g) { return '<div class="row"><div class="l"><b>' + esc(g.split('\\').pop()) + '</b><span class="path">' + esc(g) + '</span></div><button class="lnk" data-act="rmGame" data-path="' + esc(g) + '">Odebrat</button></div>'; }).join('') +
+      '<div class="card">' + L('<h2>Záznamový program</h2><p>Rozpoznali jsme ho podle posledního klipu.</p>', '<h2>Recording app</h2><p>We recognized it from your latest clip.</p>') +
+        '<div class="row"><div class="l"><b>' + (info ? info.name : L('Nevybráno', 'Not chosen')) + '</b><span class="path">' + esc(src ? src.folder : '') + '</span></div><button class="lnk" data-act="changeSrc"' + L('>Změnit<', '>Change<') + '/button></div>' +
+        (S.resetAsk
+          ? '<div class="row"><div class="l">' + L('<b>Opravdu resetovat?</b><span>Odhlásí tě, zapomene nastavení i frontu (i odebrané klipy) a začne úvodním nastavením. Soubory klipů ani klipy na Clipshare se nesmažou.</span>', '<b>Really reset?</b><span>Signs you out, forgets the settings and the queue (removed clips too) and starts with the first-run setup. Clip files and clips on Clipshare are not deleted.</span>') +
+            '</div><span class="acts" style="margin:0;flex:none"><button class="btn ghost small" data-act="resetNo"' + L('>Zrušit<', '>Cancel<') + '/button><button class="btn danger small" data-act="resetYes"' + L('>Resetovat<', '>Reset<') + '/button></span></div>'
+          : '<div class="row"><div class="l">' + L('<b>Resetovat aplikaci</b><span>Jako po nové instalaci: odhlášení, výchozí nastavení, prázdná fronta.</span>', '<b>Reset the app</b><span>Like a fresh install: signed out, default settings, empty queue.</span>') + '</div><button class="lnk" data-act="resetAsk"' + L('>Resetovat…<', '>Reset…<') + '/button></div>') + '</div>' +
+      '<div class="card">' + L('<h2>Klipy</h2><p>Hra a lidé z VC se přidají jako tagy automaticky. Název píšeš ty.</p>', '<h2>Clips</h2><p>The game and people from voice chat are added as tags automatically. You write the title.</p>') +
+        '<div class="row"><div class="l">' + L('<b>Výchozí viditelnost</b><span>Konkrétní klip můžeš kdykoli nastavit jako soukromý.</span>', '<b>Default visibility</b><span>You can make any clip private at any time.</span>') + '</div><select id="defVis"><option value="1"' + (c.default_public !== false ? ' selected' : '') + L('>Veřejný<', '>Public<') + '/option><option value="0"' + (c.default_public === false ? ' selected' : '') + L('>Soukromý<', '>Private<') + '/option></select></div></div>' +
+      '<div class="card">' + L('<h2>Komprese</h2><p>Klip se před nahráním převede do AV1: zhruba třetinová velikost, rozdíl v kvalitě na první pohled nepoznáš. Originál zůstává.</p>', '<h2>Compression</h2><p>Before uploading, the clip is converted to AV1: about a third of the size, with no difference in quality you would notice at a glance. The original stays.</p>') +
+        '<div class="row"><div class="l">' + L('<b>Převádět do AV1</b><span>Po skončení hry, s nízkou prioritou.</span>', '<b>Convert to AV1</b><span>After the game ends, at low priority.</span>') + '</div>' + tog('convert', c.convert !== false) + '</div>' +
+        '<div class="row"><div class="l">' + L('<b>Enkodér</b>', '<b>Encoder</b>') + '<span>' + (S.data.encoders ? (S.data.encoders.length ? L('Funguje: ', 'Working: ') + S.data.encoders.map(function (e) { return ENC[e] || e; }).join(', ') : L('Žádný enkodér nefunguje, nahrávají se originály.', 'No encoder works, originals are uploaded.')) : (S.probing ? '<span class="spin"></span>' + L('Zjišťuji…', 'Detecting…') : L('Zjistí se při prvním převodu.', 'Detected at the first conversion.'))) + '</span></div>' +
+          '<select id="encSel">' + [['auto', L('Automaticky', 'Automatic')]].concat(Object.keys(ENC).map(function (k) { return [k, ENC[k]]; })).map(function (o) { return '<option value="' + o[0] + '"' + ((c.encoder || 'auto') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>' +
+        '<div class="row"><div class="l">' + L('<span>Po výměně grafiky nebo ovladače.</span>', '<span>After changing your graphics card or driver.</span>') + '</div><button class="lnk" data-act="reprobe"' + L('>Znovu zjistit<', '>Detect again<') + '/button></div></div>' +
+      '<div class="card">' + L('<h2>Hry</h2><p>Hru poznáme podle seznamu Discordu. Když v něm chybí, přidej ji tady, dokud běží.</p>', '<h2>Games</h2><p>We recognize games from Discord\'s list. If yours is missing, add it here while it is running.</p>') +
+        (c.custom_games || []).map(function (g) { return '<div class="row"><div class="l"><b>' + esc(g.split('\\').pop()) + '</b><span class="path">' + esc(g) + '</span></div><button class="lnk" data-act="rmGame" data-path="' + esc(g) + '"' + L('>Odebrat<', '>Remove<') + '/button></div>'; }).join('') +
         (S.apps
-          ? (S.apps.length ? S.apps.map(function (a) { return '<div class="row"><div class="l"><b>' + esc(a.title) + '</b><span class="path">' + esc(a.exe) + '</span></div><button class="btn small" data-act="addGame" data-path="' + esc(a.path) + '">Přidat</button></div>'; }).join('') : '<p class="hint">Neběží žádný program s oknem.</p>') +
-            '<div class="row"><div class="l"></div><button class="lnk" data-act="cancelApps">Zrušit</button></div>'
-          : '<div class="row"><div class="l"><b>Přidat hru</b><span>Spusť hru a vyber ji ze seznamu běžících programů.</span></div><button class="btn" data-act="listApps">Vybrat</button></div>') +
+          ? (S.apps.length ? S.apps.map(function (a) { return '<div class="row"><div class="l"><b>' + esc(a.title) + '</b><span class="path">' + esc(a.exe) + '</span></div><button class="btn small" data-act="addGame" data-path="' + esc(a.path) + '"' + L('>Přidat<', '>Add<') + '/button></div>'; }).join('') : '<p class="hint">' + L('Neběží žádný program s oknem.', 'No program with a window is running.') + '</p>') +
+            '<div class="row"><div class="l"></div><button class="lnk" data-act="cancelApps"' + L('>Zrušit<', '>Cancel<') + '/button></div>'
+          : '<div class="row"><div class="l">' + L('<b>Přidat hru</b><span>Spusť hru a vyber ji ze seznamu běžících programů.</span>', '<b>Add a game</b><span>Start the game and pick it from the list of running programs.</span>') + '</div><button class="btn" data-act="listApps"' + L('>Vybrat<', '>Choose<') + '/button></div>') +
       '</div>' +
-      '<div class="card"><h2>Systém</h2>' +
-        '<div class="row"><div class="l"><b>Spustit s Windows</b></div>' + tog('autostart', S.data.autostart) + '</div>' +
-        '<div class="row"><div class="l"><b>Souhrnné oznámení po nahrání</b><span>Jedno oznámení za celou hru. Klikem otevřeš nahrané klipy a doplníš tagy.</span></div>' + tog('notify', c.notify_summary !== false) + '</div>' +
-        '<div class="row"><div class="l"><b>Animace</b><span>„Podle systému“ se řídí nastavením Windows.</span></div><select id="motionSel">' +
-          [['system', 'Podle systému'], ['on', 'Zapnuté'], ['off', 'Vypnuté']].map(function (o) { return '<option value="' + o[0] + '"' + (motion() === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div></div>' +
-      '<div class="card"><h2>Účet</h2>' +
-        '<div class="row"><div class="l"><b>' + (S.data.paired ? (c.account_name ? 'Přihlášeno jako ' + esc(c.account_name) : 'Přihlášeno přes Discord') : 'Nepřihlášeno') + '</b><span class="path">' + esc(c.api_base || '') + '</span></div>' +
-          (S.data.paired ? '<button class="btn danger" data-act="unpair">Odhlásit</button>' : '<button class="btn primary" data-act="loginStart">Přihlásit</button>') + '</div>' +
-        '<div class="row"><div class="l"><b>Clipshare Client 0.1.0</b><span>Pokud něco nefunguje, přilož logy k hlášení chyby.</span></div><button class="lnk" data-act="logs">Otevřít složku s logy</button></div></div>' +
+      '<div class="card">' + L('<h2>Systém</h2>', '<h2>System</h2>') +
+        '<div class="row"><div class="l">' + L('<b>Spustit s Windows</b>', '<b>Start with Windows</b>') + '</div>' + tog('autostart', S.data.autostart) + '</div>' +
+        '<div class="row"><div class="l">' + L('<b>Souhrnné oznámení po nahrání</b><span>Jedno oznámení za celou hru. Klikem otevřeš nahrané klipy a doplníš tagy.</span>', '<b>Summary notification after uploading</b><span>One notification per game. Click it to open the uploaded clips and add tags.</span>') + '</div>' + tog('notify', c.notify_summary !== false) + '</div>' +
+        '<div class="row"><div class="l">' + L('<b>Animace</b><span>„Podle systému“ se řídí nastavením Windows.</span>', '<b>Animations</b><span>"System" follows your Windows setting.</span>') + '</div><select id="motionSel">' +
+          [['system', L('Podle systému', 'System')], ['on', L('Zapnuté', 'On')], ['off', L('Vypnuté', 'Off')]].map(function (o) { return '<option value="' + o[0] + '"' + (motion() === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div></div>' +
+      '<div class="card">' + L('<h2>Účet</h2>', '<h2>Account</h2>') +
+        '<div class="row"><div class="l"><b>' + (S.data.paired ? (c.account_name ? L('Přihlášeno jako ', 'Signed in as ') + esc(c.account_name) : L('Přihlášeno přes Discord', 'Signed in with Discord')) : L('Nepřihlášeno', 'Signed out')) + '</b><span class="path">' + esc(c.api_base || '') + '</span></div>' +
+          (S.data.paired ? '<button class="btn danger" data-act="unpair"' + L('>Odhlásit<', '>Sign out<') + '/button>' : '<button class="btn primary" data-act="loginStart"' + L('>Přihlásit<', '>Sign in<') + '/button>') + '</div>' +
+        '<div class="row"><div class="l"><b>Clipshare Client 0.1.0</b>' + L('<span>Pokud něco nefunguje, přilož logy k hlášení chyby.</span>', '<span>If something does not work, attach the logs to your bug report.</span>') + '</div><button class="lnk" data-act="logs"' + L('>Otevřít složku s logy<', '>Open log folder<') + '/button></div></div>' +
       '</div>';
   }
 
@@ -431,26 +730,31 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     var d = S.data, src = d.config.source, info = src ? (SOURCES[src.kind] || SOURCES.Custom) : SOURCES.Custom;
     var n = S.onb, stage = '';
     if (n === 0 && (S.pick || !src)) {
-      stage = '<h2>Vyber svůj program</h2><p>' + (src ? 'Podporujeme tyto programy.' : 'Nenašli jsme žádný klip. Vyber program, kterým klipuješ.') + '</p><div class="picks">' +
+      stage = L('<h2>Vyber svůj program</h2><p>', '<h2>Choose your app</h2><p>') + (src ? L('Podporujeme tyto programy.', 'We support these apps.') : L('Nenašli jsme žádný klip. Vyber program, kterým klipuješ.', 'We found no clips. Choose the app you record clips with.')) + '</p><div class="picks">' +
         d.candidates.map(function (c) {
           var s = SOURCES[c.kind];
-          return '<button class="pickc" style="--c:' + s.color + '" data-src="' + c.kind + '" data-folder="' + esc(c.folder) + '"' + (c.exists ? '' : ' disabled') + '><span class="mark">' + s.mark + '</span><div><b>' + s.name + '</b><span class="sub">' + (c.exists ? esc(c.folder) : 'Složka nenalezena') + '</span></div></button>';
+          return '<button class="pickc" style="--c:' + s.color + '" data-src="' + c.kind + '" data-folder="' + esc(c.folder) + '"' + (c.exists ? '' : ' disabled') + '>' + srcMark(c.kind) + '<div><b>' + s.name + '</b><span class="sub">' + (c.exists ? esc(c.folder) : L('Složka nenalezena', 'Folder not found')) + '</span></div></button>';
         }).join('') + '</div>' +
-        '<p class="hint">Tvůj program tu není? Zadej složku s klipy:</p><div class="custom"><input class="inp" id="customFolder" placeholder="D:\\Klipy"><button class="btn" data-act="customSrc">Použít</button></div>';
+        L('<p class="hint">Tvůj program tu není? Vyber složku, kam ukládá klipy:</p>', '<p class="hint">Your app is not listed? Choose the folder it saves clips to:</p>') + '<button class="btn" data-act="pickFolder">' + L('Vybrat složku…', 'Choose folder…') + '</button>';
     } else if (n === 0) {
-      stage = '<h2>Našli jsme tvůj záznamový program</h2><p>Poznali jsme ho podle posledního klipu. Klipy z něj se budou nahrávat samy.</p>' +
-        '<div class="detected" style="--c:' + info.color + '"><div class="mark">' + info.mark + '</div><div><b>' + info.name + '</b><span class="path">' + esc(src.folder) + '</span></div></div>' +
-        '<button class="btn primary" data-act="onbNext">Pokračovat</button>' +
-        '<p class="hint">Není to ono? <button class="lnk" data-act="pickOther">Vybrat jiný program</button></p>';
+      stage = (src.kind === 'Custom' ? L('<h2>Složka s klipy</h2><p>Program jsme podle názvů klipů nepoznali. Klipy z téhle složky se budou nahrávat samy.</p>', '<h2>Clip folder</h2><p>We could not tell the app from the clip names. Clips from this folder will upload on their own.</p>')
+          : L('<h2>Našli jsme tvůj záznamový program</h2><p>Poznali jsme ho podle názvů klipů. Klipy z něj se budou nahrávat samy.</p>', '<h2>We found your recording app</h2><p>We recognized it from the clip names. Its clips will upload on their own.</p>')) +
+        '<div class="detected" style="--c:' + info.color + '">' + srcMark(src.kind) + '<div><b>' + info.name + '</b><span class="path">' + esc(src.folder) + '</span></div></div>' +
+        '<button class="btn primary" data-act="onbNext"' + L('>Pokračovat<', '>Continue<') + '/button>' +
+        '<p class="hint">' + L('Není to ono? ', 'Not right? ') + '<button class="lnk" data-act="pickOther"' + L('>Vybrat jiný program<', '>Choose another app<') + '/button></p>';
+    } else if (n === 1 && S.relogin) {
+      stage = L('<h2>Přihlášení vypršelo</h2><p>Nové klipy se dál řadí do fronty. Přihlas se znovu přes Discord a nahrají se.</p>', '<h2>Your sign-in expired</h2><p>New clips keep queuing. Sign in with Discord again and they will upload.</p>') +
+        (S.pairing ? '<p><span class="spin"></span>' + L('Čekám na přihlášení v prohlížeči…', 'Waiting for sign-in in the browser…') + '</p><button class="btn" data-act="loginNow"' + L('>Otevřít prohlížeč znovu<', '>Open the browser again<') + '/button>'
+                   : '<button class="btn primary" data-act="loginNow"' + L('>Přihlásit přes Discord<', '>Sign in with Discord<') + '/button>');
     } else if (n === 1) {
-      stage = '<h2>Přihlas se přes Discord</h2><p>Zadej adresu serveru Clipshare. Pak se otevře prohlížeč s přihlášením přes Discord, stejně jako na webu.</p>' +
+      stage = L('<h2>Přihlas se přes Discord</h2><p>Zadej adresu serveru Clipshare. Pak se otevře prohlížeč s přihlášením přes Discord, stejně jako na webu.</p>', '<h2>Sign in with Discord</h2><p>Enter your Clipshare server address. Your browser then opens the Discord sign-in, just like on the web.</p>') +
         '<div class="custom"><input class="inp" id="srvUrl" value="' + esc(d.config.api_base || 'https://api.clipshare.tech') + '"' + (S.pairing ? ' disabled' : '') + '></div>' +
-        (S.pairing ? '<p><span class="spin"></span>Čekám na přihlášení v prohlížeči…</p><button class="btn" data-act="loginNow">Otevřít prohlížeč znovu</button>'
-                   : '<button class="btn primary" data-act="loginNow">Přihlásit přes Discord</button>');
+        (S.pairing ? '<p><span class="spin"></span>' + L('Čekám na přihlášení v prohlížeči…', 'Waiting for sign-in in the browser…') + '</p><button class="btn" data-act="loginNow"' + L('>Otevřít prohlížeč znovu<', '>Open the browser again<') + '/button>'
+                   : '<button class="btn primary" data-act="loginNow"' + L('>Přihlásit přes Discord<', '>Sign in with Discord<') + '/button>');
     } else {
-      stage = '<h2>Hotovo, Clipshare běží na pozadí</h2><p>Klipy se budou nahrávat samy po skončení hry. Stav uvidíš podle ikony u hodin.</p>' +
-        '<p class="hint">Tip: Windows 11 skrývá nové ikony. Přetáhni logo Clipshare ze skrytých ikon na hlavní panel.</p>' +
-        '<div class="actions"><button class="btn primary" data-act="close">Zavřít okno</button><button class="btn" data-act="onbDone">Otevřít frontu</button></div>';
+      stage = L('<h2>Hotovo, Clipshare běží na pozadí</h2><p>Klipy se budou nahrávat samy po skončení hry. Stav uvidíš podle ikony u hodin.</p>', '<h2>Done, Clipshare runs in the background</h2><p>Clips will upload on their own after each game. The icon next to the clock shows the status.</p>') +
+        '<p class="hint">' + L('Tip: Windows 11 skrývá nové ikony. Přetáhni logo Clipshare ze skrytých ikon na hlavní panel.', 'Tip: Windows 11 hides new icons. Drag the Clipshare logo from the hidden icons onto the taskbar.') + '</p>' +
+        '<div class="actions"><button class="btn primary" data-act="close"' + L('>Zavřít okno<', '>Close window<') + '/button><button class="btn" data-act="onbDone"' + L('>Otevřít frontu<', '>Open queue<') + '/button></div>';
     }
     return '<div class="onb" style="--c:' + info.color + '"><div class="pbar"><i id="pb" style="width:' + (S.pbFrom || 20) + '%"></i></div><div class="stage">' + stage + '</div></div>';
   }
@@ -460,108 +764,513 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     S.pbFrom = to;
   }
 
-  // ---------- editor ----------
+  // ---------- editor (full window) ----------
+  function localInput(unix) {
+    var d = new Date(unix * 1000);
+    d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+    return d.toISOString().slice(0, 19);
+  }
+  // Thumbnail as stored by the daemon -> the editor's form ({frame}, {gif}, {image} or null = GIF as on the web).
+  function thumbOf(c) {
+    var t = c.thumb; if (!t) return null;
+    if (t.Frame != null) return { frame: t.Frame };
+    if (t.Gif != null) return { gif: t.Gif };
+    return t.Image ? { image: t.Image } : null;
+  }
+  // Where the web puts the 5 s GIF (frontend/js/gif.js gifSegment): 10 s before the end, short clips the middle.
+  function gifDefault(dur) { return dur <= 5 ? 0 : dur >= 10.5 ? dur - 10 : Math.max(0, dur / 2 - 2.5); }
   function openEdit(id, ring) {
     var c = clipById(id); if (!c) return;
-    S.edit = id; S.picker = false;
+    S.edit = id; S.picker = false; S.newTag = null;
     S.ring = ring || null;
     var dur = c.duration || 30;
+    var th = thumbOf(c);
     S.draft = {
       title: c.title || '', description: c.description || '', tags: tagsOf(c).slice(),
       vis: c.can_be_public != null ? c.can_be_public : S.data.config.default_public !== false,
-      trim: c.trim ? c.trim.slice() : [0, dur], dur: dur
+      trim: c.trim ? c.trim.slice() : [0, dur], dur: dur,
+      thumb: th, when: c.clipped_override || c.end_unix, whenTouched: false
     };
+    if (th && th.image) invoke('allow_folder', { folder: dirOf(th.image) });
     var ringTxt = S.ring ? ' · ' + (S.ring.indexOf(id) + 1) + ' / ' + S.ring.length : '';
     var manual = c.state === 'Manual' || c.state === 'Failed';
-    $('#drawerHost').innerHTML = '<div class="scrim" data-close="1"></div><aside class="drawer" role="dialog" aria-label="Úpravy klipu">' +
-      '<div class="dh"><span class="editing">✎ Upravuješ klip' + ringTxt + '</span><button class="x" data-close="1" aria-label="Zavřít">✕</button></div>' +
-      '<div class="db">' +
-        '<div><div class="prev" id="prev"><video id="pv" preload="auto" src="' + fileSrc(c.path) + '"></video><button class="play" id="playBtn" aria-label="Přehrát">▶</button></div>' +
-          '<div class="tl" style="margin-top:8px"><div class="dim" id="dimL"></div><div class="dim" id="dimR"></div><div class="sel" id="sel"></div><div class="head" id="phd"></div>' +
-          '<input type="range" id="t0" min="0" max="' + S.draft.dur + '" step="0.1" aria-label="Začátek ořezu"><input type="range" id="t1" min="0" max="' + S.draft.dur + '" step="0.1" aria-label="Konec ořezu"></div>' +
-          '<div class="trimtxt" style="margin-top:6px"><span id="cur">0:00</span><span id="tTxt"></span><button class="lnk" data-act="resetTrim">Celý klip</button></div></div>' +
-        '<div><input class="inp title" id="fTitle" maxlength="120" placeholder="Název klipu" value="' + esc(S.draft.title) + '"></div>' +
-        '<div><span class="lbl">Tagy</span><div class="tagrow" id="tagRow"></div><div id="pickerHost"></div>' + (S.tagErr ? '<p class="err">Tagy se nepodařilo načíst: ' + esc(S.tagErr) + '</p>' : '') + '</div>' +
-        '<div><label class="lbl" for="fDesc">Popis</label><textarea id="fDesc" placeholder="Kontext klipu: kdo hrál, co tomu předcházelo, proč je to dobré…">' + esc(S.draft.description) + '</textarea></div>' +
-        '<div><span class="lbl">Viditelnost</span><div class="vis2"><button data-vis="1">Veřejný</button><button data-vis="0">Soukromý</button></div><p class="hint" id="visHint" style="margin:8px 0 0"></p></div>' +
+    $('#drawerHost').innerHTML = '<section class="editor" role="dialog" aria-label="' + L('Úpravy klipu', 'Edit clip') + '">' +
+      '<div class="eh"><button class="btn ghost" data-close="1">' + L('← Zpět', '← Back') + '</button><span class="editing">' + L('✎ Upravuješ klip', '✎ Editing clip') + ringTxt + '</span><span class="grow"></span>' +
+        '<span class="hint"><span class="kbd">Ctrl</span> + <span class="kbd">Enter</span>' + L(' uložit · ', ' save · ') + '<span class="kbd">Esc</span>' + L(' zavřít<', ' close<') + '/span>' +
+        '<button class="btn cta" data-save="1">' + (manual ? L('Uložit a nahrát', 'Save and upload') : S.ring && S.ring.indexOf(id) < S.ring.length - 1 ? L('Uložit a další', 'Save and next') : L('Uložit', 'Save')) + '</button></div>' +
+      '<div class="eb"><div class="col">' +
+        '<div id="player"><div class="prev" id="prev"><video id="pv" preload="auto" src="' + fileSrc(c.path) + '" disablepictureinpicture></video><button class="play" id="playBtn" ' + L('aria-label="Přehrát"', 'aria-label="Play"') + '>' + ICON_PLAY + '</button>' +
+          '<button class="fs" data-act="vfull" title="' + L('Celá obrazovka (F)', 'Fullscreen (F)') + '" aria-label="' + L('Celá obrazovka', 'Fullscreen') + '">' + ICON_FS + '</button></div>' +
+          '<div class="tl" id="tl" style="margin-top:8px"><div class="dim" id="dimL"></div><div class="dim" id="dimR"></div><div class="sel" id="sel"></div><div class="head" id="phd"></div>' +
+          '<input type="range" id="t0" min="0" max="' + S.draft.dur + '" step="0.1" aria-label="' + L('Začátek ořezu', 'Trim start') + '"><input type="range" id="t1" min="0" max="' + S.draft.dur + '" step="0.1" aria-label="' + L('Konec ořezu', 'Trim end') + '"></div>' +
+          '<div class="trimtxt" style="margin-top:6px"><span id="cur">0:00</span><span id="tTxt"></span><button class="lnk" data-act="resetTrim"' + L('>Celý klip<', '>Whole clip<') + '/button></div></div>' +
+      '</div><div class="col">' +
+        '<div><input class="inp title" id="fTitle" maxlength="120" ' + L('placeholder="Název klipu"', 'placeholder="Clip title"') + ' value="' + esc(S.draft.title) + '"></div>' +
+        '<div><span class="lbl"' + L('>Tagy<', '>Tags<') + '/span><div class="tagrow" id="tagRow"></div>' + (S.tagErr ? '<p class="err">' + L('Tagy se nepodařilo načíst: ', 'Could not load tags: ') + esc(S.tagErr) + '</p>' : '') + '</div>' +
+        '<div><label class="lbl" for="fDesc"' + L('>Popis<', '>Description<') + '/label><textarea id="fDesc" placeholder="' + L('Kontext klipu: kdo hrál, co tomu předcházelo, proč je to dobré…', 'Clip context: who played, what led up to it, why it is good…') + '">' + esc(S.draft.description) + '</textarea></div>' +
+        '<div><span class="lbl"' + L('>Viditelnost<', '>Visibility<') + '/span><div class="vis2"><button data-vis="1"' + L('>Veřejný<', '>Public<') + '/button><button data-vis="0"' + L('>Soukromý<', '>Private<') + '/button></div><p class="hint" id="visHint" style="margin:8px 0 0"></p></div>' +
       '</div>' +
-      '<div class="df"><div class="btns"><button class="btn lg" data-close="1">Zrušit</button><button class="btn primary lg" data-save="1">' + (manual ? 'Uložit a nahrát' : S.ring && S.ring.indexOf(id) < S.ring.length - 1 ? 'Uložit a další' : 'Uložit') + '</button></div>' +
-      '<div class="hint"><span class="kbd">Ctrl</span> + <span class="kbd">Enter</span> uložit · <span class="kbd">Esc</span> zavřít</div></div></aside>';
-    updateTrim(); renderTags(); updateVis();
+      '<details class="adv"' + (S.advOpen ? ' open' : '') + '><summary' + L('>Pokročilé možnosti<', '>Advanced options<') + '/summary><div class="in">' +
+        '<div class="full"><span class="lbl"' + L('>Náhled<', '>Thumbnail<') + '/span><div id="thumbOpts"></div></div>' +
+        '<div><label class="lbl" for="fWhen"' + L('>Čas natočení<', '>Recorded at<') + '/label><div class="whenrow"><input type="datetime-local" step="1" class="inp" id="fWhen" value="' + localInput(S.draft.when) + '"><button class="lnk" data-act="resetWhen"' + L('>Podle souboru<', '>From the file<') + '/button></div>' +
+          '<p class="hint" style="margin:6px 0 0">' + L('Podle něj se klip řadí a páruje se záběry ostatních ze stejné akce.', 'Clips are sorted by it and matched with other players\' footage of the same moment.') + '</p></div>' +
+        '<div><span class="lbl"' + L('>Soubor<', '>File<') + '/span><p class="path">' + esc(c.path) + '</p><div class="filerow">' +
+          '<button class="btn small" data-act="openFile">' + L('▶ Přehrát v přehrávači', '▶ Play in media player') + '</button><button class="btn ghost small" data-act="revealFile"' + L('>Ukázat ve složce<', '>Show in folder<') + '/button></div></div>' +
+      '</div></details>' +
+      '</div><div id="pickerHost"></div></section>';
+    $('.adv').addEventListener('toggle', function (e) { S.advOpen = e.target.open; });
+    updateTrim(); renderTags(); updateVis(); renderThumb();
     var pv = $('#pv');
     pv.addEventListener('timeupdate', function () {
       if (pv.currentTime >= S.draft.trim[1]) { pv.currentTime = S.draft.trim[0]; }
       updateHead();
     });
-    pv.addEventListener('loadedmetadata', function () { pv.currentTime = S.draft.trim[0]; });
-    pv.addEventListener('play', function () { $('#prev').classList.add('playing'); $('#playBtn').textContent = '❚❚'; });
-    pv.addEventListener('pause', function () { $('#prev').classList.remove('playing'); $('#playBtn').textContent = '▶'; });
+    pv.addEventListener('loadedmetadata', function () {
+      if (!S.draft) return; // the editor was closed while the video loaded
+      var real = pv.duration;
+      if (isFinite(real) && real > 0 && Math.abs(real - S.draft.dur) > 0.05) {
+        var whole = S.draft.trim[1] >= S.draft.dur - 0.05;
+        S.draft.dur = real;
+        $('#t0').max = real; $('#t1').max = real;
+        S.draft.trim = [Math.min(S.draft.trim[0], Math.max(0, real - 1)), whole ? real : Math.min(S.draft.trim[1], real)];
+        if (S.draft.trim[1] - S.draft.trim[0] < 1) S.draft.trim = [0, real];
+        updateTrim(); renderThumb();
+      }
+      pv.currentTime = S.draft.trim[0];
+    });
+    pv.addEventListener('click', function () { if (pv.paused) pv.play(); else pv.pause(); });
+    pv.addEventListener('dblclick', function () { setVfull(!S.vfull); });
+    // Seekbar: click or drag anywhere on the timeline (the trim handles keep their own drag).
+    var tl = $('#tl');
+    var seekTo = function (e) {
+      var r = tl.getBoundingClientRect(), x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+      var t = Math.min(S.draft.trim[1] - 0.05, Math.max(S.draft.trim[0], x * S.draft.dur));
+      pv.currentTime = t; updateHead();
+    };
+    tl.addEventListener('pointerdown', function (e) {
+      if (e.target.tagName === 'INPUT' || e.button !== 0) return;
+      e.preventDefault(); tl.setPointerCapture(e.pointerId); tl.classList.add('seeking'); seekTo(e);
+    });
+    tl.addEventListener('pointermove', function (e) { if (tl.hasPointerCapture(e.pointerId)) seekTo(e); });
+    var endSeek = function (e) { if (tl.hasPointerCapture(e.pointerId)) tl.releasePointerCapture(e.pointerId); tl.classList.remove('seeking'); };
+    tl.addEventListener('pointerup', endSeek); tl.addEventListener('pointercancel', endSeek);
+    pv.addEventListener('play', function () { $('#prev').classList.add('playing'); $('#playBtn').innerHTML = ICON_PAUSE; $('#playBtn').setAttribute('aria-label', L('Pozastavit', 'Pause')); });
+    pv.addEventListener('pause', function () { $('#prev').classList.remove('playing'); $('#playBtn').innerHTML = ICON_PLAY; $('#playBtn').setAttribute('aria-label', L('Přehrát', 'Play')); });
     $('#fTitle').focus();
   }
+  function dirOf(p) { return String(p).replace(/[\\/][^\\/]*$/, ''); }
+  // Thumbnail: three choices, then a live preview of the chosen one with "use the player position".
+  function thumbKind(th) { return !th || th.gif != null ? 'gif' : th.frame != null ? 'frame' : 'image'; }
+  function gifStart() { var th = S.draft.thumb; return th && th.gif != null ? th.gif : gifDefault(S.draft.dur); }
+  function renderThumb() {
+    var th = S.draft.thumb, box = $('#thumbOpts'); if (!box) return;
+    var k = thumbKind(th), c = clipById(S.edit);
+    var opt = function (kind, title, sub) {
+      return '<button class="opt" data-thumb="' + kind + '" aria-pressed="' + (k === kind) + '"><span class="dot"></span><span><b>' + title + '</b><small>' + sub + '</small></span></button>';
+    };
+    var now = '<span id="useNowT">' + fmt(($('#pv') || {}).currentTime || 0) + '</span>';
+    var panel = '';
+    if (k === 'gif') {
+      var a = gifStart(), b = Math.min(S.draft.dur, a + 5);
+      panel = '<video id="tprev" muted playsinline src="' + fileSrc(c.path) + '"></video><div class="tinfo">' +
+        '<b>' + L('GIF z úseku ', 'GIF from ') + fmt(a) + ' – ' + fmt(b) + '</b>' +
+        '<span class="hint">' + (th && th.gif != null ? L('Vlastní začátek. Kvalita a délka (5 s) jako na webu.', 'Custom start. Same quality and length (5 s) as on the web.') : L('Stejně jako na webu: 5 s, 10 s před koncem klipu.', 'Same as on the web: 5 s, 10 s before the end of the clip.')) + '</span>' +
+        '<div class="row"><button class="btn small" data-act="thumbNow">' + L('Začít GIF od ', 'Start GIF at ') + now + '</button>' +
+        (th && th.gif != null ? '<button class="lnk" data-act="thumbDefault"' + L('>Jako na webu<', '>Same as the web<') + '/button>' : '') + '</div>' +
+        '<span class="hint">' + L('Posuň přehrávač na místo, kde má GIF začít.', 'Move the player to where the GIF should start.') + '</span></div>';
+    } else if (k === 'frame') {
+      panel = '<video id="tprev" muted playsinline src="' + fileSrc(c.path) + '"></video><div class="tinfo">' +
+        '<b>' + L('Snímek v ', 'Frame at ') + fmt(th.frame) + '</b>' +
+        '<div class="row"><button class="btn small" data-act="thumbNow">' + L('Použít snímek z ', 'Use the frame at ') + now + '</button>' +
+        '<button class="lnk" data-act="thumbGo"' + L('>Přejít na snímek<', '>Go to the frame<') + '/button></div>' +
+        '<span class="hint">' + L('Najdi v přehrávači snímek, který chceš, a klikni na tlačítko.', 'Find the frame you want in the player and click the button.') + '</span></div>';
+    } else {
+      panel = '<img alt="" src="' + fileSrc(th.image) + '"><div class="tinfo"><b>' + esc(th.image.split(/[\\/]/).pop()) + '</b>' +
+        '<button class="btn small" data-thumb="image"' + L('>Vybrat jiný obrázek…<', '>Choose another image…<') + '/button></div>';
+    }
+    box.innerHTML = '<div class="opts">' +
+      opt('gif', L('Animovaný GIF', 'Animated GIF'), L('5 s z klipu, jako na webu. Začátek si můžeš zvolit.', '5 s of the clip, as on the web. You can pick the start.')) +
+      opt('frame', L('Snímek z videa', 'Video frame'), L('Jeden snímek, který si vybereš v přehrávači.', 'One frame you pick in the player.')) +
+      opt('image', L('Vlastní obrázek', 'Own image'), L('JPG, PNG, WebP nebo GIF do 1 MB.', 'JPG, PNG, WebP or GIF up to 1 MB.')) +
+      '</div><div class="tpanel">' + panel + '</div>';
+    // Live preview: the GIF segment loops, the frame stands still.
+    var tv = $('#tprev');
+    if (tv) {
+      var start = k === 'gif' ? gifStart() : th.frame, end = Math.min(S.draft.dur, start + 5);
+      tv.addEventListener('loadedmetadata', function () { tv.currentTime = start; if (k === 'gif') tv.play().catch(function () {}); });
+      if (k === 'gif') tv.addEventListener('timeupdate', function () { if (tv.currentTime >= end || tv.currentTime < start - 0.5) tv.currentTime = start; });
+    }
+  }
+  function thumbNow() {
+    var pv = $('#pv'), t = Math.round((pv ? pv.currentTime : 0) * 10) / 10;
+    if (thumbKind(S.draft.thumb) === 'gif') S.draft.thumb = { gif: Math.max(0, Math.min(t, S.draft.dur - 0.5)) };
+    else S.draft.thumb = { frame: t };
+    renderThumb();
+  }
+  function pickThumb(kind) {
+    var cur = thumbKind(S.draft.thumb);
+    if (kind === 'gif') { if (cur !== 'gif') S.draft.thumb = null; return renderThumb(); }
+    if (kind === 'frame') { if (cur !== 'frame') { var pv = $('#pv'); S.draft.thumb = { frame: Math.round((pv ? pv.currentTime : 0) * 10) / 10 }; } return renderThumb(); }
+    invoke('pick_files', { kind: 'image' }).then(function (paths) {
+      var p = paths[0]; if (!p) return;
+      return invoke('allow_folder', { folder: dirOf(p) }).then(function () {
+        return fetch(fileSrc(p)).then(function (r) { return r.blob(); });
+      }).then(function (b) {
+        if (b.size > 1024 * 1024) return toast(L('Obrázek má víc než 1 MB.', 'The image is larger than 1 MB.'), true);
+        S.draft.thumb = { image: p }; renderThumb();
+      });
+    }).catch(function (e) { toast(String(e), true); });
+  }
+  // Video over the whole window, window fullscreen. Esc, F or double-click ends it.
+  function setVfull(on) {
+    var pl = $('#player'); if (!pl) on = false;
+    if (on === S.vfull) return;
+    S.vfull = on;
+    if (pl) pl.classList.toggle('vfull', on);
+    var b = $('#prev .fs'); if (b) { b.innerHTML = on ? ICON_FS_OFF : ICON_FS; b.title = on ? L('Zmenšit (Esc)', 'Exit fullscreen (Esc)') : L('Celá obrazovka (F)', 'Fullscreen (F)'); }
+    if (!S.winFull) invoke('set_fullscreen', { on: on }).catch(function () {});
+    if (pl && !on) pl.scrollIntoView({ block: 'nearest' });
+  }
   function closeEdit() {
+    setVfull(false);
     var pv = $('#pv'); if (pv) { pv.pause(); pv.removeAttribute('src'); pv.load(); }
-    S.edit = null; S.draft = null; S.ring = null; $('#drawerHost').innerHTML = '';
+    S.edit = null; S.draft = null; S.ring = null; S.newTag = null; $('#drawerHost').innerHTML = '';
   }
   function updateTrim() {
     var t = S.draft.trim, d = S.draft.dur, p1 = t[0] / d * 100, p2 = t[1] / d * 100;
     $('#dimL').style.cssText = 'left:0;width:' + p1 + '%'; $('#dimR').style.cssText = 'left:' + p2 + '%;width:' + (100 - p2) + '%';
     $('#sel').style.cssText = 'left:' + p1 + '%;width:' + (p2 - p1) + '%';
     $('#t0').value = t[0]; $('#t1').value = t[1];
-    $('#tTxt').textContent = 'Ořez ' + fmt(t[0]) + ' – ' + fmt(t[1]) + ' · ' + fmt(t[1] - t[0]);
+    $('#tTxt').textContent = L('Ořez ', 'Trim ') + fmt(t[0]) + ' – ' + fmt(t[1]) + ' · ' + fmt(t[1] - t[0]);
     updateHead();
   }
   function updateHead() {
     var pv = $('#pv'); if (!pv) return;
     $('#phd').style.left = (pv.currentTime / S.draft.dur * 100) + '%';
     $('#cur').textContent = fmt(pv.currentTime);
+    var un = $('#useNowT'); if (un) un.textContent = fmt(pv.currentTime);
   }
   function updateVis() {
     $$('.vis2 button').forEach(function (b) { b.setAttribute('aria-pressed', String((b.dataset.vis === '1') === S.draft.vis)); });
-    $('#visHint').textContent = S.draft.vis ? 'Kdo má odkaz, přehraje klip i bez přihlášení.' : 'Klip uvidíš jen ty a ti, kterým ho zpřístupníš.';
+    $('#visHint').textContent = S.draft.vis ? L('Kdo má odkaz, přehraje klip i bez přihlášení.', 'Anyone with the link can play the clip without signing in.') : L('Klip uvidíš jen ty a ti, kterým ho zpřístupníš.', 'Only you and people you share it with can see the clip.');
   }
   function renderTags(popId) {
     $('#tagRow').innerHTML = S.draft.tags.map(function (id) { return tagChip(id, true, id === popId); }).join('') +
-      '<button class="dashed" data-picker="1">' + (S.picker ? '✓ Hotovo' : '+ Upravit tagy') + '</button>';
+      '<button class="dashed" data-picker="1">' + (S.picker ? L('✓ Hotovo', '✓ Done') : L('+ Upravit', '+ Edit')) + '</button>' +
+      '<button class="dashed at" data-act="autotag" title="' + L('Discord bot přidá hru a lidi, kteří s tebou byli ve voicu, když klip vznikl', 'The Discord bot adds the game and the people who were in voice chat with you when the clip was made') + '">' +
+        (S.autotagBusy ? '<span class="spin"></span>' : ICON_SPARK) + L('Autotag z Discordu', 'Auto-tag from Discord') + '</button>';
     var h = $('#pickerHost');
     if (!S.picker) { h.innerHTML = ''; return; }
     if (!$('#tagSearch')) {
-      h.innerHTML = '<div class="picker"><input class="inp" id="tagSearch" placeholder="Hledat nebo vytvořit tag…"><div class="plist" id="tagList"></div><div class="hint"><span class="kbd">Enter</span> přidat / vytvořit · <span class="kbd">Esc</span> hotovo</div></div>';
+      h.innerHTML = '<div class="modal" id="tagModal"><div class="picker" role="dialog" aria-modal="true" aria-label="' + L('Tagy klipu', 'Clip tags') + '">' +
+        '<div class="mhead"><b>' + L('Tagy klipu', 'Clip tags') + '</b><button class="btn primary small" data-picker="1"' + L('>Hotovo<', '>Done<') + '/button></div>' +
+        '<div class="tagrow mtags" id="mTags"></div>' +
+        '<input class="inp" id="tagSearch" maxlength="32" placeholder="' + L('Hledat nebo vytvořit tag…', 'Search or create a tag…') + '"><div class="plist" id="tagList"></div><div id="tagNew"></div><div class="hint"><span class="kbd">↑</span> <span class="kbd">↓</span>' + L(' vybrat · ', ' choose · ') + '<span class="kbd">Enter</span>' + L(' přidat / odebrat · ', ' add / remove · ') + '<span class="kbd">Esc</span>' + L(' hotovo<', ' done<') + '/div></div></div>';
       $('#tagSearch').focus();
     }
+    $('#mTags').innerHTML = S.draft.tags.length ? S.draft.tags.map(function (id) { return tagChip(id, true, id === popId); }).join('') : '<span class="none">' + L('Zatím žádné tagy. Najdi je níž nebo napiš nový.', 'No tags yet. Find them below or type a new one.') + '</span>';
     renderTagList($('#tagSearch').value);
+    renderNewTag();
   }
-  function renderTagList(q) {
-    q = q.trim().toLowerCase();
-    var items = S.tags.filter(function (t) { return t.label.toLowerCase().indexOf(q) >= 0; });
-    var html = items.map(function (t) {
-      return '<button style="background:' + t.background_color + ';color:' + t.text_color + '" data-pick="' + t.id + '" aria-pressed="' + (S.draft.tags.indexOf(t.id) >= 0) + '">' + esc(t.label) + '</button>';
+  function renderNewTag() {
+    var box = $('#tagNew'), n = S.newTag; if (!box) return;
+    if (!n) { box.innerHTML = ''; return; }
+    var color = n.color || (n.category ? CATEGORY_DEFAULT_COLOR[n.category] : '#363642');
+    box.innerHTML = '<div class="tnew">' + (n.id ? L('<b>Upravit tag</b>', '<b>Edit tag</b>') : L('<b>Nový tag</b>', '<b>New tag</b>')) +
+      '<input class="inp" id="tnLabel" maxlength="32" value="' + esc(n.label) + '" aria-label="' + L('Název tagu', 'Tag name') + '">' +
+      '<div><span class="lbl"' + L('>Kategorie<', '>Category<') + '/span><div class="cats">' + tagCats().map(function (k) {
+        return '<button class="cat" data-cat="' + k[0] + '" aria-pressed="' + (n.category === k[0]) + '"><b>' + k[1] + '</b><small>' + k[2] + '</small></button>';
+      }).join('') + '</div></div>' + linkHtml(n) +
+      '<div><span class="lbl">' + L('Barva (jen vzhled)', 'Color (looks only)') + '</span><div class="sw">' + TAG_COLORS.map(function (c) {
+        return '<button data-color="' + c + '" style="background:' + c + '" ' + L('aria-label="Barva ', 'aria-label="Color ') + c + '" aria-pressed="' + (color === c) + '"></button>';
+      }).join('') + '</div></div>' +
+      '<div class="tnrow"><span class="hint"' + L('>Náhled<', '>Preview<') + '/span><span class="t" id="tnPrev" style="background:' + color + ';color:' + textColorFor(color) + '">' + esc(cap(n.label) || 'Tag') + '</span><span class="grow"></span>' +
+        '<button class="btn ghost small" data-act="tnCancel"' + L('>Zrušit<', '>Cancel<') + '/button><button class="btn primary small" data-act="tnCreate"' + (n.category && n.label.trim() && !n.busy ? '' : ' disabled') + '>' +
+        (n.busy ? '<span class="spin"></span> ' : '') + (n.id ? L('Uložit', 'Save') : L('Vytvořit tag', 'Create tag')) + '</button></div>' +
+      (n.id ? (n.delAsk
+        ? '<div class="tdel"><span>' + L('Smazat tag „', 'Delete tag "') + esc(cap(n.orig.label)) + L('“? Zmizí ze všech klipů na Clipshare i propojení s Discordem. Nejde to vrátit.', '"? It disappears from all clips on Clipshare along with its Discord links. This cannot be undone.') + '</span>' +
+          '<button class="btn ghost small" data-act="tnDelNo"' + L('>Nechat<', '>Keep<') + '/button><button class="btn danger small" data-act="tnDelYes"' + L('>Smazat<', '>Delete<') + '/button></div>'
+        : '<div><button class="lnk danger" data-act="tnDel"' + L('>Smazat tag…<', '>Delete tag…<') + '/button></div>') : '') +
+      (n.category ? '' : '<p class="hint" style="margin:0">' + L('Vyber kategorii, ať se tag na webu zařadí ke správné skupině.', 'Choose a category so the tag lands in the right group on the web.') + '</p>') +
+      (n.err ? '<p class="err" style="margin:0">' + esc(n.err) + '</p>' : '') + '</div>';
+    if (n.category === 'members' || n.category === 'games') renderLinkList();
+  }
+  function startNewTag(label) {
+    S.newTag = { label: label.slice(0, 32), category: null, color: null, err: null, person: null, games: [], linkQ: '', hits: [], linkIdx: 0 };
+    // The search stays filled with the name: similar tags stay visible while creating.
+    var ts = $('#tagSearch'); if (ts) { ts.value = S.newTag.label; renderTagList(ts.value); }
+    renderNewTag();
+    var c = $('.cat'); if (c) c.focus();
+  }
+
+  // Edit an existing tag: the same form, filled. Linked games get their names from Discord's list.
+  function startEditTag(id) {
+    var t = tagById(id); if (!t) return;
+    var links = t.links || [], user = links.filter(function (l) { return l.kind === 'user'; })[0];
+    var ids = links.filter(function (l) { return l.kind === 'game'; }).map(function (l) { return l.external_id; });
+    var n = S.newTag = { id: t.id, orig: t, label: t.label, category: t.category, color: t.background_color, err: null, person: user ? user.external_id : null,
+      games: [], linkQ: '', hits: [], linkIdx: 0, loading: ids.length > 0 };
+    var names = links.filter(function (l) { return l.kind === 'game_name'; }).map(function (l) { return l.external_id; });
+    var fill = function (found) {
+      ids.forEach(function (gid) {
+        var g = (found || []).filter(function (x) { return x.id === gid; })[0];
+        if (g) names = names.filter(function (x) { return x !== g.name.toLowerCase(); });
+        n.games.push({ id: gid, name: g ? g.name : '#' + gid, icon: g ? g.icon : '' });
+      });
+      names.forEach(function (x) { n.games.push({ id: null, name: x }); });
+      n.loading = false; if (S.newTag === n) renderNewTag();
+    };
+    if (ids.length) invoke('discord_games', { q: '', ids: ids }).then(fill).catch(function () { fill([]); }); else fill([]);
+    renderNewTag();
+    var l = $('#tnLabel'); if (l) l.focus();
+  }
+  function deleteTag() {
+    var n = S.newTag; if (!n || !n.id) return;
+    invoke('delete_tag', { id: n.id }).then(function () {
+      S.tags = S.tags.filter(function (t) { return t.id !== n.id; });
+      S.draft.tags = S.draft.tags.filter(function (x) { return x !== n.id; });
+      cmd({ cmd: 'tag_deleted', id: n.id });
+      S.newTag = null; S.members = undefined;
+      toast(L('Tag „', 'Tag "') + cap(n.orig.label) + L('“ smazán', '" deleted'));
+      renderTags(); loadTags();
+    }).catch(function (e) { n.err = String(e); n.delAsk = false; renderNewTag(); });
+  }
+
+  // ---------- Discord link of a new tag, like the web (frontend/js/tag-links.js) ----------
+  // People: one member of the Discord server. Games: one or more games from Discord's list.
+  // Auto-tagging then knows whom / which game the tag belongs to.
+  function fold(x) { return String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
+  function initials(name) { return esc((Array.from(String(name || '?').trim())[0] || '?').toLocaleUpperCase('cs')); }
+  // Discord profile picture / game icon (user content from Discord's CDN, like the web); the initial while it loads or when it fails.
+  function avatar(name, url) {
+    return '<span class="av">' + initials(name) + (url ? '<img alt="" src="' + esc(url) + '" onerror="this.remove()">' : '') + '</span>';
+  }
+  function gameIcon(g) { return g.id && g.icon ? 'https://cdn.discordapp.com/app-icons/' + g.id + '/' + g.icon + '.png?size=64' : ''; }
+  function tagLabel(id) { var t = tagById(id); return t ? cap(t.label) : '#' + id; }
+  function gameOwner(g) {
+    return S.tags.filter(function (t) {
+      return t.id !== (S.newTag && S.newTag.id) && (t.links || []).some(function (l) { return (g.id && l.kind === 'game' && l.external_id === g.id) || (l.kind === 'game_name' && l.external_id === g.name.toLowerCase()); });
+    })[0] || null;
+  }
+  function linkHtml(n) {
+    if (n.category !== 'members' && n.category !== 'games') return '';
+    var people = n.category === 'members', cards = '';
+    if (people && n.person) {
+      var m = (Array.isArray(S.members) ? S.members : []).filter(function (x) { return x.discord_uid === n.person; })[0] || { nickname: n.person, username: '' };
+      cards = '<div class="lcard">' + avatar(m.nickname, m.avatar_url) + '<span class="lt"><b>' + esc(m.nickname) + '</b>' + (m.username ? '<small>@' + esc(m.username) + '</small>' : '') +
+        (m.tag_id && m.tag_id !== n.id ? '<small class="warn">' + L('Teď je u tagu „', 'Now linked to "') + esc(tagLabel(m.tag_id)) + L('“, přesune se sem', '", it moves here') + '</small>' : '') + '</span>' +
+        '<button class="x" data-act="lnRm" aria-label="' + L('Zrušit propojení', 'Remove link') + '">✕</button></div>';
+    }
+    if (!people) cards = n.games.map(function (g, i) {
+      var o = gameOwner(g);
+      return '<div class="lcard">' + avatar(g.name, gameIcon(g)) + '<span class="lt"><b>' + esc(g.name) + '</b>' + (g.id ? '' : '<small>' + L('jen podle názvu', 'by name only') + '</small>') +
+        (o ? '<small class="warn">' + L('Teď je u tagu „', 'Now linked to "') + esc(cap(o.label)) + L('“, přesune se sem', '", it moves here') + '</small>' : '') + '</span>' +
+        '<button class="x" data-act="lnRm" data-i="' + i + '" aria-label="' + L('Odebrat hru ', 'Remove game ') + esc(g.name) + '">✕</button></div>';
     }).join('');
-    if (q && !S.tags.some(function (t) { return t.label.toLowerCase() === q; })) html += '<button style="background:var(--primary);color:#fff" data-create="' + esc(q) + '">+ Vytvořit „' + esc(q) + '“</button>';
-    $('#tagList').innerHTML = html;
+    if (n.loading) cards = '<span class="none"><span class="spin"></span> ' + L('Načítám propojení…', 'Loading links…') + '</span>';
+    var search = people && n.person ? '' : '<input class="inp" id="tnLinkQ" autocomplete="off" value="' + esc(n.linkQ) + '" placeholder="' +
+      (people ? L('Hledat člověka na Discord serveru…', 'Search for a person on the Discord server…') : L('Hledat hru…', 'Search for a game…')) + '"><div class="llist" id="tnLinkList"></div>';
+    return '<div class="tlink"><span class="lbl">' + L('Propojení s Discordem', 'Link with Discord') + '</span><p class="hint" style="margin:0">' +
+      (people ? L('S kým je tag propojený, toho auto-tagging pozná ve voicu.', 'Auto-tagging recognizes the linked person in voice chat.')
+        : L('Auto-tagging pozná hru podle toho, co Discord ukazuje, že hraješ.', 'Auto-tagging recognizes the game from what Discord shows you are playing.')) + '</p>' + cards + search + '</div>';
+  }
+  // The query: what the user typed in the link search, else the tag name (a good first guess).
+  function linkQuery(n) { return (n.linkQ || n.label || '').trim(); }
+  function renderLinkList() {
+    var n = S.newTag, box = $('#tnLinkList'); if (!n) return;
+    var q = linkQuery(n), people = n.category === 'members';
+    // Members also for the card of an already linked person (name + profile picture), loaded once.
+    if (people && S.members === undefined) {
+      S.members = null;
+      invoke('discord_members').then(function (m) { S.members = m || []; }).catch(function (e) { S.members = { err: String(e) }; })
+        .then(function () { if (S.newTag === n) { var f = document.activeElement && document.activeElement.id; renderNewTag(); var el = f && $('#' + f); if (el) el.focus(); } });
+    }
+    if (!box) return;
+    if (people) {
+      if (S.members === null) { box.innerHTML = '<span class="none"><span class="spin"></span> ' + L('Načítám členy serveru…', 'Loading server members…') + '</span>'; return; }
+      if (S.members.err) { box.innerHTML = '<span class="err">' + esc(S.members.err) + '</span>'; return; }
+      if (!S.members.length) { box.innerHTML = '<span class="none">' + L('Seznam členů je prázdný (Discord bot ho ještě neposlal).', 'The member list is empty (the Discord bot has not sent it yet).') + '</span>'; return; }
+      var fq = fold(q), all = S.members;
+      var starts = all.filter(function (m) { return fold(m.nickname).indexOf(fq) === 0 || fold(m.username).indexOf(fq) === 0; });
+      var cont = all.filter(function (m) { return starts.indexOf(m) < 0 && (fold(m.nickname).indexOf(fq) >= 0 || fold(m.username).indexOf(fq) >= 0); });
+      // Typed by the user and nothing matches: say so. A tag name that matches nobody: show everyone.
+      n.hits = fq ? starts.concat(cont) : all;
+      if (!n.hits.length && !n.linkQ) n.hits = all;
+      n.hits = n.hits.slice(0, 30).map(function (m) { return { kind: 'user', id: m.discord_uid, name: m.nickname, sub: '@' + m.username, owner: m.tag_id !== n.id && m.tag_id, img: m.avatar_url }; });
+      drawHits(box, n, L('Nikoho takového na serveru nevidím.', 'No one like that on the server.'));
+    } else {
+      if (!q) { n.hits = []; box.innerHTML = '<span class="none">' + L('Napiš název hry.', 'Type a game name.') + '</span>'; return; }
+      var ask = q;
+      invoke('discord_games', { q: q }).then(function (list) {
+        if (S.newTag !== n || linkQuery(n) !== ask) return;
+        var chosen = function (g) { return n.games.some(function (x) { return (g.id && x.id === g.id) || x.name.toLowerCase() === g.name.toLowerCase(); }); };
+        n.hits = (list || []).filter(function (g) { return !chosen(g); }).map(function (g) { var o = gameOwner(g); return { kind: 'game', id: g.id, name: g.name, icon: g.icon, owner: o && o.id, img: gameIcon(g) }; });
+        var exact = (list || []).some(function (g) { return g.name.toLowerCase() === q.toLowerCase(); });
+        if (!exact && !chosen({ id: null, name: q })) n.hits.push({ kind: 'game', id: null, name: q, plain: true });
+        drawHits(box, n, '');
+      });
+    }
+  }
+  function drawHits(box, n, empty) {
+    if (n.linkIdx >= n.hits.length) n.linkIdx = 0;
+    box.innerHTML = n.hits.length ? n.hits.map(function (h, i) {
+      return '<button class="lopt' + (i === n.linkIdx ? ' act' : '') + (h.plain ? ' plain' : '') + '" data-hit="' + i + '">' + (h.plain ? '<span class="av">+</span>' : avatar(h.name, h.img)) + '<span class="lt"><b>' +
+        (h.plain ? L('Přidat jen podle názvu „', 'Add by name only "') + esc(h.name) + L('“', '"') : esc(h.name)) + '</b>' + (h.sub ? '<small>' + esc(h.sub) + '</small>' : '') + '</span>' +
+        (h.owner ? '<small class="badge">' + L('u tagu ', 'on tag ') + esc(tagLabel(h.owner)) + '</small>' : '') + '</button>';
+    }).join('') : '<span class="none">' + empty + '</span>';
+    var a = $('.lopt.act', box); if (a) a.scrollIntoView({ block: 'nearest' });
+  }
+  function pickHit(i) {
+    var n = S.newTag, h = n && n.hits[i]; if (!h) return;
+    if (h.kind === 'user') n.person = h.id;
+    else n.games.push({ id: h.id, name: h.name, icon: h.icon });
+    n.linkQ = ''; n.linkIdx = 0;
+    renderNewTag();
+    var q = $('#tnLinkQ'); if (q) q.focus();
+  }
+  // After the tag exists: links one by one, like the web (game = Discord ID and the name).
+  // Only the difference to the tag's links (none for a new tag); unlinks first. Links of another category the backend drops itself.
+  function saveLinks(tagId, n) {
+    var calls = [], orig = (n.orig && n.orig.links) || [];
+    var has = function (kind, ext) { return orig.some(function (l) { return l.kind === kind && l.external_id === ext; }); };
+    if (n.category === 'members') {
+      orig.forEach(function (l) { if (l.kind === 'user' && l.external_id !== n.person) calls.push(['-', l.id]); });
+      if (n.person && !has('user', n.person)) calls.push(['user', n.person]);
+    }
+    if (n.category === 'games') {
+      var ids = n.games.filter(function (g) { return g.id; }).map(function (g) { return g.id; });
+      var names = n.games.map(function (g) { return g.name.toLowerCase(); });
+      orig.forEach(function (l) {
+        if ((l.kind === 'game' && ids.indexOf(l.external_id) < 0) || (l.kind === 'game_name' && names.indexOf(l.external_id) < 0)) calls.push(['-', l.id]);
+      });
+      ids.forEach(function (x) { if (!has('game', x)) calls.push(['game', x]); });
+      names.forEach(function (x) { if (!has('game_name', x)) calls.push(['game_name', x]); });
+    }
+    return calls.reduce(function (p, c) {
+      return p.then(function () { return c[0] === '-' ? invoke('tag_unlink', { id: c[1] }) : invoke('tag_link', { tagId: tagId, kind: c[0], externalId: c[1] }); });
+    }, Promise.resolve())
+      .then(function () { if (calls.length) { S.members = undefined; loadTags(); } });
+  }
+  function createTag() {
+    var n = S.newTag; if (!n || !n.category || !n.label.trim()) return;
+    var color = n.color || CATEGORY_DEFAULT_COLOR[n.category];
+    var ex = S.tags.filter(function (t) { return t.id !== n.id && t.label.toLowerCase() === n.label.trim().toLowerCase(); })[0];
+    if (ex) { n.err = L('Tag „', 'Tag "') + cap(ex.label) + L('“ už existuje.', '" already exists.'); return renderNewTag(); }
+    if (n.id) {
+      n.busy = true; renderNewTag();
+      return invoke('update_tag', { id: n.id, label: n.label.trim(), category: n.category, backgroundColor: color, textColor: textColorFor(color) }).then(function (t) {
+        S.tags = S.tags.map(function (x) { return x.id === t.id ? Object.assign({}, x, t) : x; });
+        return saveLinks(t.id, n).then(function () { return t; }, function (e) {
+          toast(L('Tag je uložený, ale propojení s Discordem se nepodařilo uložit. ', 'The tag was saved, but its Discord link could not be saved. ') + e, true); return t;
+        });
+      }).then(function (t) {
+        S.newTag = null; S.members = undefined; S.sig = '';
+        var s2 = $('#tagSearch'); if (s2) { s2.value = ''; s2.focus(); }
+        toast(L('Tag „', 'Tag "') + cap(t.label) + L('“ uložen', '" saved'));
+        renderTags(); loadTags();
+      }).catch(function (e) { n.busy = false; n.err = String(e); renderNewTag(); });
+    }
+    invoke('create_tag', { label: n.label.trim(), category: n.category, backgroundColor: color, textColor: textColorFor(color) }).then(function (t) {
+      S.tags.push(t); S.newTag = null;
+      saveLinks(t.id, n).catch(function (e) { toast(L('Tag je vytvořený, ale propojení s Discordem se nepodařilo uložit. ', 'The tag was created, but its Discord link could not be saved. ') + e, true); });
+      if (S.draft.tags.indexOf(t.id) < 0) S.draft.tags.push(t.id);
+      var s = $('#tagSearch'); if (s) { s.value = ''; s.focus(); }
+      toast(L('Tag „', 'Tag "') + cap(t.label) + L('“ vytvořen a přidán', '" created and added'));
+      renderTags(t.id);
+    }).catch(function (e) { n.err = String(e); renderNewTag(); });
+  }
+  // S.pickIdx = the item Enter picks (-1 = none). Typing picks the exact match, else the first match.
+  function renderTagList(q, keepIdx) {
+    var raw = q.trim(); q = raw.toLowerCase();
+    var items = S.tags.filter(function (t) { return t.label.toLowerCase().indexOf(q) >= 0; });
+    var exact = -1;
+    items.forEach(function (t, i) { if (t.label.toLowerCase() === q) exact = i; });
+    var create = q && exact < 0 && !S.newTag;
+    var n = items.length + (create ? 1 : 0);
+    if (!keepIdx) S.pickIdx = q ? (exact >= 0 ? exact : 0) : -1;
+    if (S.pickIdx >= n) S.pickIdx = n - 1;
+    var html = items.map(function (t, i) {
+      return '<span class="pi"><button' + (i === S.pickIdx ? ' class="act"' : '') + ' style="background:' + t.background_color + ';color:' + t.text_color + '" data-pick="' + t.id + '" aria-pressed="' + (S.draft.tags.indexOf(t.id) >= 0) + '">' + esc(cap(t.label)) + '</button>' +
+        '<button class="ed" data-edtag="' + t.id + '" title="' + L('Upravit tag', 'Edit tag') + '" aria-label="' + L('Upravit tag ', 'Edit tag ') + esc(cap(t.label)) + '">' + ICON_PEN + '</button></span>';
+    }).join('');
+    if (create) html += '<button class="newt' + (S.pickIdx === items.length ? ' act' : '') + '" data-create="' + esc(raw) + '">' + L('+ Vytvořit tag „', '+ Create tag "') + esc(cap(raw)) + L('“</button>', '"</button>');
+    if (!html && S.newTag) html = '<span class="none">' + L('Žádný podobný tag zatím není.', 'No similar tag yet.') + '</span>';
+    var box = $('#tagList'); box.innerHTML = html;
+    var act = $('.act', box); if (act) act.scrollIntoView({ block: 'nearest' });
+  }
+  function movePick(d) {
+    var n = $$('#tagList [data-pick],#tagList [data-create]').length; if (!n) return;
+    S.pickIdx = S.pickIdx < 0 ? (d > 0 ? 0 : n - 1) : (S.pickIdx + d + n) % n;
+    renderTagList($('#tagSearch').value, true);
+  }
+  function choosePick() {
+    var b = $$('#tagList [data-pick],#tagList [data-create]')[S.pickIdx]; if (!b) return;
+    if (b.dataset.create) return startNewTag(b.dataset.create);
+    var pid = +b.dataset.pick, i = S.draft.tags.indexOf(pid);
+    if (i >= 0) S.draft.tags.splice(i, 1); else S.draft.tags.push(pid);
+    var s = $('#tagSearch'); if (s) s.value = '';
+    renderTags(i < 0 ? pid : null);
   }
   function addTag(label) {
     var ex = S.tags.filter(function (t) { return t.label.toLowerCase() === label.toLowerCase(); })[0];
-    var done = function (t) {
-      if (S.draft.tags.indexOf(t.id) < 0) S.draft.tags.push(t.id);
-      var s = $('#tagSearch'); if (s) s.value = '';
-      renderTags(t.id);
-    };
-    if (ex) return done(ex);
-    invoke('create_tag', { label: label }).then(function (t) { S.tags.push(t); done(t); }).catch(function (e) { toast(String(e), true); });
+    if (!ex) return startNewTag(label);
+    if (S.draft.tags.indexOf(ex.id) < 0) S.draft.tags.push(ex.id);
+    var s = $('#tagSearch'); if (s) s.value = '';
+    renderTags(ex.id);
+  }
+
+  // Tags from the Discord bot for this clip (API.md 20.3): end = recording time, start = end - length.
+  function autotag() {
+    var c = clipById(S.edit); if (!c || S.autotagBusy) return;
+    var end = S.draft.when, start = end - (c.duration || S.draft.dur);
+    S.autotagBusy = true; renderTags();
+    invoke('autotag', { start: new Date(start * 1000).toISOString(), end: new Date(end * 1000).toISOString() }).then(function (tags) {
+      tags = tags || [];
+      tags.forEach(function (t) { if (!tagById(t.id)) S.tags.push(t); });
+      var added = tags.filter(function (t) { return S.draft && S.draft.tags.indexOf(t.id) < 0; });
+      added.forEach(function (t) { S.draft.tags.push(t.id); });
+      toast(added.length ? L('Přidáno z Discordu: ', 'Added from Discord: ') + added.length
+        : tags.length ? L('Všechny tagy z Discordu už u klipu jsou.', 'All tags from Discord are already on the clip.')
+        : L('Bot nic nenašel. Byl jsi ve voicu a běžel bot?', 'The bot found nothing. Were you in voice chat with the bot running?'), !tags.length);
+    }).catch(function (e) { toast(String(e), true); }).then(function () {
+      S.autotagBusy = false; if (S.draft) renderTags();
+    });
+  }
+
+  // Tag ids the server no longer knows (deleted on the web): reload the list once, then drop them.
+  function knownTags(ids) {
+    if (ids.every(function (id) { return tagById(id); })) return Promise.resolve(ids);
+    return invoke('list_tags').then(function (t) { S.tags = t; S.tagErr = null; }).catch(function () {}).then(function () {
+      return S.tagErr ? ids : ids.filter(function (id) { return tagById(id); });
+    });
   }
 
   function save() {
     var c = clipById(S.edit); if (!c) return closeEdit();
     var d = S.draft, id = c.id, ring = S.ring;
-    var local = { cmd: 'edit', id: id, title: d.title, description: d.description, tag_ids: d.tags, can_be_public: d.vis, start: d.trim[0], end: d.trim[1] };
+    if (!d.tagsChecked) {
+      return knownTags(d.tags).then(function (ids) { d.tags = ids; d.tagsChecked = true; save(); });
+    }
+    var when = Math.abs(d.when - c.end_unix) < 1 ? null : d.when;
+    var local = { cmd: 'edit', id: id, title: d.title, description: d.description, tag_ids: d.tags, can_be_public: d.vis, start: d.trim[0], end: d.trim[1], clipped_at: when, thumb: d.thumb };
     var btn = $('[data-save]'); if (btn) btn.disabled = true;
     var p = c.public_id
-      ? invoke('save_uploaded', { edit: { public_id: c.public_id, title: d.title, description: d.description, tag_ids: d.tags, can_be_public: d.vis, start: d.trim[0], end: d.trim[1] } })
+      ? invoke('save_uploaded', { edit: { public_id: c.public_id, title: d.title, description: d.description, tag_ids: d.tags, can_be_public: d.vis, start: d.trim[0], end: d.trim[1],
+          clipped_at: d.whenTouched ? new Date(d.when * 1000).toISOString() : null } })
       : Promise.resolve();
     p.then(function () { return cmd(local); }).then(function () {
+      var r = c.public_id && S.remote[c.public_id];
+      if (r) { // show the saved values right away, the next sync confirms them
+        r.title = d.title || 'N/A'; r.status = d.title ? 'ready' : r.status; r.description = d.description; r.can_be_public = d.vis;
+        r.tags = d.tags.map(function (x) { return tagById(x); }).filter(Boolean); r.start_time = d.trim[0]; r.end_time = d.trim[1];
+      }
+      if (c.public_id && JSON.stringify(d.thumb) !== JSON.stringify(thumbOf(c))) {
+        if (S.remoteThumb[c.public_id]) S.remoteThumb[c.public_id].stale = true;
+        setTimeout(syncRemote, 8000); // the daemon uploads the new thumbnail in the background
+      }
       var manual = c.state === 'Manual' || c.state === 'Failed';
       if (manual) cmd({ cmd: 'upload', id: id });
-      toast(manual ? 'Přidáno do fronty' : 'Uloženo');
+      toast(manual ? L('Přidáno do fronty', 'Added to the queue') : L('Uloženo', 'Saved'));
       var next = ring && ring[ring.indexOf(id) + 1];
       closeEdit();
       refresh(true).then(function () {
@@ -600,17 +1309,59 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
   // ---------- data refresh ----------
   function signature(d) {
     return JSON.stringify([d.paired, d.daemon, d.config, d.autostart, d.queue.clips.map(function (c) {
-      return [c.id, c.state, c.title, c.decision, c.public_id, c.user_tags, c.tag_ids];
+      return [c.id, c.state, c.title, c.decision, c.public_id, c.user_tags, c.tag_ids, c.thumb_url, c.error, c.retry_unix];
     })]);
+  }
+  // Uploaded clips: title, tags, thumbnail… from the server; deleted on Clipshare = gone here.
+  function applyRemote(d) {
+    d.queue.clips = d.queue.clips.filter(function (c) { return !(c.public_id && S.remote[c.public_id] === null); });
+    d.queue.clips.forEach(function (c) {
+      var r = c.public_id && S.remote[c.public_id]; if (!r) return;
+      c.title = r.status === 'uploaded' || r.title === 'N/A' ? '' : r.title || '';
+      c.description = r.description || '';
+      c.can_be_public = r.can_be_public;
+      c.user_tags = (r.tags || []).map(function (t) { return t.id; });
+      if (r.end_time > 0) c.trim = [r.start_time || 0, r.end_time];
+      c.thumb_url = S.remoteThumb[c.public_id] && S.remoteThumb[c.public_id].url;
+    });
+  }
+  function syncRemote() {
+    if (!S.data || !S.data.paired || S.syncing) return;
+    var done = S.data.queue.clips.filter(function (c) { return c.public_id; });
+    if (!done.length) return;
+    var oldest = Math.min.apply(null, done.map(function (c) { return c.done_unix || c.end_unix; }));
+    S.syncing = true;
+    invoke('remote_clips', { ids: done.map(function (c) { return c.public_id; }), since: new Date((oldest - 86400) * 1000).toISOString() }).then(function (m) {
+      Object.keys(m).forEach(function (id) {
+        var r = m[id];
+        S.remote[id] = r;
+        if (!r) return;
+        (r.tags || []).forEach(function (t) { if (!tagById(t.id)) S.tags.push(t); });
+        // Presigned URLs change on every call: keep the old one (no flicker) unless the image changed or it is about to expire.
+        var u = r.thumbnail_url, old = S.remoteThumb[id], path = function (x) { return String(x || '').split('?')[0]; };
+        if (u && (!old || path(old.url) !== path(u) || Date.now() - old.at > 45 * 60000 || old.stale)) S.remoteThumb[id] = { url: u, at: Date.now() };
+      });
+      // Deleted on Clipshare: the daemon forgets them, so the file can be added and uploaded again.
+      var gone = Object.keys(m).filter(function (id) { return m[id] === null; });
+      S.sig = '';
+      return (gone.length ? cmd({ cmd: 'remote_gone', ids: gone }) : Promise.resolve()).then(function () { return refresh(); });
+    }).catch(function () {}).then(function () { S.syncing = false; });
   }
   function refresh(force) {
     return invoke('get_state').then(function (d) {
       var old = S.data;
+      applyRemote(d);
       S.data = d;
+      if (d.lang && (d.lang === 'en') !== EN) { EN = d.lang === 'en'; force = true; }
+      document.documentElement.lang = EN ? 'en' : 'cs';
       // Uploads that just finished get a celebration.
       var finished = [];
+      var failedNow = null;
       d.queue.clips.forEach(function (c) {
         if (S.prevStates[c.id] === 'Uploading' && c.state === 'Done') finished.push(c.id);
+        // A new failed try (attempts went up), however short it was.
+        if (c.error && S.prevAtt[c.id] != null && c.attempts > S.prevAtt[c.id]) failedNow = c;
+        S.prevAtt[c.id] = c.attempts;
         S.prevStates[c.id] = c.state;
       });
       var sig = signature(d);
@@ -618,15 +1369,21 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
         S.sig = sig;
         if (!S.edit || force) render();
         finished.forEach(function (id) { celebrate(id, true); });
+        if (finished.length) setTimeout(syncRemote, 4000);
+        if (failedNow) toast(errText(failedNow) + '. ' + (failedNow.state === 'Failed'
+          ? L('Klip je v sekci „Nepodařilo se nahrát“.', 'The clip is under “Failed to upload”.')
+          : L('Zkusím to znovu sám.', 'I will try again on my own.')), true);
       } else {
         d.queue.clips.forEach(function (c) {
-          if (c.state !== 'Uploading') return;
-          var pct = progress(c), bar = $('[data-bar="' + c.id + '"]'), lab = $('[data-pct="' + c.id + '"]');
-          if (bar) bar.style.width = pct + '%';
-          if (lab) lab.textContent = pct + ' %';
+          var ph = phase(c); if (!ph) return;
+          var bar = $('[data-bar="' + c.id + '"]'), lab = $('[data-pct="' + c.id + '"]');
+          if (bar) bar.style.width = ph[1] + '%';
+          if (lab) lab.textContent = ph[0] + ' ' + ph[1] + ' %' + ph[2];
         });
+        var stt = $('#stTitle'), sts = $('#stSub');
+        if (stt && S.onb === null) { var ts = trayState(); stt.textContent = ts[1]; if (sts) sts.textContent = ts[2]; }
       }
-      if (S.pairing && d.paired) { S.pairing = false; S.onb = 2; render(); loadTags(); }
+      if (S.pairing && d.paired) { S.pairing = false; S.onb = S.relogin ? null : 2; S.relogin = false; S.fresh = true; render(); loadTags(); syncRemote(); }
     });
   }
   function loadTags() {
@@ -636,7 +1393,9 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
 
   // ---------- events ----------
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-view],[data-act],[data-edit],[data-close],[data-save],[data-vis],[data-picker],[data-pick],[data-create],[data-rmtag],[data-src],#playBtn');
+    if (S.pauseMenu && !e.target.closest('.pz')) { S.pauseMenu = false; render(); }
+    if (e.target.id === 'tagModal') { S.picker = false; S.newTag = null; return renderTags(); }
+    var t = e.target.closest('[data-view],[data-act],[data-edit],[data-close],[data-save],[data-vis],[data-picker],[data-pick],[data-create],[data-rmtag],[data-src],[data-thumb],[data-cat],[data-color],[data-hit],[data-edtag],#playBtn');
     if (!t) return;
     if (t.dataset.view) { S.view = t.dataset.view; S.fresh = true; return render(); }
     if (t.dataset.close) return closeEdit();
@@ -649,7 +1408,18 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
       if (i >= 0) S.draft.tags.splice(i, 1); else S.draft.tags.push(pid);
       return renderTags(i < 0 ? pid : null);
     }
-    if (t.dataset.create) return addTag(t.dataset.create);
+    if (t.dataset.create) return startNewTag(t.dataset.create);
+    if (t.dataset.thumb) return pickThumb(t.dataset.thumb);
+    if (t.dataset.cat) { S.newTag.category = t.dataset.cat; S.newTag.err = null; S.newTag.hits = []; return renderNewTag(); }
+    if (t.dataset.hit) return pickHit(+t.dataset.hit);
+    if (t.dataset.edtag) return startEditTag(+t.dataset.edtag);
+    if (t.dataset.act === 'tnDel' || t.dataset.act === 'tnDelNo') { S.newTag.delAsk = t.dataset.act === 'tnDel'; return renderNewTag(); }
+    if (t.dataset.act === 'tnDelYes') return deleteTag();
+    if (t.dataset.act === 'lnRm' && S.newTag) {
+      if (t.dataset.i != null) S.newTag.games.splice(+t.dataset.i, 1); else S.newTag.person = null;
+      renderNewTag(); var lq = $('#tnLinkQ'); if (lq) lq.focus(); return;
+    }
+    if (t.dataset.color) { S.newTag.color = t.dataset.color; return renderNewTag(); }
     if (t.id === 'playBtn') { var pv = $('#pv'); if (pv.paused) pv.play(); else pv.pause(); return; }
     if (t.dataset.src) {
       invoke('allow_folder', { folder: t.dataset.folder });
@@ -663,25 +1433,66 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     }
     var a = t.dataset.act, id = t.dataset.id;
     if (a === 'upload') { cmd({ cmd: 'upload', id: id }).then(function () { refresh(true); }); }
-    if (a === 'ignore') { cmd({ cmd: 'ignore', id: id }).then(function () { refresh(true); }); }
+    if (a === 'ignore') { cmd({ cmd: 'ignore', id: id }).then(function () { refresh(true); toast(L('Odebráno. Vrátíš ho dole v Odebraných.', 'Removed. Bring it back under Removed at the bottom.')); }); }
+    if (a === 'unignore') { cmd({ cmd: 'unignore', id: id }).then(function () { refresh(true); toast(L('Vráceno do fronty', 'Back in the queue')); }); }
+    if (a === 'autotag') autotag();
+    if (a === 'vfull') setVfull(!S.vfull);
+    if (a === 'thumbNow') thumbNow();
+    if (a === 'thumbDefault') { S.draft.thumb = null; renderThumb(); }
+    if (a === 'thumbGo') { var pg = $('#pv'); if (pg && S.draft.thumb) { pg.pause(); pg.currentTime = S.draft.thumb.frame; updateHead(); } }
+    if (a === 'openFile' || a === 'revealFile') { var cf = clipById(S.edit); if (cf) invoke(a === 'openFile' ? 'open_clip' : 'reveal_clip', { path: cf.path }).catch(function (err) { toast(String(err), true); }); }
+    if (a === 'pauseNow') pauseUntil(0);
+    if (a === 'resume') { S.pauseMenu = false; cmd({ cmd: 'resume' }).then(function () { refresh(true); }); }
+    if (a === 'pauseMenu') { S.pauseMenu = !S.pauseMenu; render(); var mi = $('.pmenu .mi'); if (mi) mi.focus(); }
+    if (a === 'pauseFor') { var secs = +t.dataset.secs; pauseUntil(secs ? Date.now() / 1000 + secs : 0); }
+    if (a === 'pauseAt') {
+      var pa = $('#pauseAt'), at = pa && pa.value ? new Date(pa.value).getTime() / 1000 : 0;
+      if (!(at > Date.now() / 1000)) return toast(L('Vyber čas v budoucnosti.', 'Pick a time in the future.'), true);
+      pauseUntil(at);
+    }
+    if (a === 'toggleIgnored') { S.showIgnored = !S.showIgnored; render(); }
+    if (a === 'pickVideos') invoke('pick_files', { kind: 'video' }).then(addFiles).catch(function (err) { toast(String(err), true); });
+    if (a === 'tnCancel') { S.newTag = null; renderNewTag(); var ts = $('#tagSearch'); if (ts) ts.focus(); }
+    if (a === 'tnCreate') createTag();
+    if (a === 'resetWhen') { var cw = clipById(S.edit); S.draft.when = cw.end_unix; S.draft.whenTouched = true; $('#fWhen').value = localInput(cw.end_unix); }
     if (a === 'copy') {
       var cl = clipById(id);
       invoke('share_link', { publicId: cl.public_id }).then(function (url) {
         return navigator.clipboard.writeText(url).then(function () {
-          t.textContent = 'Zkopírováno ✓'; t.classList.add('ok');
-          setTimeout(function () { t.textContent = 'Kopírovat odkaz'; t.classList.remove('ok'); }, 1600);
+          var had = t.classList.contains('cta');
+          t.textContent = L('Zkopírováno ✓', 'Copied ✓'); t.classList.add('ok'); t.classList.remove('cta');
+          setTimeout(function () { t.textContent = L('Kopírovat odkaz', 'Copy link'); t.classList.remove('ok'); if (had) t.classList.add('cta'); }, 1600);
         });
       }).catch(function (err) { toast(String(err), true); });
     }
     if (a === 'startDaemon') cmd({ cmd: 'noop' }).then(function () { refresh(true); });
+    if (a === 'resetAsk' || a === 'resetNo') { S.resetAsk = a === 'resetAsk'; render(); }
+    if (a === 'resetYes') {
+      S.resetAsk = false;
+      cmd({ cmd: 'reset' }).then(function () {
+        S.onb = null; S.pick = false; S.relogin = false; S.returnToSettings = false; S.view = 'queue';
+        S.remote = {}; S.remoteThumb = {}; S.tags = []; S.members = undefined; S.prevStates = {}; S.prevAtt = {};
+        S.fresh = true; return refresh(true);
+      }).then(function () { toast(L('Aplikace je resetovaná', 'The app was reset')); });
+    }
     if (a === 'changeSrc') { S.onb = 0; S.pick = true; S.returnToSettings = true; render(); }
     if (a === 'pickOther') { S.pick = true; render(); }
+    if (a === 'pickFolder') {
+      invoke('pick_folder').then(function (f) {
+        if (!f) return;
+        invoke('allow_folder', { folder: f });
+        cmd({ cmd: 'set_source', kind: 'Custom', folder: f }).then(function () { return refresh(true); }).then(function () {
+          if (!S.data.config.source || S.data.config.source.folder !== f) return toast(L('Tahle složka neexistuje.', 'This folder does not exist.'), true);
+          S.pick = false; render();
+        });
+      }).catch(function (err) { toast(String(err), true); });
+    }
     if (a === 'customSrc') {
       var f = $('#customFolder').value.trim();
       if (!f) return;
       invoke('allow_folder', { folder: f });
       cmd({ cmd: 'set_source', kind: 'Custom', folder: f }).then(function () { return refresh(true); }).then(function () {
-        if (!S.data.config.source || S.data.config.source.folder !== f) return toast('Tahle složka neexistuje.', true);
+        if (!S.data.config.source || S.data.config.source.folder !== f) return toast(L('Tahle složka neexistuje.', 'This folder does not exist.'), true);
         S.pick = false; render();
       });
     }
@@ -691,7 +1502,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     }
     if (a === 'loginStart') { S.pairing = false; S.onb = 1; render(); }
     if (a === 'loginNow') {
-      var url = S.pairing ? S.data.config.api_base : $('#srvUrl').value.trim().replace(/\/+$/, '');
+      var url = S.pairing || S.relogin ? S.data.config.api_base : $('#srvUrl').value.trim().replace(/\/+$/, '');
       invoke('check_server', { url: url }).then(function () {
         return cmd({ cmd: 'set', api_base: url });
       }).then(function () {
@@ -726,7 +1537,6 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
   });
   document.addEventListener('change', function (e) {
     var el = e.target;
-    if (el.id === 'autoTog') cmd({ cmd: el.checked ? 'resume' : 'pause' }).then(function () { refresh(true); });
     if (el.id === 'defVis') cmd({ cmd: 'set', default_public: el.value === '1' });
     if (el.id === 'convert') cmd({ cmd: 'set', convert: el.checked });
     if (el.id === 'encSel') cmd({ cmd: 'set', encoder: el.value });
@@ -736,10 +1546,20 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
   });
   document.addEventListener('input', function (e) {
     var el = e.target;
+    if (el.id === 'pauseAt') S.pauseCustom = el.value;
     if (!S.draft) return;
     if (el.id === 'fTitle') S.draft.title = el.value;
     if (el.id === 'fDesc') S.draft.description = el.value;
     if (el.id === 'tagSearch') renderTagList(el.value);
+    if (el.id === 'tnLinkQ' && S.newTag) { S.newTag.linkQ = el.value; S.newTag.linkIdx = 0; renderLinkList(); }
+    if (el.id === 'tnLabel' && S.newTag) {
+      S.newTag.label = el.value; S.newTag.err = null;
+      var ts3 = $('#tagSearch'); if (ts3) { ts3.value = el.value; renderTagList(el.value); }
+      if (!S.newTag.linkQ) renderLinkList();
+      var pr = $('#tnPrev'); if (pr) pr.textContent = cap(el.value) || 'Tag';
+      var cb = $('[data-act="tnCreate"]'); if (cb) cb.disabled = !(S.newTag.category && el.value.trim());
+    }
+    if (el.id === 'fWhen' && el.value) { var tw = new Date(el.value).getTime() / 1000; if (tw > 0) { S.draft.when = tw; S.draft.whenTouched = true; } }
     if (el.id === 't0' || el.id === 't1') {
       var a = +$('#t0').value, b = +$('#t1').value;
       if (el.id === 't0' && a > b - 1) a = b - 1;
@@ -750,12 +1570,80 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     }
   });
   document.addEventListener('keydown', function (e) {
+    if (e.key === 'F11') {
+      e.preventDefault();
+      if (S.vfull) return setVfull(false);
+      S.winFull = !S.winFull; invoke('set_fullscreen', { on: S.winFull }).catch(function () {});
+      return;
+    }
+    if (e.key === 'Escape' && S.pauseMenu) { S.pauseMenu = false; render(); return; }
+    if (e.key === 'Escape' && S.vfull) { e.preventDefault(); setVfull(false); return; }
+    if (e.key === 'Escape' && S.winFull && !S.edit) { S.winFull = false; invoke('set_fullscreen', { on: false }).catch(function () {}); return; }
     if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('clip')) { e.preventDefault(); e.target.click(); return; }
     if (!S.edit) return;
-    if (e.key === 'Escape') { if (S.picker) { S.picker = false; renderTags(); } else closeEdit(); }
+    if (e.key === 'Escape') {
+      if (S.newTag) { S.newTag = null; renderNewTag(); var ts = $('#tagSearch'); if (ts) ts.focus(); }
+      else if (S.picker) { S.picker = false; renderTags(); } else closeEdit();
+    }
+    else if (e.key === 'Enter' && e.target.id === 'tnLabel') { e.preventDefault(); createTag(); }
+    else if (e.target.id === 'tnLinkQ' && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && S.newTag && S.newTag.hits.length) {
+      e.preventDefault(); var nh = S.newTag.hits.length; S.newTag.linkIdx = (S.newTag.linkIdx + (e.key === 'ArrowDown' ? 1 : -1) + nh) % nh; drawHits($('#tnLinkList'), S.newTag, '');
+    }
+    else if (e.key === 'Enter' && e.target.id === 'tnLinkQ' && !e.ctrlKey) { e.preventDefault(); pickHit(S.newTag ? S.newTag.linkIdx : -1); }
     else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); }
-    else if (e.key === 'Enter' && e.target.id === 'tagSearch') { e.preventDefault(); var q = e.target.value.trim(); if (q) addTag(q); }
+    else if (e.target.id === 'tagSearch' && /^(ArrowDown|ArrowUp|ArrowRight|ArrowLeft)$/.test(e.key)) {
+      var ts2 = e.target, atEnd = ts2.selectionStart === ts2.value.length && ts2.selectionEnd === ts2.value.length;
+      // Left/Right move in the list only with the caret at the end (else they move the caret).
+      if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !(atEnd && (e.key === 'ArrowRight' || S.pickIdx >= 0))) return;
+      e.preventDefault(); movePick(e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1);
+    }
+    else if (e.key === 'Enter' && e.target.id === 'tagSearch') { e.preventDefault(); choosePick(); }
+    else if ((e.key === 'f' || e.key === 'F' || e.key === ' ') && !/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(e.target.tagName) && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      if (e.key === ' ') { var pv2 = $('#pv'); if (pv2) { if (pv2.paused) pv2.play(); else pv2.pause(); } }
+      else setVfull(!S.vfull);
+    }
   });
+
+  // ---------- manual upload: file dialog or drag & drop ----------
+  function addFiles(paths) {
+    paths = (paths || []).filter(function (p) { return /\.(mp4|webm)$/i.test(p); });
+    if (!paths.length) return;
+    var dirs = paths.map(dirOf).filter(function (d, i, a) { return a.indexOf(d) === i; });
+    var known = {};
+    (S.data ? S.data.queue.clips : []).forEach(function (c) { known[String(c.path).toLowerCase()] = c; });
+    var fresh = paths.filter(function (p) { var c = known[p.toLowerCase()]; return !c || c.state === 'Ignored'; });
+    if (!fresh.length) {
+      var c0 = known[paths[0].toLowerCase()];
+      toast(paths.length > 1 ? L('Tyhle klipy už ve frontě jsou', 'These clips are already in the queue')
+        : c0.state === 'Done' ? L('Tenhle klip už je nahraný', 'This clip is already uploaded') : L('Tenhle klip už je ve frontě', 'This clip is already in the queue'));
+      S.view = 'queue'; render(); return;
+    }
+    Promise.all(dirs.map(function (d) { return invoke('allow_folder', { folder: d }); })).then(function () {
+      return cmd({ cmd: 'add_files', paths: paths });
+    }).then(function () {
+      toast(fresh.length === 1 ? L('Klip přidán', 'Clip added') : L('Přidáno ', 'Added ') + klipy(fresh.length));
+      S.view = 'queue'; S.fresh = true;
+      setTimeout(function () { refresh(true); }, 600);
+    });
+  }
+  function dropOverlay(show) {
+    var el = $('#drop');
+    if (show && !el && S.data && S.data.paired && S.onb === null && !S.edit) {
+      el = document.createElement('div'); el.id = 'drop'; el.className = 'drop';
+      el.innerHTML = '<div>' + L('<b>Pusť klipy sem</b><span class="hint">MP4 nebo WebM. Před nahráním jim doplníš název a tagy.</span>', '<b>Drop clips here</b><span class="hint">MP4 or WebM. You add titles and tags before uploading.</span>') + '</div>';
+      document.body.appendChild(el);
+    } else if (!show && el) el.remove();
+  }
+  if (T.event) {
+    T.event.listen('tauri://drag-enter', function () { dropOverlay(true); });
+    T.event.listen('tauri://drag-leave', function () { dropOverlay(false); });
+    T.event.listen('tauri://drag-drop', function (e) {
+      var ok = $('#drop'); dropOverlay(false);
+      if (ok) addFiles(e.payload && e.payload.paths);
+    });
+  }
+  document.addEventListener('fullscreenchange', function () { if (document.fullscreenElement) document.exitFullscreen(); });
 
   // ---------- start ----------
   applyMotion();
@@ -765,9 +1653,16 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
       if (u.length) openEdit(u[0], u.length > 1 ? u : null);
     }
     loadTags();
+    syncRemote();
+    // A session unused for 24 h expires: find out now, not at the first save.
+    if (S.data.paired) invoke('check_login').catch(function () { refresh(true); });
   });
+  setInterval(function () { if (document.visibilityState === 'visible') syncRemote(); }, 60000);
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') syncRemote(); });
   // While the window is open, follow the daemon's queue. The window process ends on close.
   setInterval(function () { if (document.visibilityState === 'visible') refresh(); }, 1500);
+  setInterval(pollGame, 3000);
+  setTimeout(pollGame, 300);
 })();
 </script>
 </body>
