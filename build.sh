@@ -13,7 +13,23 @@ cp -r frontend/* dist/
 
 # Odstraníme nežádoucí soubory (markdowny, zálohy, skryté soubory), které na Cloudflare nepatří
 find dist -name "*.md" -type f -delete
+find dist -name "dev-server.py" -type f -delete
 find dist -name "*.bak" -type f -delete
 find dist -name ".DS_Store" -type f -delete
+
+# Vlastní instance: nastav v Cloudflare proměnné prostředí a config.js ve forku
+# neupravuj (jinak by se při "Sync fork" hádal s aktualizacemi).
+# Bez proměnných zůstane config.js tak, jak je v repu.
+set_value() {  # klíč v config.js, hodnota
+  [ -n "$2" ] || return 0
+  sed -i "s|^\(  $1: \)\"[^\"]*\"|\1\"$2\"|" dist/js/config.js
+}
+storage="${R2_ENDPOINT:-}"
+storage="${storage#*://}"
+set_value domain "${DOMAIN:-}"
+set_value apiUrl "${API_DOMAIN:+https://$API_DOMAIN}"
+set_value storageHost "${storage%%/*}"
+set_value discordClientId "${DISCORD_CLIENT_ID:-}"
+set_value defaultLanguage "${DEFAULT_LANGUAGE:-}"
 
 echo "Build hotový! Výstupní složka 'dist' je připravena."

@@ -11,6 +11,7 @@ Bot je na backendu nezávislý. Má vlastní `bot/.env`, může běžet na jiné
 | Soubor | Co dělá |
 |---|---|
 | `bot.py` | Připojení k Discordu, reakce na události, příkaz `/clipshare` |
+| `clipshare.png` | Emoji, které si bot při startu sám nahraje do své aplikace (když ho tam nemá) |
 | `reporter.py` | Sestavení JSONu (voice, členové) a odesílání na backend s limitem 15 s |
 | `config.py` | Načtení `bot/.env` |
 | `make_token.py` | Vygeneruje tajný klíč bota a jeho otisk pro backend |

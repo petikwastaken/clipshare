@@ -7,7 +7,7 @@
 // Mapování v Developer Portalu (Activities → URL Mappings) musí odpovídat
 // hodnotám v js/config.js:
 //   /backend → host z config.apiUrl          (např. api.clipshare.tech)
-//   /r2      → config.storageHost            (host úložiště, např. R2)
+//   /s3      → config.storageHost            (host úložiště, např. R2)
 //   /        → config.domain                 (kořen vždy poslední)
 "use strict";
 
@@ -19,7 +19,7 @@ window.CLIPSHARE_ACTIVITY = location.hostname.endsWith(".discordsays.com");
   const cfg = window.CLIPSHARE_CONFIG;
   const MAPPINGS = [
     { prefix: "/backend", host: new URL(cfg.apiUrl).host },
-    { prefix: "/r2", host: cfg.storageHost },
+    { prefix: "/s3", host: cfg.storageHost },
     { prefix: "", host: cfg.domain },
   ];
 

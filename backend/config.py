@@ -171,6 +171,7 @@ S3_ENDPOINT = os.environ["R2_ENDPOINT"]
 S3_ACCESS_KEY = os.environ["R2_ACCESS_KEY"]
 S3_SECRET_KEY = os.environ["R2_SECRET_KEY"]
 S3_BUCKET = os.environ["R2_BUCKET"]
+S3_REGION=os.environ.get("S3_REGION", "auto")
 
 # Speciální konfigurace pro R2: vynucení AWS v4 signatury,
 # která je potřeba pro správné fungování presigned URL.
@@ -185,7 +186,7 @@ s3_client = boto3.client(
     endpoint_url=S3_ENDPOINT,
     aws_access_key_id=S3_ACCESS_KEY,
     aws_secret_access_key=S3_SECRET_KEY,
-    region_name="auto",  # důležité při používání Cloudflare R2
+    region_name=S3_REGION,
     config=r2_config
 )
 

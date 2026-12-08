@@ -1,0 +1,10 @@
+// Web na Cloudflare Workers (jen statické soubory). Build command: bash build.sh
+// "name" se musí shodovat s názvem projektu v Cloudflare dashboardu.
+{
+  "name": "clipshare",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page"
+  }
+}

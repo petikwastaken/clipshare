@@ -17,6 +17,7 @@ Podrobný popis návrhu je v README.md.
 """
 
 import logging
+from pathlib import Path
 
 import discord
 from discord import app_commands
@@ -44,6 +45,9 @@ intents.presences = True
 
 GUILD = discord.Object(id=config.DISCORD_GUILD_ID)
 
+# Obrázek emoji, které si bot sám nahraje do své aplikace.
+EMOJI_FILE = Path(__file__).with_name("clipshare.png")
+
 
 class ClipshareBot(discord.Client):
     def __init__(self):
@@ -51,10 +55,24 @@ class ClipshareBot(discord.Client):
         # Strom slash příkazů (/clipshare).
         self.tree = app_commands.CommandTree(self)
         self.backend = Backend(self)
+        self.emoji = ""  # "<:clipshare:ID> ", doplní load_emoji()
+
+    async def load_emoji(self):
+        """Emoji aplikace může použít jen její vlastní bot, takže ID má každá
+        instance jiné. Najde se podle jména, a když chybí, bot ho nahraje."""
+        try:
+            emojis = await self.fetch_application_emojis()
+            emoji = next((e for e in emojis if e.name == "clipshare"), None)
+            if emoji is None:
+                emoji = await self.create_application_emoji(name="clipshare", image=EMOJI_FILE.read_bytes())
+            self.emoji = f"{emoji} "
+        except (discord.HTTPException, OSError) as error:
+            log.warning("Emoji clipshare se nepodařilo připravit, zprávy budou bez něj: %s", error)
 
     async def setup_hook(self):
         """Proběhne jednou po přihlášení, ještě před on_ready."""
         await self.backend.start()
+        await self.load_emoji()
 
         # Zaregistruje příkazy na náš server. Stačí při každém startu,
         # Discord si změny sám porovná.
@@ -233,7 +251,7 @@ async def clipshare_command(interaction: discord.Interaction):
         "a pošli kamarádům odkaz."
     )
     if stats and isinstance(stats.get("clips"), int):
-        description += f"\n\n<:clipshare:1575953056334483587> Na Clipshare už {clips_text(stats['clips'])}."
+        description += f"\n\n{bot.emoji}Na Clipshare už {clips_text(stats['clips'])}."
 
     embed = discord.Embed(
         title="Clipshare",

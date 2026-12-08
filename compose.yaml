@@ -1,9 +1,9 @@
 # Clipshare – production stack. Guide: docs/DEPLOYMENT.md
 # Settings come from .env next to this file (created by ./setup.sh).
 #
+# The website is not part of this stack: it is hosted on Cloudflare (see the guide).
 # backend and tunnel always run. COMPOSE_PROFILES in .env adds the rest:
 #   db   bundled PostgreSQL (leave out if DATABASE_URL points elsewhere)
-#   web  frontend served by nginx (leave out if you host it elsewhere, e.g. Cloudflare Pages)
 #   bot  Discord bot (automatic tagging)
 name: clipshare
 
@@ -23,6 +23,7 @@ services:
       R2_ACCESS_KEY: ${R2_ACCESS_KEY:?R2_ACCESS_KEY is missing in .env}
       R2_SECRET_KEY: ${R2_SECRET_KEY:?R2_SECRET_KEY is missing in .env}
       R2_BUCKET: ${R2_BUCKET:?R2_BUCKET is missing in .env}
+      S3_REGION: ${S3_REGION:-auto}
       FRONTEND_URL: ${FRONTEND_URL:-https://${DOMAIN:-}}
       SPA_REDIRECT_URL: ${SPA_REDIRECT_URL:-https://${DOMAIN:-}}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://${API_DOMAIN:-}}
@@ -32,6 +33,20 @@ services:
       EMBED_PRESIGN_TTL: ${EMBED_PRESIGN_TTL:-604800}
       EMBED_ACCENT_COLOR_PUBLIC: ${EMBED_ACCENT_COLOR_PUBLIC:-0xF2EA00}
       EMBED_ACCENT_COLOR_PRIVATE: ${EMBED_ACCENT_COLOR_PRIVATE:-0xF2EA00}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # applies new files from deploy/updates/ and exits; the backend waits for it
+  migrate:
+    image: postgres:18
+    restart: "no"
+    command: ["sh", "/migrate.sh"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://clipshare:${POSTGRES_PASSWORD:-}@db:5432/clipshare}
+    volumes:
+      - ./deploy/migrate.sh:/migrate.sh:ro
+      - ./deploy/updates:/updates:ro
     depends_on:
       db:
         condition: service_healthy
@@ -65,20 +80,6 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
-
-  web:
-    profiles: [web]
-    build:
-      context: .
-      dockerfile: deploy/web.Dockerfile
-    restart: unless-stopped
-    # written into js/config.js at container start
-    environment:
-      DOMAIN: ${DOMAIN:-}
-      API_DOMAIN: ${API_DOMAIN:-}
-      R2_ENDPOINT: ${R2_ENDPOINT:-}
-      DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:-}
-      DEFAULT_LANGUAGE: ${DEFAULT_LANGUAGE:-en}
 
   bot:
     profiles: [bot]

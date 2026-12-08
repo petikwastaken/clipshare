@@ -16,47 +16,124 @@ if ! command -v docker >/dev/null; then
 fi
 docker compose version >/dev/null 2>&1 || die "the Docker Compose plugin is missing"
 
-# ask VARIABLE "question" [regex] [default]
-ask() {
-  local value
-  while true; do
-    read -rp "$2${4:+ [$4]}: " value || die "no input"
-    value=$(printf %s "${value:-${4:-}}" | tr -d '[:space:]')
-    if [[ $value =~ ${3:-.} && $value != *[\'\$\\]* ]]; then break; fi
-    echo "  That does not look right, try again."
-  done
-  printf -v "$1" %s "$value"
-}
-
 random_hex() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
 
 if [ -f .env ]; then
   echo ".env already exists, keeping it. (Delete it to answer the questions again.)"
 else
-  echo
-  echo "Answer a few questions. docs/DEPLOYMENT.md explains where to find each value."
-  echo
   host='^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'
   id='^[0-9]{17,20}$'
-  ask DOMAIN "Domain for the website (e.g. example.com)" "$host"
-  ask API_DOMAIN "Domain for the API" "$host" "api.$DOMAIN"
-  ask DISCORD_CLIENT_ID "Discord Client ID" "$id"
-  ask DISCORD_CLIENT_SECRET "Discord Client Secret"
-  ask ADMIN_UID "Your Discord user ID" "$id"
-  ask R2_ENDPOINT "R2 S3 endpoint (https://<account-id>.r2.cloudflarestorage.com)" '^https://[A-Za-z0-9.-]+/?$'
-  ask R2_ACCESS_KEY "R2 Access Key ID"
-  ask R2_SECRET_KEY "R2 Secret Access Key"
-  ask R2_BUCKET "R2 bucket name" '' clipshare
-  ask TUNNEL_TOKEN "Cloudflare Tunnel token" '^[A-Za-z0-9_=-]{40,}$'
-  ask DEFAULT_LANGUAGE "Default language (en/cs)" '^(en|cs)$' en
-  ask EMBED_TIMEZONE "Time zone" '^[A-Za-z_]+(/[A-Za-z0-9_+-]+)*$' "$(timedatectl show -p Timezone --value 2>/dev/null || echo UTC)"
+  yesno='^[YyNn]$'
+  steps=(DOMAIN API_DOMAIN DISCORD_CLIENT_ID DISCORD_CLIENT_SECRET ADMIN_UID
+    R2_ENDPOINT R2_ACCESS_KEY R2_SECRET_KEY R2_BUCKET S3_REGION TUNNEL_TOKEN
+    DEFAULT_LANGUAGE EMBED_TIMEZONE BOT DISCORD_BOT_TOKEN DISCORD_GUILD_ID)
+  for name in "${steps[@]}"; do printf -v "$name" %s ""; done
 
-  profiles=db,web
+  # question VARIABLE: sets prompt, pattern and fallback
+  question() {
+    pattern=. fallback=""
+    case $1 in
+      DOMAIN) prompt="Domain for the website (e.g. example.com)" pattern=$host ;;
+      API_DOMAIN) prompt="Domain for the API" pattern=$host fallback="api.$DOMAIN" ;;
+      DISCORD_CLIENT_ID) prompt="Discord Client ID" pattern=$id ;;
+      DISCORD_CLIENT_SECRET) prompt="Discord Client Secret" ;;
+      ADMIN_UID) prompt="Your Discord user ID" pattern=$id ;;
+      R2_ENDPOINT) prompt="Storage S3 endpoint (e.g. https://s3.eu-central-003.backblazeb2.com)" pattern='^https://[A-Za-z0-9.-]+/?$' ;;
+      R2_ACCESS_KEY) prompt="Storage access key ID (Backblaze: keyID)" ;;
+      R2_SECRET_KEY) prompt="Storage secret key (Backblaze: applicationKey)" ;;
+      R2_BUCKET) prompt="Storage bucket name" fallback=clipshare ;;
+      S3_REGION) prompt="Storage region (R2: auto)" pattern='^[a-z0-9-]+$' fallback=auto
+        # Backblaze has the region in the endpoint: s3.<region>.backblazeb2.com
+        if [[ $R2_ENDPOINT =~ ^https://s3\.([a-z0-9-]+)\.backblazeb2\.com ]]; then fallback=${BASH_REMATCH[1]}; fi ;;
+      TUNNEL_TOKEN) prompt="Cloudflare Tunnel token" pattern='^[A-Za-z0-9_=-]{40,}$' ;;
+      DEFAULT_LANGUAGE) prompt="Default language (en/cs)" pattern='^(en|cs)$' fallback=en ;;
+      EMBED_TIMEZONE) prompt="Time zone" pattern='^[A-Za-z_]+(/[A-Za-z0-9_+-]+)*$'
+        fallback=$(timedatectl show -p Timezone --value 2>/dev/null || echo UTC) ;;
+      BOT) prompt="Enable the Discord bot for automatic tagging? (y/n)" pattern=$yesno fallback=n ;;
+      DISCORD_BOT_TOKEN) prompt="Discord bot token (Developer Portal -> Bot -> Reset Token)" pattern='^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$' ;;
+      DISCORD_GUILD_ID) prompt="Discord server ID" pattern=$id ;;
+    esac
+  }
+
+  # the bot questions apply only when the bot is enabled
+  applies() { [[ $1 != DISCORD_BOT_TOKEN && $1 != DISCORD_GUILD_ID || $BOT == [Yy] ]]; }
+
+  # shown VARIABLE: its value, with secrets shortened
+  shown() {
+    local value=${!1}
+    case $1 in
+      *SECRET*|*TOKEN*|*_KEY) [ -z "$value" ] || value="${value:0:4}... (${#value} characters)" ;;
+    esac
+    printf %s "$value"
+  }
+
+  # ask VARIABLE: returns 1 if the user wants to go back
+  ask() {
+    local value hint
+    question "$1"
+    if [ -n "${!1}" ]; then
+      fallback=${!1} hint=$(shown "$1")
+    else
+      hint=$fallback
+    fi
+    while true; do
+      read -rp "$prompt${hint:+ [$hint]}: " value || die "no input"
+      value=$(printf %s "$value" | tr -d '[:space:]')
+      [ "$value" != "<" ] || return 1
+      value=${value:-$fallback}
+      if [[ $value =~ $pattern && $value != *[\'\$\\]* ]]; then break; fi
+      echo "  That does not look right, try again."
+    done
+    printf -v "$1" %s "$value"
+  }
+
+  echo
+  echo "Answer a few questions. docs/DEPLOYMENT.md explains where to find each value."
+  echo "Enter keeps the value in [brackets]. Type < to go back one question."
+  echo
+
+  i=0
+  while [ $i -lt ${#steps[@]} ]; do
+    if ! applies "${steps[i]}"; then i=$((i + 1)); continue; fi
+    if ask "${steps[i]}"; then
+      i=$((i + 1))
+    else
+      while [ $i -gt 0 ]; do
+        i=$((i - 1))
+        if applies "${steps[i]}"; then break; fi
+      done
+    fi
+  done
+
+  while true; do
+    echo
+    echo "These settings will be written to .env:"
+    for i in "${!steps[@]}"; do
+      applies "${steps[i]}" || continue
+      printf '  %2d) %-22s %s\n' $((i + 1)) "${steps[i]}" "$(shown "${steps[i]}")"
+    done
+    echo "Passwords and keys between the services are generated for you."
+    echo
+    read -rp "Write .env? y = yes, number = change that value, q = quit: " answer || die "no input"
+    case $answer in
+      [Yy]) break ;;
+      [Qq]) echo "Nothing written."; exit 0 ;;
+      *)
+        [[ $answer =~ ^[1-9][0-9]?$ ]] && [ "$answer" -le ${#steps[@]} ] || continue
+        applies "${steps[answer - 1]}" || continue
+        ask "${steps[answer - 1]}" || continue
+        # enabling the bot makes two more values necessary
+        for name in "${steps[@]}"; do
+          if applies "$name" && [ -z "${!name}" ]; then
+            until ask "$name"; do echo "  This value is needed."; done
+          fi
+        done ;;
+    esac
+  done
+
+  profiles=db
   bot_lines=""
-  read -rp "Enable the Discord bot for automatic tagging? [y/N] " answer
-  if [[ ${answer:-n} =~ ^[Yy] ]]; then
-    ask DISCORD_BOT_TOKEN "Discord bot token"
-    ask DISCORD_GUILD_ID "Discord server ID" "$id"
+  if [[ $BOT == [Yy] ]]; then
     token=$(random_hex 32)
     hash=$(printf %s "$token" | sha256sum | cut -d' ' -f1)
     profiles=$profiles,bot
@@ -84,6 +161,7 @@ R2_ENDPOINT=${R2_ENDPOINT%/}
 R2_ACCESS_KEY='$R2_ACCESS_KEY'
 R2_SECRET_KEY='$R2_SECRET_KEY'
 R2_BUCKET=$R2_BUCKET
+S3_REGION=$S3_REGION
 
 TUNNEL_TOKEN=$TUNNEL_TOKEN
 POSTGRES_PASSWORD=$(random_hex 24)
@@ -108,20 +186,28 @@ for _ in $(seq 30); do
   sleep 3
 done
 
-domain=$(sed -n 's/^DOMAIN=//p' .env)
-api=$(sed -n 's/^API_DOMAIN=//p' .env)
+value() { sed -n "s/^$1=//p" .env; }
+domain=$(value DOMAIN)
+api=$(value API_DOMAIN)
 echo
 if [ $healthy = yes ]; then
-  echo "Clipshare is running."
+  echo "The backend is running."
 else
-  echo "The backend is not healthy. Check the database and R2 values, then: docker compose logs backend"
+  echo "The backend is not healthy. Check the database and storage values, then: docker compose logs backend"
 fi
 cat <<NEXT
 
-Last step, in your Cloudflare Tunnel add two public hostnames:
-  ${api:-api.example.com}  ->  HTTP  backend:8080
-  ${domain:-example.com}  ->  HTTP  web:80
+1. In your Cloudflare Tunnel add this public hostname:
+     ${api:-api.example.com}  ->  HTTP  backend:8080
 
-Then open https://${domain:-example.com} and sign in with Discord.
+2. Put the website on Cloudflare (docs/DEPLOYMENT.md, step 6).
+   Paste these as its environment variables, none of them is secret:
+
+DOMAIN=${domain:-example.com}
+API_DOMAIN=${api:-api.example.com}
+R2_ENDPOINT=$(value R2_ENDPOINT)
+DISCORD_CLIENT_ID=$(value DISCORD_CLIENT_ID)
+DEFAULT_LANGUAGE=$(value DEFAULT_LANGUAGE)
+
 NEXT
 [ $healthy = yes ]
