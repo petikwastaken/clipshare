@@ -1,0 +1,8 @@
+*
+!frontend
+!deploy/nginx.conf
+!deploy/web-config.sh
+frontend/dev-server.py
+frontend/**/*.md
+frontend/*.md
+**/*.bak

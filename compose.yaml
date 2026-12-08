@@ -1,0 +1,97 @@
+# Clipshare – production stack. Guide: docs/DEPLOYMENT.md
+# Settings come from .env next to this file (created by ./setup.sh).
+#
+# backend and tunnel always run. COMPOSE_PROFILES in .env adds the rest:
+#   db   bundled PostgreSQL (leave out if DATABASE_URL points elsewhere)
+#   web  frontend served by nginx (leave out if you host it elsewhere, e.g. Cloudflare Pages)
+#   bot  Discord bot (automatic tagging)
+name: clipshare
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    # Listed one by one so the backend never receives the bot's secrets.
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://clipshare:${POSTGRES_PASSWORD:-}@db:5432/clipshare}
+      DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:?DISCORD_CLIENT_ID is missing in .env}
+      DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET:?DISCORD_CLIENT_SECRET is missing in .env}
+      ADMIN_UID: ${ADMIN_UID:?ADMIN_UID is missing in .env}
+      R2_ENDPOINT: ${R2_ENDPOINT:?R2_ENDPOINT is missing in .env}
+      R2_ACCESS_KEY: ${R2_ACCESS_KEY:?R2_ACCESS_KEY is missing in .env}
+      R2_SECRET_KEY: ${R2_SECRET_KEY:?R2_SECRET_KEY is missing in .env}
+      R2_BUCKET: ${R2_BUCKET:?R2_BUCKET is missing in .env}
+      FRONTEND_URL: ${FRONTEND_URL:-https://${DOMAIN:-}}
+      SPA_REDIRECT_URL: ${SPA_REDIRECT_URL:-https://${DOMAIN:-}}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://${API_DOMAIN:-}}
+      REDIRECT_URI: ${REDIRECT_URI:-https://${API_DOMAIN:-}/callback}
+      BOT_API_TOKEN_HASH: ${BOT_API_TOKEN_HASH:-}
+      EMBED_TIMEZONE: ${EMBED_TIMEZONE:-Europe/Prague}
+      EMBED_PRESIGN_TTL: ${EMBED_PRESIGN_TTL:-604800}
+      EMBED_ACCENT_COLOR_PUBLIC: ${EMBED_ACCENT_COLOR_PUBLIC:-0xF2EA00}
+      EMBED_ACCENT_COLOR_PRIVATE: ${EMBED_ACCENT_COLOR_PRIVATE:-0xF2EA00}
+    depends_on:
+      db:
+        condition: service_healthy
+        required: false
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run
+    restart: unless-stopped
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?TUNNEL_TOKEN is missing in .env}
+    depends_on:
+      - backend
+
+  db:
+    profiles: [db]
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: clipshare
+      POSTGRES_DB: clipshare
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      ADMIN_UID: ${ADMIN_UID:-}
+    volumes:
+      - db-data:/var/lib/postgresql
+      # runs only when the database is created for the first time
+      - ./deploy/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # over TCP: the temporary server used during initialization does not listen there
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "clipshare"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  web:
+    profiles: [web]
+    build:
+      context: .
+      dockerfile: deploy/web.Dockerfile
+    restart: unless-stopped
+    # written into js/config.js at container start
+    environment:
+      DOMAIN: ${DOMAIN:-}
+      API_DOMAIN: ${API_DOMAIN:-}
+      R2_ENDPOINT: ${R2_ENDPOINT:-}
+      DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:-}
+      DEFAULT_LANGUAGE: ${DEFAULT_LANGUAGE:-en}
+
+  bot:
+    profiles: [bot]
+    build:
+      context: .
+      dockerfile: deploy/bot.Dockerfile
+    restart: unless-stopped
+    environment:
+      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:-}
+      DISCORD_GUILD_ID: ${DISCORD_GUILD_ID:-}
+      BOT_API_TOKEN: ${BOT_API_TOKEN:-}
+      BOT_BACKEND_URL: ${BOT_BACKEND_URL:-https://${API_DOMAIN:-}}
+      CLIPSHARE_URL: ${FRONTEND_URL:-https://${DOMAIN:-}}
+
+volumes:
+  db-data:

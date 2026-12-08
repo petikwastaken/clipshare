@@ -1,34 +1,18 @@
-# Nasazení backendu (Docker + Cloudflare Tunnel)
+# Soubory pro Docker
 
-Frontend běží na Cloudflare Pages. V Dockeru je jen **backend** a **cloudflared** (tunnel).
-Databáze je externí (Azure Postgres), videa a náhledy v R2. Díky tunelu jde stejný stack pustit
-kdekoli s Dockerem a odchozím internetem – bez veřejné IP, otevřených portů, routeru a origin certifikátu.
+Návod pro uživatele je v [`docs/DEPLOYMENT.md`](../docs/DEPLOYMENT.md). Stack popisuje `compose.yaml` v kořeni repa.
 
-## Jednorázově v Cloudflare
-1. Zero Trust → Networks → Tunnels → Create tunnel (Cloudflared) → zkopíruj **token**.
-2. Public hostname: `api.clipshare.tech` → Service **HTTP** `backend:8080`.
-   (Starý A záznam na domácí IP smaž, tunnel si vytvoří vlastní CNAME.)
-3. Do kořenového `.env` přidej `TUNNEL_TOKEN=…` a produkční URL (FRONTEND_URL, SPA_REDIRECT_URL, PUBLIC_BASE_URL, REDIRECT_URI).
+## Naše instance (Pages + Azure Postgres)
+V `.env` nech `COMPOSE_PROFILES` bez `db` a `web` (stačí prázdné, nebo `bot`). Pak běží jen backend a tunel.
+S profilem `bot` patří `DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID` a `BOT_API_TOKEN` do kořenového `.env` (Docker nečte `bot/.env`).
 
-## Spuštění
-```bash
-cd deploy
-docker compose --env-file ../.env up -d --build
-docker compose logs -f
-```
-Ověření: `https://api.clipshare.tech/health` (200 = DB i R2 jedou, 503 = jedno z nich ne).
+- Spuštění / aktualizace z kořene repa: `git pull && docker compose up -d --build`
+- `.env`: `DATABASE_URL` (Azure), `FRONTEND_URL`, `SPA_REDIRECT_URL`, `PUBLIC_BASE_URL`, `REDIRECT_URI`, `TUNNEL_TOKEN` a ostatní jako dřív.
+- Tunel: `api.clipshare.tech` → **HTTP** `backend:8080`.
+- Firewall Azure databáze musí pustit IP serveru.
+- Stejný `TUNNEL_TOKEN` na dvou strojích naráz rozdělí provoz mezi oba.
+- Ověření: `https://api.clipshare.tech/health` (200 = DB i R2 jedou).
 
 ## Databáze
-- `DATABASE_URL` míří na Azure Postgres. **Firewall databáze musí pustit IP stroje, kde kontejner běží**
-  (při přesunu na jiný server ji přidej, jinak spojení vyprší).
-- `initdb/schema.sql` je jen schéma pro novou prázdnou DB (`psql "$DATABASE_URL" -f initdb/schema.sql`).
-  Do `users` je potřeba vložit aspoň jednoho uživatele: `INSERT INTO users (discord_uid) VALUES ('TVOJE_DISCORD_ID');`
-
-## Provoz
-```bash
-git pull && docker compose --env-file ../.env up -d --build     # aktualizace
-docker compose logs -f backend
-```
-Stejný `TUNNEL_TOKEN` jde pustit na víc strojích naráz – Cloudflare provoz rozdělí (záložní běh zdarma).
-
-Zbytky po starém řešení (`Caddyfile`, `certs/`) už nejsou potřeba, můžeš je smazat.
+`initdb/` se spustí jen při prvním vytvoření přibalené DB (`schema.sql`, pak `zz-admin.sh` přidá `ADMIN_UID`).
+Externí DB: `psql "$DATABASE_URL" -f deploy/initdb/schema.sql`.

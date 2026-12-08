@@ -1,5 +1,5 @@
 # Clipshare backend – produkční image.
-# Build z kořene repa:  docker build -f deploy/Dockerfile -t clipshare-backend .
+# Build z kořene repa:  docker compose build backend
 # Kód v backend/ se nijak neupravuje; gunicorn si importuje `backend:app`
 # (blok `if __name__ == "__main__"` s debug=True se v kontejneru nespouští).
 FROM python:3.12-slim

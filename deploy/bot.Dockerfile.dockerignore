@@ -1,0 +1,6 @@
+# Only the bot's code goes into the image, never secrets
+*
+!bot
+bot/.env
+bot/.venv
+**/__pycache__

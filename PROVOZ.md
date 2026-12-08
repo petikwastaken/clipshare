@@ -13,7 +13,7 @@
 |---|---|---|
 | **1. Lokální vývoj** | `python backend.py` v `backend/` (port 5000) a `python3 dev-server.py` ve `frontend/`. Vše na `127.0.0.1` (ne `localhost`, cookie je SameSite=Lax). | Lokální URL (blok „Lokální vývoj“ v `.env.example`). |
 | **2. Dev s doménou** | `./dev.sh` (backend na 8080 + `cloudflared` s tokenem z `.env`). Frontend je na `clipshare.tech`. | Produkční URL + `TUNNEL_TOKEN`. |
-| **3. Produkce (Docker)** | `cd deploy && docker compose --env-file ../.env up -d --build` | Produkční URL + `TUNNEL_TOKEN`. |
+| **3. Produkce (Docker)** | `docker compose up -d --build` v kořeni repa | Produkční URL + `TUNNEL_TOKEN`. |
 
 ## Cloudflare Tunnel – nastavení služby
 V Zero Trust u hostname `api.clipshare.tech` je jen **jedna** služba, proto se musí měnit podle režimu:
