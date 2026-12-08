@@ -814,6 +814,17 @@ dialog.modal.modal-sm { width: min(480px, calc(100% - 32px)); }
 .cp:fullscreen .cp-stage, .cp.is-fs .cp-stage { flex: 1 1 auto; min-height: 0; max-height: none !important; aspect-ratio: auto; }
 .cp:fullscreen .cp-stage video, .cp.is-fs .cp-stage video { object-fit: contain; }
 /* Activity: pseudo celá obrazovka u přehrávače bez vlastního cíle */
+/* Celá obrazovka: ovládání je průhledné přes video (to je tak větší) a po chvíli zajede dolů */
+.cp.is-fs:not(.is-pfs) { position: relative; }
+.cp.is-fs .cp-controls {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 3;
+  padding: 28px max(var(--space-3), env(safe-area-inset-right)) calc(var(--space-2) + env(safe-area-inset-bottom)) max(var(--space-3), env(safe-area-inset-left));
+  background: linear-gradient(to top, rgba(0, 0, 0, .72), transparent);
+  transition: opacity 250ms var(--ease-out), transform 250ms var(--ease-out);
+}
+.cp.is-fs.is-idle .cp-controls { opacity: 0; transform: translateY(100%); pointer-events: none; }
+.cp.is-fs.is-idle { cursor: none; }
+@media (prefers-reduced-motion: reduce) { .cp.is-fs .cp-controls { transition: opacity 150ms linear; } .cp.is-fs.is-idle .cp-controls { transform: none; } }
 .cp.is-pfs { position: fixed; inset: 0; z-index: 1000; background: #000; }
 
 /* Detail klipu na celé obrazovce: video přes celou plochu, info o klipu se vysune u pravého okraje. */
@@ -1215,16 +1226,6 @@ dialog:not(.is-multi) .up-tabs { border-right-width: 0; }
   .cp-editable .cp-timeline { height: 48px; }
   /* Hlasitost na telefonu řeší tlačítka telefonu */
   .cp-mute, .cp-volume { display: none; }
-  /* Celá obrazovka: ovládání je průhledné přes video (to je tak větší) a samo mizí */
-  .cp.is-fs:not(.is-pfs) { position: relative; }
-  .cp.is-fs .cp-controls {
-    position: absolute; left: 0; right: 0; bottom: 0; z-index: 3;
-    padding: 28px max(var(--space-3), env(safe-area-inset-right)) calc(var(--space-2) + env(safe-area-inset-bottom)) max(var(--space-3), env(safe-area-inset-left));
-    background: linear-gradient(to top, rgba(0, 0, 0, .72), transparent);
-    transition: opacity 250ms var(--ease-out);
-  }
-  .cp.is-fs.is-idle .cp-controls { opacity: 0; pointer-events: none; }
-  .cp.is-fs.is-idle { cursor: none; }
 }
 /* Telefon: detail a úprava klipu přes celou obrazovku, video od kraje ke kraji */
 @media (max-width: 600px) {

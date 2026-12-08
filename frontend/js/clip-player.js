@@ -411,21 +411,25 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
     }, true);
   }
 
-  // Dotyk + celá obrazovka: ovládání je průhledné přes video a po 3 s bez doteku zmizí.
-  // První klepnutí na skryté ovládání ho jen ukáže (video nezastaví).
-  const coarse = matchMedia("(pointer: coarse)");
+  // Celá obrazovka: ovládání je průhledné přes video a po 3 s bez pohybu myši / doteku zajede dolů.
+  // Na dotyku první klepnutí na skryté ovládání ho jen ukáže (video nezastaví).
   let idleT = 0;
   let revealOnly = false;
   function wake() {
     clearTimeout(idleT);
     wrap.classList.remove("is-idle");
-    if (coarse.matches && wrap.classList.contains("is-fs") && !video.paused && speedPop.hidden) {
-      idleT = setTimeout(() => wrap.classList.add("is-idle"), 3000);
+    if (wrap.classList.contains("is-fs") && !video.paused && speedPop.hidden) {
+      idleT = setTimeout(() => {
+        if (controls.matches(":hover") || controls.contains(document.activeElement)) wake(); // myš je nad ovládáním
+        else wrap.classList.add("is-idle");
+      }, 3000);
     }
   }
   document.addEventListener("fullscreenchange", wake);
   video.addEventListener("play", wake);
   video.addEventListener("pause", wake);
+  wrap.addEventListener("pointermove", wake);
+  wrap.addEventListener("keydown", wake, true);
   wrap.addEventListener("pointerdown", (e) => {
     revealOnly = e.pointerType === "touch" && wrap.classList.contains("is-idle");
     wake();
