@@ -35,10 +35,10 @@ else
     case $1 in
       DOMAIN) prompt="Domain for the website (e.g. example.com)" pattern=$host ;;
       API_DOMAIN) prompt="Domain for the API" pattern=$host fallback="api.$DOMAIN" ;;
-      DISCORD_CLIENT_ID) prompt="Discord Client ID" pattern=$id ;;
-      DISCORD_CLIENT_SECRET) prompt="Discord Client Secret" ;;
+      DISCORD_CLIENT_ID) prompt="Discord Application Client ID (Developer Portal -> OAuth2)" pattern=$id ;;
+      DISCORD_CLIENT_SECRET) prompt="Discord Client Secret (Developer Portal -> OAuth2 -> Reset Secret)" ;;
       ADMIN_UID) prompt="Your Discord user ID" pattern=$id ;;
-      R2_ENDPOINT) prompt="Storage S3 endpoint (e.g. https://s3.eu-central-003.backblazeb2.com)" pattern='^https://[A-Za-z0-9.-]+/?$' ;;
+      R2_ENDPOINT) prompt="Storage S3 endpoint, without the bucket name (e.g. https://s3.eu-central-003.backblazeb2.com)" pattern='^https://[A-Za-z0-9.-]+/?$' ;;
       R2_ACCESS_KEY) prompt="Storage access key ID (Backblaze: keyID)" ;;
       R2_SECRET_KEY) prompt="Storage secret key (Backblaze: applicationKey)" ;;
       R2_BUCKET) prompt="Storage bucket name" fallback=clipshare ;;
@@ -89,7 +89,7 @@ else
 
   echo
   echo "Answer a few questions. docs/DEPLOYMENT.md explains where to find each value."
-  echo "Enter keeps the value in [brackets]. Type < to go back one question."
+  echo "A value in [brackets] is a suggestion: press Enter to accept it. Type < to go back one question."
   echo
 
   i=0

@@ -8,6 +8,7 @@
 // hodnotám v js/config.js:
 //   /backend → host z config.apiUrl          (např. api.clipshare.tech)
 //   /s3      → config.storageHost            (host úložiště, např. R2)
+//   /games   → host z config.discordGamesUrl (proxy seznamu her pro tagy)
 //   /        → config.domain                 (kořen vždy poslední)
 "use strict";
 
@@ -20,6 +21,7 @@ window.CLIPSHARE_ACTIVITY = location.hostname.endsWith(".discordsays.com");
   const MAPPINGS = [
     { prefix: "/backend", host: new URL(cfg.apiUrl).host },
     { prefix: "/s3", host: cfg.storageHost },
+    { prefix: "/games", host: new URL(cfg.discordGamesUrl).host },
     { prefix: "", host: cfg.domain },
   ];
 
