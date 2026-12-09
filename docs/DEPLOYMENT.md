@@ -14,7 +14,7 @@ You do **not** need a public IP, port forwarding or TLS certificates.
 
 The examples use `example.com` for the website and `api.example.com` for the API. Both must be under the same domain, otherwise sign-in will not work. On a subdomain, use for example `clips.example.com` and `clips-api.example.com`.
 
-Keep a text file open while you go: steps 1–3 give you the values the script asks for.
+**How to work through this:** do steps 1–3 one platform at a time, and after each one write the values into a text file (Notepad is fine). Do not type anything into the server yet. In step 4 you then just copy from your notes. The script asks for everything in one go, so nothing is lost between platforms.
 
 ## 1. Discord application
 
@@ -40,7 +40,9 @@ Keep a text file open while you go: steps 1–3 give you the values the script a
 
 <img src="images/discord-installation.png" alt="Installation page with scopes and the View Channels permission" width="800">
 
-3. Right-click your server → **Copy Server ID**. Write it down.
+3. Right-click your server → **Copy Server ID** (needs Developer Mode, see above). Write it down. The bot works on exactly one server, the one with this ID. It leaves every other server it is added to, so tagging cannot leak into servers you did not choose.
+
+**Public Bot** (**Bot** page): the screenshot above has it enabled, which is recommended. It is only a switch, there is no review or waiting. If you uncheck it, only you can add the bot. The bot leaves every server it does not belong to by itself, so leaving it on is safe.
 
 ## 2. Storage
 
@@ -48,31 +50,39 @@ Pick **one**: 2A Backblaze B2, 2B Cloudflare R2, or 2C your own server. At the e
 
 | `setup.sh` asks for | Name in `.env` | Backblaze B2 | Cloudflare R2 |
 |---|---|---|---|
-| Endpoint | `R2_ENDPOINT` | `https://` + the bucket's **Endpoint** | **S3 endpoint** of the token |
-| Access key ID | `R2_ACCESS_KEY` | **keyID** | **Access Key ID** |
-| Secret key | `R2_SECRET_KEY` | **applicationKey** | **Secret Access Key** |
-| Bucket name | `R2_BUCKET` | your bucket name | your bucket name |
+| Endpoint | `S3_ENDPOINT` | `https://` + the bucket's **Endpoint** | **S3 endpoint** of the token |
+| Access key ID | `S3_ACCESS_KEY` | **keyID** | **Access Key ID** |
+| Secret key | `S3_SECRET_KEY` | **applicationKey** | **Secret Access Key** |
+| Bucket name | `S3_BUCKET` | your bucket name | your bucket name |
 | Region | `S3_REGION` | the middle of the endpoint, e.g. `eu-central-003` | `auto` |
-
-The names start with `R2_` even when you use another provider.
 
 ### 2A. Backblaze B2
 
 Create a Backblaze account with B2 Cloud Storage. Add a payment method and set the spending caps to fit your usage.
 
-**Bucket.** **Buckets → Create a Bucket**. The name must be unique among all Backblaze users, so choose your own, for example `clips-yourname`. Files are **Private**, Object Lock **disabled**.
+#### Bucket
+
+**Buckets → Create a Bucket**. The name must be unique among all Backblaze users, so choose your own, for example `clips-yourname`. Files are **Private**, Object Lock **disabled**.
 
 <img src="images/b2-create-bucket.png" alt="Create a Bucket: private, object lock disabled" width="450">
 
-Note the **Endpoint** shown on the bucket, for example `s3.eu-central-003.backblazeb2.com`.
+After it is created, the **Buckets** list shows an **Endpoint** column with the address of your bucket, for example `s3.eu-central-003.backblazeb2.com`. This is the address Clipshare uses to reach your videos. You need it below, with `https://` in front.
 
-**Delete old versions.** On the bucket open **Lifecycle Settings** and choose **Keep only the last version of the file**. Without this, deleted clips stay stored and you keep paying for them.
+#### Delete old versions
+
+On the bucket open **Lifecycle Settings** and choose **Keep only the last version of the file**.
 
 <img src="images/b2-lifecycle.png" alt="Lifecycle Settings: keep only the last version of the file" width="450">
 
-**Application key.** **Application Keys → Add a New Application Key**: access to **your bucket only**, **Read and Write**, other fields empty.
+Why: Backblaze keeps old versions of files. Without this, deleted clips stay stored and you keep paying for them.
+
+#### Application key
+
+**Application Keys → Add a New Application Key**: access to **your bucket only**, **Read and Write**, other fields empty.
 
 <img src="images/b2-application-key.png" alt="Add Application Key: one bucket, read and write" width="450">
+
+Why: Clipshare gets a key that works only on this one bucket, so a leaked key cannot touch anything else in your account.
 
 After **Create New Key** you see this (your values will differ):
 
@@ -93,7 +103,11 @@ applicationKey:  K003xxxxxxxxxxxxxxxxxxxxxxxxxxx
 | Endpoint | `https://s3.eu-central-003.backblazeb2.com` |
 | Region | `eu-central-003` |
 
-**CORS rules.** The browser uploads straight to Backblaze, so the bucket must allow your website. The presets in the web page are not enough to rely on; set a custom rule with the Backblaze command line tool. On your server (or any Linux computer), with your website address and bucket name:
+#### CORS rules
+
+Open a terminal on any Linux computer. The easiest is your server: connect with SSH and stay in the folder you land in (the files are tiny).
+
+**First, create the rule file** and open it for editing:
 
 ```bash
 cat > cors.json <<'JSON'
@@ -108,20 +122,45 @@ cat > cors.json <<'JSON'
   }
 ]
 JSON
+nano cors.json
+```
+
+In `nano`, replace `https://example.com` with your website address (no slash at the end). Save with `Ctrl+O`, `Enter`, and exit with `Ctrl+X`.
+
+**Then download the Backblaze tool** (`b2`) into the same folder:
+
+```bash
 curl -fsSL -o b2 https://github.com/Backblaze/B2_Command_Line_Tool/releases/latest/download/b2-linux
 chmod +x b2
+```
+
+**Sign in.** Run this command **alone**, because it asks you questions:
+
+```bash
 ./b2 account authorize
+```
+
+It asks for **Backblaze application key ID** (type the keyID of the Master Application Key, see below) and then for the **application key** (the typing is hidden, that is normal). Press `Enter` after each. Afterwards it prints a block of JSON that contains your key in plain text. That is normal, but do not copy it anywhere or send it to anyone.
+
+**Apply the rule and sign out.** Replace `YOUR_BUCKET` with your bucket name:
+
+```bash
 ./b2 bucket update --cors-rules "$(cat cors.json)" YOUR_BUCKET
 ./b2 account clear
 ```
 
-What happens:
+Do not paste all the `b2` commands in one go: the lines after `authorize` would be typed into its questions.
 
-- `./b2 account authorize` asks for a key ID and an application key. Use the **Master Application Key** here, because the key you made for Clipshare may not change bucket settings. On the **Application Keys** page, **Generate New Master Application Key** shows it (once). This disables any previous master key.
-- `./b2 bucket update` sets the rule. Check it with `./b2 bucket get YOUR_BUCKET`: the output should contain `corsRules` with your website.
-- `./b2 account clear` forgets the master key on this computer.
+Why: videos go from the browser straight to Backblaze, not through your server. The browser only allows that when the bucket says your website may do it. That is the CORS rule. The presets in the Backblaze web page are not enough, so the rule is set with Backblaze's command line tool.
 
-Never put the master key into Clipshare. The **CORS Rules** window on the website now says that custom rules are in place; leave it as it is.
+What each command does:
+
+- `curl` and `chmod` download the Backblaze tool (`b2`) into the same folder and make it runnable.
+- `./b2 account authorize` logs you in. Use the **Master Application Key** here, because the key you made for Clipshare may not be allowed to change bucket settings. On the **Application Keys** page, **Generate New Master Application Key** shows it (once). This disables any previous master key.
+- `./b2 bucket update` sets the rule on your bucket. Check it with `./b2 bucket get YOUR_BUCKET`: the output should contain `corsRules` with your website.
+- `./b2 account clear` makes the tool forget the master key.
+
+Never put the master key into Clipshare. The **CORS Rules** window on the Backblaze website will now say that custom rules are in place; leave it as it is.
 
 ### 2B. Cloudflare R2
 
@@ -152,34 +191,50 @@ Any S3 compatible storage should work, but it has not been tested. It must be re
 The tunnel connects your server to Cloudflare, so you do not open any ports.
 
 1. Open the [Cloudflare dashboard](https://dash.cloudflare.com) and find **Tunnels** (under **Networking**, or in **Zero Trust → Networks**).
-2. **Create a tunnel** of type **Cloudflared** and name it `clipshare`.
-3. Cloudflare shows an install command. Copy only the **token**, the long string starting with `eyJ` at its end. Do not run the command, Clipshare starts the tunnel itself.
+2. **Create a tunnel** of type **Cloudflared** and give it a name, for example your domain.
+
+<img src="images/cf-tunnel-create.png" alt="Create a Tunnel: name" width="450">
+
+3. On the next page Cloudflare shows installation commands. **Do not run them**, Clipshare starts the tunnel itself. Under **Install as service** (or **Or, run tunnel**) press the copy button next to the command and paste it into your notes. Your **token** is the long string starting with `eyJ` at the end of it. (The page hides most of it, the copy button copies all of it.)
+
+<img src="images/cf-tunnel-token.png" alt="Tunnel page with the token command and the copy button" width="450">
+
+**Leave this browser tab open** and do not press **Continue** yet. Run the install in step 4 first. When the script has started the tunnel, **Connection Status** here changes to connected and you can press **Continue**. If you closed the page by mistake, open the tunnel from the list: the token is still there.
 
 ## 4. Install
 
-On the server, as root:
+On the server, as a user that can use `sudo`:
 
 ```bash
-apt update && apt install -y git
+sudo apt update
+sudo apt install -y git
 git clone https://github.com/petikwastaken/clipshare.git
 cd clipshare
-./setup.sh
+sudo ./setup.sh
 ```
 
-The script installs Docker if it is missing, asks for the values from steps 1–3 (type `<` to go back a question), shows a summary you can still change, generates the passwords, and starts everything: backend, database, tunnel and optionally the bot. It all starts again automatically after a reboot.
+The script installs Docker if it is missing, asks for the values from steps 1–3 (a value in `[brackets]` is a suggestion that Enter accepts, for example your time zone, which is detected from the server; type `<` to go back a question), shows a summary you can still change, generates the passwords, and starts everything: backend, database, tunnel and optionally the bot. It all starts again automatically after a reboot.
 
 ## 5. Point the API domain to the server
 
-Open your tunnel again and add a route of type **Published application** (older dashboards call it a **public hostname**):
+The tunnel is running but does not know yet which address leads to it. In your tunnel (after **Continue** you are already there, otherwise open it from the list) go to **Routes → Add route** and choose **Published application**. It is the first card, "Publish local applications to the Internet via public hostname". **Do not choose Private hostname**: that one is for private networks and does not make your API reachable.
+
+<img src="images/cf-route-type.png" alt="Add a route: choose Published application" width="450">
+
+Fill in the form:
 
 | Field | Value |
 |---|---|
 | Subdomain | `api` |
 | Domain | `example.com` |
-| Service type | `HTTP` |
-| URL | `backend:8080` |
+| Path | leave empty |
+| Service URL | `http://backend:8080` (keep the `http://`) |
 
-Cloudflare creates the DNS record by itself. If it says a record with that name already exists, delete the old one under **DNS → Records** and try again. `https://api.example.com/health` should now answer.
+<img src="images/cf-route-form.png" alt="Published application form with api, your domain and http://backend:8080" width="450">
+
+Leave **Additional application settings** untouched. The backend inside Docker speaks plain HTTP, so there is no certificate to verify and you do not need **Disable TLS verification**. (That option is only for developers who run the backend directly with its own self-signed certificate.)
+
+Cloudflare creates the DNS record `api` by itself when you save the route, so you will not see it in **DNS → Records** before that. If it says a record with that name already exists, delete the old one under **DNS → Records** and try again. `https://api.example.com/health` should now answer.
 
 You do not add any DNS records by hand: the website's record is created in step 6.
 
@@ -187,11 +242,30 @@ You do not add any DNS records by hand: the website's record is created in step 
 
 You do this once. Later updates deploy by themselves.
 
-1. **Fork** this repository on GitHub.
-2. Cloudflare dashboard → **Workers & Pages** → create an application → import **your fork**.
-3. Project name `clipshare`, build command `bash build.sh`. Leave the deploy command as it is (`npx wrangler deploy`).
-4. Add the variables that `setup.sh` printed at the end as **build variables** (under *Advanced settings*, or later in the project's *Settings → Build*), then deploy. If you add them later, start a new build.
-5. In the project, open **Domains** → **Add Domain** → `example.com`. Cloudflare creates this DNS record too.
+1. **Fork** this repository on GitHub, so you get your own copy that Cloudflare can build.
+2. Cloudflare dashboard → **Workers & Pages** → **Create application** → **From Git repository** → **Continue with GitHub**.
+
+<img src="images/cf-workers-create.png" alt="Create application, From Git repository, Continue with GitHub" width="450">
+
+3. Select **your fork** and press **Next**.
+
+<img src="images/cf-workers-repo.png" alt="Select a repository" width="450">
+
+4. Project name `clipshare`. As **Build command** type `./build.sh` (the box is empty by default). Leave the deploy command as it is (`npx wrangler deploy`). Switch **Enable Preview builds** off, you do not need it.
+
+<img src="images/cf-workers-setup.png" alt="Set up your application: project name, build and deploy commands" width="450">
+
+5. Scroll down in *Advanced settings*. Leave **API token** as it is and add the variables that `setup.sh` printed at the end, one by one, as **build variables** (name and value, for example `DOMAIN` and `example.com`). Then press **Deploy**. You can also add them later in the project's *Settings → Build*; then start a new build.
+
+<img src="images/cf-workers-variables.png" alt="Build variables DOMAIN and API_DOMAIN" width="450">
+
+After the build finishes, the log ends with `Success! Build completed.` The warnings about `workers_dev` and `preview_urls` are harmless.
+
+<img src="images/cf-workers-build-log.png" alt="Successful build log" width="800">
+
+6. In the project, open **Domains** → **Add Domain** → `example.com`. Cloudflare creates this DNS record too.
+
+**Optional:** if you want to keep developing on the same repository, you can use a separate branch for your live site. In the project's **Settings → Build → Branch control** set it as the **production branch**, and clone the server from the same branch. Pushes to other branches then do not change your live site.
 
 Without the build variables your website would talk to the original Clipshare server instead of yours.
 
@@ -208,6 +282,8 @@ As the operator you are responsible for the privacy policy and terms of your ins
 ## Everyday commands
 
 Run these in the `clipshare` folder.
+
+If you are not root, put `sudo` in front of `docker` (and of anything that reads `.env`, which only root can read).
 
 | Task | Command |
 |---|---|
@@ -270,10 +346,21 @@ Then in **Activities → URL Mappings** add these (root last) and save:
 | Prefix | Target |
 |---|---|
 | `/backend` | `api.example.com` |
-| `/s3` | your storage endpoint without `https://` |
+| `/s3` | only the host of your storage endpoint, e.g. `s3.eu-central-003.backblazeb2.com` |
+| `/games` | `restless-art-1ccc.clipshare.workers.dev`, the game-list proxy (see "Game-list proxy" below) |
 | `/` | `example.com` |
 
+For `/s3` write just the host: no `https://`, no `/` at the end and **no bucket name** (not `/clipshare`). Clipshare adds the bucket name itself. With Cloudflare R2 it is `<account-id>.r2.cloudflarestorage.com`. This must be the same host as the storage endpoint from step 2.
+
 <img src="images/discord-url-mappings.png" alt="Activity URL Mappings" width="800">
+
+**Servers with more than 25 members.** The Activity works for everyone in small servers. In larger servers (over 25 members) your Discord application must be **verified** by Discord. If your friends' servers are small, you can skip this.
+
+## Game-list proxy
+
+The bot tags clips automatically by the games people were playing. This works only for game tags that are **linked to a Discord game** (the bot reports Discord's game IDs). You link a tag on the website, in the tag editor, by searching Discord's list of games. Discord's endpoint sends no CORS headers, so the browser cannot read it directly and the website asks a small proxy instead.
+
+You do not have to set anything up: by default your website uses the public proxy of the Clipshare author (`discordGamesUrl` in `frontend/js/config.js`). In the Discord Activity this is the `/games` URL Mapping from the table above, which points to that proxy's host.
 
 ## Optional: enable the bot later
 
@@ -287,6 +374,13 @@ echo "BOT_API_TOKEN_HASH=$(printf %s "$token" | sha256sum | cut -d' ' -f1)"
 
 Add both lines to `.env` together with `DISCORD_BOT_TOKEN=…` and `DISCORD_GUILD_ID=…`, set `COMPOSE_PROFILES=db,bot`, and run `docker compose up -d --build`.
 
+## Check that the bot works
+
+1. `docker compose logs -f bot` should show that the bot connected to Discord and no repeated warnings. A line like `Backend odmítl … (404)` or a timeout means the bot cannot reach your API (check step 5).
+2. In your Discord server the bot appears in the member list as online. In **Server Settings → Emoji** you find the emoji `clipshare`, which the bot uploads to your application at its first start.
+3. Type `/clipshare` in any channel: the bot answers.
+4. Join a voice channel and start a game (or ask a friend to). Within about 15 seconds the bot reports it. Upload a clip afterwards and the people and the game in the voice channel are suggested as tags.
+
 ## Advanced: external database
 
 To use your own PostgreSQL, remove `db` from `COMPOSE_PROFILES` in `.env`, set `DATABASE_URL=postgresql://user:password@host:5432/database`, and load `deploy/initdb/schema.sql` into the empty database. Then add yourself: `INSERT INTO users (discord_uid) VALUES ('YOUR_ID');`
@@ -297,6 +391,7 @@ To use your own PostgreSQL, remove `db` from `COMPOSE_PROFILES` in `.env`, set `
 |---|---|
 | The script says the backend is not healthy | Storage endpoint, region, keys and bucket name in `.env`. Then `docker compose logs backend`. |
 | The API address shows "There is nothing here yet" | A Worker answers instead of the tunnel. In **Workers & Pages → your project → Domains**, add only `example.com`, never `*.example.com`. |
+| "Server Not Found" right after creating the route | Often only your computer's DNS cache, which remembered that the name did not exist. Wait a few minutes, try a private window, another browser, another network (your phone) or an online checker. If it works there, nothing is wrong. |
 | Cloudflare error 502 or 530 | `docker compose ps`: are `tunnel` and `backend` running? Is the hostname in step 5 exact? |
 | Discord: invalid redirect URI | The redirect in step 1 must be `https://<API domain>/callback`. |
 | `not_allowed` after sign-in | Your Discord ID is not a user. It is added from `ADMIN_UID` only when the database is first created. |

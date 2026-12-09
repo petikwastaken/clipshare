@@ -25,7 +25,7 @@ else
   id='^[0-9]{17,20}$'
   yesno='^[YyNn]$'
   steps=(DOMAIN API_DOMAIN DISCORD_CLIENT_ID DISCORD_CLIENT_SECRET ADMIN_UID
-    R2_ENDPOINT R2_ACCESS_KEY R2_SECRET_KEY R2_BUCKET S3_REGION TUNNEL_TOKEN
+    S3_ENDPOINT S3_ACCESS_KEY S3_SECRET_KEY S3_BUCKET S3_REGION TUNNEL_TOKEN
     DEFAULT_LANGUAGE EMBED_TIMEZONE BOT DISCORD_BOT_TOKEN DISCORD_GUILD_ID)
   for name in "${steps[@]}"; do printf -v "$name" %s ""; done
 
@@ -35,16 +35,16 @@ else
     case $1 in
       DOMAIN) prompt="Domain for the website (e.g. example.com)" pattern=$host ;;
       API_DOMAIN) prompt="Domain for the API" pattern=$host fallback="api.$DOMAIN" ;;
-      DISCORD_CLIENT_ID) prompt="Discord Client ID" pattern=$id ;;
-      DISCORD_CLIENT_SECRET) prompt="Discord Client Secret" ;;
+      DISCORD_CLIENT_ID) prompt="Discord Application Client ID (Developer Portal -> OAuth2)" pattern=$id ;;
+      DISCORD_CLIENT_SECRET) prompt="Discord Client Secret (Developer Portal -> OAuth2 -> Reset Secret)" ;;
       ADMIN_UID) prompt="Your Discord user ID" pattern=$id ;;
-      R2_ENDPOINT) prompt="Storage S3 endpoint (e.g. https://s3.eu-central-003.backblazeb2.com)" pattern='^https://[A-Za-z0-9.-]+/?$' ;;
-      R2_ACCESS_KEY) prompt="Storage access key ID (Backblaze: keyID)" ;;
-      R2_SECRET_KEY) prompt="Storage secret key (Backblaze: applicationKey)" ;;
-      R2_BUCKET) prompt="Storage bucket name" fallback=clipshare ;;
+      S3_ENDPOINT) prompt="Storage S3 endpoint, without the bucket name (e.g. https://s3.eu-central-003.backblazeb2.com)" pattern='^https://[A-Za-z0-9.-]+/?$' ;;
+      S3_ACCESS_KEY) prompt="Storage access key ID (Backblaze: keyID)" ;;
+      S3_SECRET_KEY) prompt="Storage secret key (Backblaze: applicationKey)" ;;
+      S3_BUCKET) prompt="Storage bucket name" fallback=clipshare ;;
       S3_REGION) prompt="Storage region (R2: auto)" pattern='^[a-z0-9-]+$' fallback=auto
         # Backblaze has the region in the endpoint: s3.<region>.backblazeb2.com
-        if [[ $R2_ENDPOINT =~ ^https://s3\.([a-z0-9-]+)\.backblazeb2\.com ]]; then fallback=${BASH_REMATCH[1]}; fi ;;
+        if [[ $S3_ENDPOINT =~ ^https://s3\.([a-z0-9-]+)\.backblazeb2\.com ]]; then fallback=${BASH_REMATCH[1]}; fi ;;
       TUNNEL_TOKEN) prompt="Cloudflare Tunnel token" pattern='^[A-Za-z0-9_=-]{40,}$' ;;
       DEFAULT_LANGUAGE) prompt="Default language (en/cs)" pattern='^(en|cs)$' fallback=en ;;
       EMBED_TIMEZONE) prompt="Time zone" pattern='^[A-Za-z_]+(/[A-Za-z0-9_+-]+)*$'
@@ -89,7 +89,7 @@ else
 
   echo
   echo "Answer a few questions. docs/DEPLOYMENT.md explains where to find each value."
-  echo "Enter keeps the value in [brackets]. Type < to go back one question."
+  echo "A value in [brackets] is a suggestion: press Enter to accept it. Type < to go back one question."
   echo
 
   i=0
@@ -157,10 +157,10 @@ DISCORD_CLIENT_ID=$DISCORD_CLIENT_ID
 DISCORD_CLIENT_SECRET='$DISCORD_CLIENT_SECRET'
 ADMIN_UID=$ADMIN_UID
 
-R2_ENDPOINT=${R2_ENDPOINT%/}
-R2_ACCESS_KEY='$R2_ACCESS_KEY'
-R2_SECRET_KEY='$R2_SECRET_KEY'
-R2_BUCKET=$R2_BUCKET
+S3_ENDPOINT=${S3_ENDPOINT%/}
+S3_ACCESS_KEY='$S3_ACCESS_KEY'
+S3_SECRET_KEY='$S3_SECRET_KEY'
+S3_BUCKET=$S3_BUCKET
 S3_REGION=$S3_REGION
 
 TUNNEL_TOKEN=$TUNNEL_TOKEN
@@ -205,7 +205,7 @@ cat <<NEXT
 
 DOMAIN=${domain:-example.com}
 API_DOMAIN=${api:-api.example.com}
-R2_ENDPOINT=$(value R2_ENDPOINT)
+S3_ENDPOINT=$(value S3_ENDPOINT)
 DISCORD_CLIENT_ID=$(value DISCORD_CLIENT_ID)
 DEFAULT_LANGUAGE=$(value DEFAULT_LANGUAGE)
 

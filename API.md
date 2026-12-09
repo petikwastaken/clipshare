@@ -2396,10 +2396,10 @@ Proměnné se načítají v `config.py` z kořenového `.env` pomocí `load_dote
 | Proměnná | Povinná | Význam |
 |---|---|---|
 | `DATABASE_URL` | ano | PostgreSQL connection string. |
-| `R2_ENDPOINT` | ano | Cloudflare R2 endpoint. |
-| `R2_ACCESS_KEY` | ano | R2 access key. |
-| `R2_SECRET_KEY` | ano | R2 secret key. |
-| `R2_BUCKET` | ano | R2 bucket name. |
+| `S3_ENDPOINT` | ano | Endpoint S3 úložiště (např. Backblaze B2, Cloudflare R2). |
+| `S3_ACCESS_KEY` | ano | S3 access key. |
+| `S3_SECRET_KEY` | ano | S3 secret key. |
+| `S3_BUCKET` | ano | S3 bucket name. |
 | `DISCORD_CLIENT_ID` | ano | Discord OAuth client ID. |
 | `DISCORD_CLIENT_SECRET` | ano | Discord OAuth client secret. |
 | `ADMIN_UID` | ano pro správu uživatelů | Discord UID admina, který smí volat `POST /api/user`. |
