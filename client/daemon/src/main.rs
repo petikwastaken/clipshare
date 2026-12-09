@@ -32,20 +32,20 @@ use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
-use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::ProcessStatus::K32EmptyWorkingSet;
-use windows_sys::Win32::System::Threading::{CreateMutexW, GetCurrentProcess};
+use windows_sys::Win32::System::Threading::{CreateMutexW, GetCurrentProcess, OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
 use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows_sys::Win32::UI::Shell::{ShellExecuteW, NIN_BALLOONUSERCLICK};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
-    DispatchMessageW, GetCursorPos, GetMessageW, KillTimer, PostQuitMessage,
+    DispatchMessageW, FindWindowW, GetCursorPos, GetMessageW, GetWindowThreadProcessId, KillTimer, PostMessageW, PostQuitMessage,
     RegisterClassW, RegisterWindowMessageW, SetForegroundWindow, SetTimer,
     TrackPopupMenu, TranslateMessage, EVENT_SYSTEM_FOREGROUND, MF_GRAYED, MF_SEPARATOR, MF_STRING,
     MSG, SW_SHOWNORMAL, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, WINEVENT_OUTOFCONTEXT,
-    WM_CONTEXTMENU, WM_COPYDATA, WM_DESTROY, WM_LBUTTONUP, WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
+    WM_CLOSE, WM_CONTEXTMENU, WM_COPYDATA, WM_DESTROY, WM_LBUTTONUP, WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
 };
 
 use config::Config;
@@ -58,6 +58,9 @@ const CLASS: &str = "ClipshareDaemonWindow";
 const TIMER_PAUSE: usize = 1;
 const TIMER_RETRY: usize = 2;
 const TIMER_TRIM: usize = 3;
+/// Clip folder missing (drive unplugged, program not installed yet): try again.
+const TIMER_WATCH: usize = 4;
+const WATCH_RETRY_MS: u32 = 60_000;
 
 const CMD_LOGIN: usize = 10;
 const CMD_PAUSE: usize = 12;
@@ -97,10 +100,26 @@ fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
 }
 
 fn main() {
+    let arg = std::env::args().nth(1).unwrap_or_default();
+    match arg.as_str() {
+        // Installer: close the running daemon (and with it its ffmpeg) before replacing files.
+        "--quit" => return quit_running(),
+        // Uninstaller, when the user wants it: sign-in, settings, queue and logs.
+        "--remove-data" => {
+            quit_running();
+            return remove_data();
+        }
+        _ => {}
+    }
     unsafe {
         let mutex_name = w("Local\\ClipshareDaemon");
         CreateMutexW(std::ptr::null(), 1, mutex_name.as_ptr());
         if GetLastError() == ERROR_ALREADY_EXISTS {
+            // Started again (Start menu, autostart twice): show the window of the running one.
+            let hwnd = FindWindowW(w(CLASS).as_ptr(), std::ptr::null());
+            if !hwnd.is_null() {
+                PostMessageW(hwnd, msg::WM_SHOW_UI, 0, 0);
+            }
             return;
         }
     }
@@ -163,9 +182,12 @@ fn main() {
         a.tray.add();
         a.restore_queue();
         a.refresh();
-        if !a.cfg.setup_done {
-            // First start: the window asks for the server and the Discord login.
+        // First start (or right after installing): the window asks for the Discord login.
+        if !a.cfg.setup_done || arg == "--show" {
             launch_ui(None);
+        }
+        if a.watcher.is_none() && a.cfg.source.is_some() {
+            a.arm_watch_timer();
         }
         a.arm_pause_timer();
         a.maybe_start_worker();
@@ -265,6 +287,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
                 }
                 TIMER_RETRY => a.maybe_start_worker(),
                 TIMER_TRIM => trim_memory(),
+                TIMER_WATCH => a.start_watcher(),
                 _ => {}
             });
             0
@@ -285,6 +308,17 @@ unsafe extern "system" fn wndproc(hwnd: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
                 }
             }
             1
+        }
+        msg::WM_WATCH_LOST => {
+            with_app(|a| {
+                a.watcher = None;
+                a.arm_watch_timer();
+            });
+            0
+        }
+        msg::WM_SHOW_UI => {
+            launch_ui(None);
+            0
         }
         WM_DESTROY => {
             PostQuitMessage(0);
@@ -336,22 +370,22 @@ fn show_menu(hwnd: HWND) {
         };
         add(MF_STRING | MF_GRAYED, 0, &status);
         AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
-        add(MF_STRING, CMD_OPEN_UI, util::tr("Otevřít frontu", "Open queue"));
+        add(MF_STRING, CMD_OPEN_UI, util::t("tray.openQueue"));
         if paired {
             if paused {
-                add(MF_STRING, CMD_RESUME, util::tr("Zapnout autoupload", "Resume auto-upload"));
+                add(MF_STRING, CMD_RESUME, util::t("tray.resumeAutoUpload"));
             } else {
-                add(MF_STRING, CMD_PAUSE, util::tr("Pozastavit autoupload", "Pause auto-upload"));
+                add(MF_STRING, CMD_PAUSE, util::t("tray.pauseAutoUpload"));
             }
         } else {
-            add(MF_STRING, CMD_LOGIN, util::tr("Přihlásit přes Discord…", "Sign in with Discord…"));
+            add(MF_STRING, CMD_LOGIN, util::t("tray.signDiscord"));
         }
-        add(MF_STRING, CMD_OPEN_FOLDER, util::tr("Otevřít složku s klipy", "Open clip folder"));
+        add(MF_STRING, CMD_OPEN_FOLDER, util::t("tray.openClipFolder"));
         AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
         if paired {
-            add(MF_STRING, CMD_UNPAIR, util::tr("Odhlásit", "Sign out"));
+            add(MF_STRING, CMD_UNPAIR, util::t("tray.signOut"));
         }
-        add(MF_STRING, CMD_QUIT, util::tr("Ukončit", "Quit"));
+        add(MF_STRING, CMD_QUIT, util::t("tray.quit"));
 
         let mut pt = POINT { x: 0, y: 0 };
         GetCursorPos(&mut pt);
@@ -388,6 +422,58 @@ fn shell_open_args(target: &str, args: Option<&str>) {
     }
 }
 
+/// Close the running daemon and wait (max 10 s) until it is gone.
+fn quit_running() {
+    unsafe {
+        let hwnd = FindWindowW(w(CLASS).as_ptr(), std::ptr::null());
+        if hwnd.is_null() {
+            return;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        let process = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        PostMessageW(hwnd, WM_CLOSE, 0, 0);
+        if !process.is_null() {
+            WaitForSingleObject(process, 10_000);
+            CloseHandle(process);
+        }
+    }
+}
+
+/// Everything the client stored for this Windows user, except the clips themselves.
+fn remove_data() {
+    let cfg = Config::load();
+    creds::delete(&cfg.api_base);
+    remove_tree(&util::config_dir());
+    remove_tree(&util::data_dir());
+}
+
+/// `remove_dir_all`, with a plain walk as fallback: std refuses paths with a
+/// junction in them (redirected AppData, error 4395), the walk just follows the path.
+fn remove_tree(dir: &std::path::Path) {
+    if std::fs::remove_dir_all(dir).is_ok() {
+        return;
+    }
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for e in entries.flatten() {
+            let p = e.path();
+            // A link inside is removed itself, never what it points to.
+            match e.file_type() {
+                Ok(t) if t.is_symlink() => {
+                    if std::fs::remove_file(&p).is_err() {
+                        let _ = std::fs::remove_dir(&p);
+                    }
+                }
+                Ok(t) if t.is_dir() => remove_tree(&p),
+                _ => {
+                    let _ = std::fs::remove_file(&p);
+                }
+            }
+        }
+    }
+    let _ = std::fs::remove_dir(dir);
+}
+
 /// Open the window (clipshare-ui.exe next to this exe). It is a separate
 /// process that exits when closed, so it costs nothing while hidden.
 fn launch_ui(view: Option<&str>) {
@@ -403,14 +489,13 @@ fn launch_ui(view: Option<&str>) {
 
 /// "3 klipy" / "3 clips" in the system language.
 fn klipy(n: usize) -> String {
-    if util::en() {
-        return if n == 1 { "1 clip".into() } else { format!("{n} clips") };
-    }
-    match n {
-        1 => "1 klip".into(),
-        2..=4 => format!("{n} klipy"),
-        _ => format!("{n} klipů"),
-    }
+    // Czech plural forms; English uses the same words for few and many.
+    let key = match n {
+        1 => "clips.one",
+        2..=4 => "clips.few",
+        _ => "clips.many",
+    };
+    util::tf(key, &[("n", n.to_string())])
 }
 
 impl App {
@@ -424,27 +509,44 @@ impl App {
         let failed = q.count(State::Failed);
         drop(q);
         let (state, tip) = if self.token.is_none() {
-            (TrayState::Gray, util::tr("Clipshare: nepřihlášeno", "Clipshare: signed out").to_string())
+            (TrayState::Gray, util::t("tray.signedOut").to_string())
         } else if self.cfg.source.is_none() {
-            (TrayState::Red, util::tr("Clipshare: nenašli jsme složku s klipy", "Clipshare: clip folder not found").to_string())
+            (TrayState::Red, util::t("tray.clipFolderNotFound").to_string())
         } else if failed > 0 {
-            (TrayState::Red, format!("Clipshare: {} {}", klipy(failed), util::tr("se nepodařilo nahrát", "failed to upload")))
+            (TrayState::Red, util::tf("tray.failedUpload", &[("clips", klipy(failed))]))
         } else if self.cfg.is_paused() {
-            (TrayState::Gray, util::tr("Clipshare: autoupload je pozastavený", "Clipshare: auto-upload is paused").to_string())
+            (TrayState::Gray, util::t("tray.autoUploadPaused").to_string())
         } else if converting > 0 {
-            (TrayState::Blue, format!("{} ({} {})", util::tr("Clipshare: optimalizuji klip", "Clipshare: optimizing a clip"), uploading + ready, util::tr("ve frontě", "queued")))
+            (TrayState::Purple, util::tf("tray.optimizing", &[("n", (uploading + ready).to_string())]))
         } else if uploading > 0 || (self.worker_busy && ready > 0) {
-            (TrayState::Blue, format!("{} ({} {})", util::tr("Clipshare: nahrávám", "Clipshare: uploading"), uploading + ready, util::tr("ve frontě", "queued")))
+            (TrayState::Purple, util::tf("tray.uploading", &[("n", (uploading + ready).to_string())]))
         } else if waiting > 0 {
-            (TrayState::Yellow, util::tr("Clipshare: čekám na konec hry", "Clipshare: waiting for the game to end").to_string())
+            (TrayState::Yellow, util::t("tray.waitingGameEnd").to_string())
         } else {
-            (TrayState::Yellow, util::tr("Clipshare: vše připraveno", "Clipshare: all set").to_string())
+            (TrayState::Yellow, util::t("tray.allSet").to_string())
         };
         self.status = tip.trim_start_matches("Clipshare: ").to_string();
         if let Some(c) = self.status.get(..1) {
             self.status = c.to_uppercase() + &self.status[1..];
         }
         self.tray.set(state, &tip);
+    }
+
+    /// (Re)start watching the clip folder; when it is missing, try again in a minute.
+    fn start_watcher(&mut self) {
+        self.watcher = None; // stops the old watcher thread
+        unsafe { KillTimer(self.hwnd, TIMER_WATCH) };
+        let Some(s) = &self.cfg.source else { return };
+        self.watcher = watcher::Watcher::start(self.hwnd as usize, s.folder.clone(), detect::ignored_dirs(s), detect::name_filter(s));
+        if self.watcher.is_none() {
+            self.arm_watch_timer();
+        } else {
+            util::log(&format!("watching {}", s.folder.display()));
+        }
+    }
+
+    fn arm_watch_timer(&self) {
+        unsafe { SetTimer(self.hwnd, TIMER_WATCH, WATCH_RETRY_MS, None) };
     }
 
     fn schedule_trim(&self) {
@@ -464,6 +566,9 @@ impl App {
                 State::Uploading | State::Converting => {
                     c.state = State::Ready;
                     c.convert_pct = None;
+                    // Continues from the last finished part.
+                    c.up_sent = c.upload.as_ref().map_or(0, |u| u.etags.len() as u64 * 8 * 1024 * 1024).min(c.size);
+                    c.up_bps = 0;
                 }
                 State::WaitingGame => {
                     let still = match (c.game_pid, &c.game_exe) {
@@ -583,14 +688,34 @@ impl App {
             self.fg_hook = std::ptr::null_mut();
         }
         util::log(&format!("game {pid} ended"));
+        // Another game still running (one already holding clips, else any known game):
+        // its clips wait for that one, so nothing uploads while the user still plays.
+        let next = self
+            .waits
+            .keys()
+            .copied()
+            .chain(self.fallback_games.iter().map(|g| g.pid))
+            .find(|p| *p != pid)
+            .and_then(|p| self.queue.lock().unwrap().clips.iter().find(|c| c.game_pid == Some(p)).and_then(|c| c.game_exe.clone()).map(|exe| game::GameProc { pid: p, exe }))
+            .or_else(|| game::other_running(&self.cfg.custom_games, pid));
         {
             let mut q = self.queue.lock().unwrap();
             for c in q.clips.iter_mut() {
                 if c.game_pid == Some(pid) && c.state == State::WaitingGame {
-                    c.state = State::Ready;
+                    match &next {
+                        Some(g) => {
+                            c.game_pid = Some(g.pid);
+                            c.game_exe = Some(g.exe.clone());
+                        }
+                        None => c.state = State::Ready,
+                    }
                 }
             }
             q.save();
+        }
+        if let Some(g) = next {
+            util::log(&format!("{} (pid {}) still running, clips keep waiting", g.exe, g.pid));
+            self.watch_game(g);
         }
         self.refresh();
         self.maybe_start_worker();
@@ -628,13 +753,11 @@ impl App {
                     let total: usize = summary.iter().map(|(_, n)| n).sum();
                     // One game with a known name: "Nahrané 3 klipy ze hry Valorant".
                     let game = (summary.len() == 1 && !summary[0].0.is_empty()).then(|| summary[0].0.as_str());
-                    let title = match (game, util::en()) {
-                        (Some(g), false) => format!("Nahrané {} ze hry {g}", klipy(total)),
-                        (Some(g), true) => format!("Uploaded {} from {g}", klipy(total)),
-                        (None, false) => format!("Nahrané {}", klipy(total)),
-                        (None, true) => format!("Uploaded {}", klipy(total)),
+                    let title = match game {
+                        Some(g) => util::tf("tray.uploadedFromGame", &[("clips", klipy(total)), ("game", g.to_string())]),
+                        None => util::tf("tray.uploaded", &[("clips", klipy(total))]),
                     };
-                    self.tray.notify(&title, util::tr("Klikni a doplň jim název a tagy.", "Click to add titles and tags."));
+                    self.tray.notify(&title, util::t("tray.clickAddTitlesTags"));
                 }
                 // Clips that became ready meanwhile.
                 self.maybe_start_worker();
@@ -677,14 +800,14 @@ impl App {
                 util::log("logged in");
                 self.refresh();
                 self.tray.notify(
-                    util::tr("Clipshare: přihlášeno", "Clipshare: signed in"),
-                    util::tr("Klipy se budou nahrávat samy po skončení hry.", "Clips will upload on their own after each game."),
+                    util::t("tray.signed"),
+                    util::t("tray.clipsWillUploadTheir"),
                 );
                 self.maybe_start_worker();
             }
             Pair::Failed { reason } => {
                 util::log(&format!("login failed: {reason}"));
-                self.tray.notify(util::tr("Přihlášení se nepovedlo", "Sign-in failed"), &reason);
+                self.tray.notify(util::t("tray.signFailed"), &reason);
             }
         }
     }
@@ -705,13 +828,49 @@ impl App {
             "upload" => {
                 let mut q = self.queue.lock().unwrap();
                 if let Some(c) = q.get_mut(id) {
-                    if matches!(c.state, State::Manual | State::Failed | State::Ready) {
+                    if c.state == State::WaitingGame || (c.state == State::Ready && c.decision.is_none()) {
+                        // Waiting for the game to end: the user wants it now. Auto-tags still run first.
+                        c.upload_now = true;
+                        c.state = State::Ready;
+                    } else if matches!(c.state, State::Manual | State::Failed | State::Ready) {
                         // Manual upload skips the automatic rules.
                         c.decision = Some(queue::Decision::Upload);
                         c.state = State::Ready;
                         c.attempts = 0;
                         c.error = None;
                         c.retry_unix = 0.0;
+                    }
+                }
+                q.save();
+            }
+            "reorder" => {
+                // Upload order from dragging in the window: the listed clips in this order.
+                if let Some(ids) = v["ids"].as_array() {
+                    let mut q = self.queue.lock().unwrap();
+                    for (i, id) in ids.iter().filter_map(|i| i.as_str()).enumerate() {
+                        if let Some(c) = q.get_mut(id) {
+                            c.order = i as u64 + 1;
+                        }
+                    }
+                    q.save();
+                }
+            }
+            "cancel" => {
+                // "Zrušit" on a clip being converted, uploaded or queued: it goes to the manual
+                // queue (kept parts of a started upload stay for later) and the worker moves on.
+                let mut q = self.queue.lock().unwrap();
+                if let Some(c) = q.get_mut(id) {
+                    if matches!(c.state, State::Converting | State::Uploading | State::Ready) {
+                        let running = matches!(c.state, State::Converting | State::Uploading);
+                        c.state = State::Manual;
+                        c.decision = Some(queue::Decision::Picked);
+                        c.upload_now = false;
+                        c.convert_pct = None;
+                        c.up_bps = 0;
+                        c.error = None;
+                        if running && self.worker_busy {
+                            util::STOP.store(true, std::sync::atomic::Ordering::Relaxed);
+                        }
                     }
                 }
                 q.save();
@@ -897,23 +1056,23 @@ impl App {
                     // A folder picked by hand still gets recognized by its clip names.
                     let kind = if kind == config::SourceKind::Custom { detect::classify(std::path::Path::new(folder)) } else { kind };
                     let source = config::Source { kind, folder: PathBuf::from(folder) };
-                    self.watcher = None; // stops the old watcher thread
-                    self.watcher =
-                        watcher::Watcher::start(self.hwnd as usize, source.folder.clone(), detect::ignored_dirs(&source), detect::name_filter(&source));
                     self.cfg.source = Some(source);
                     self.cfg.save();
+                    self.start_watcher();
                 }
             }
             "reset" => {
                 // "Resetovat aplikaci": like a fresh install. Signed out, settings and queue
                 // forgotten, converted copies deleted. Clip files themselves are never touched.
                 util::log("reset to first run");
+                util::STOP.store(true, std::sync::atomic::Ordering::Relaxed);
                 creds::delete(&self.cfg.api_base);
                 self.token = None;
                 self.watcher = None;
                 unsafe {
                     KillTimer(self.hwnd, TIMER_PAUSE);
                     KillTimer(self.hwnd, TIMER_RETRY);
+                    KillTimer(self.hwnd, TIMER_WATCH);
                 }
                 self.retry_secs = 60;
                 self.cfg = Config { api_base: self.cfg.api_base.clone(), ..Config::default() };
@@ -944,13 +1103,17 @@ impl App {
         self.refresh();
         if notify {
             self.tray.notify(
-                util::tr("Clipshare: přihlas se znovu", "Clipshare: sign in again"),
-                util::tr("Přihlášení vypršelo. Klikni v menu ikony na „Přihlásit přes Discord“.", "Your sign-in expired. Choose \"Sign in with Discord\" in the icon menu."),
+                util::t("tray.signAgain"),
+                util::t("tray.signExpiredChooseSign"),
             );
         }
     }
 
     fn pause(&mut self, until: u64) {
+        // Also stops the running conversion / upload, not just the next one.
+        if self.worker_busy {
+            util::STOP.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         self.cfg.paused_until = until;
         self.cfg.save();
         self.arm_pause_timer();
@@ -1010,5 +1173,38 @@ mod tests {
         assert_eq!(klipy(1), "1 klip");
         assert_eq!(klipy(3), "3 klipy");
         assert_eq!(klipy(5), "5 klipů");
+    }
+
+    /// Uninstall "remove data": the tree goes, also when reached through a junction,
+    /// and a junction inside it is removed without touching what it points to.
+    #[test]
+    fn remove_tree_through_junctions() {
+        let base = std::env::temp_dir().join(format!("cs-rt-{}", util::random_hex(4)));
+        let real = base.join("real");
+        let keep = base.join("keep");
+        std::fs::create_dir_all(real.join("data").join("logs")).unwrap();
+        std::fs::create_dir_all(&keep).unwrap();
+        std::fs::write(real.join("data").join("queue.json"), "{}").unwrap();
+        std::fs::write(real.join("data").join("logs").join("daemon.log"), "x").unwrap();
+        std::fs::write(keep.join("clip.mp4"), "x").unwrap();
+        let junction = |link: &std::path::Path, target: &std::path::Path| {
+            let ok = std::process::Command::new("cmd")
+                .args(["/c", "mklink", "/J"])
+                .arg(link)
+                .arg(target)
+                .output()
+                .map(|o| o.status.success())
+                .unwrap_or(false);
+            assert!(ok, "mklink /J failed");
+        };
+        junction(&real.join("data").join("link"), &keep);
+        let via = base.join("via");
+        junction(&via, &real);
+
+        remove_tree(&via.join("data"));
+        assert!(!real.join("data").exists());
+        assert!(keep.join("clip.mp4").exists());
+        let _ = std::fs::remove_dir(&via);
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

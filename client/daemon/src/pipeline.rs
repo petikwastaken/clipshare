@@ -36,6 +36,7 @@ pub fn spawn_uploads(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: 
     let _ = thread::Builder::new()
         .name("upload".into())
         .spawn(move || {
+            util::STOP.store(false, std::sync::atomic::Ordering::Relaxed);
             run(hwnd, queue, cfg, token);
             // The game has ended, so the network is free: keep Discord's game list fresh.
             crate::games::refresh_if_old();
@@ -74,7 +75,7 @@ fn run(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: String) {
                     None
                 }
             };
-            let decision = decide(tags.as_deref());
+            let decision = if c.upload_now { Decision::Upload } else { decide(tags.as_deref()) };
             let mut q = queue.lock().unwrap();
             if let Some(clip) = q.get_mut(&c.id) {
                 clip.decision = Some(decision);
@@ -94,13 +95,33 @@ fn run(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: String) {
     let mut encoders: Option<Vec<String>> = None; // detected once per run, only when needed
     let mut summary: Vec<(String, usize)> = Vec::new();
     loop {
+        if util::stopping() {
+            break;
+        }
         let next = {
             let mut q = queue.lock().unwrap();
-            let next = q
+            // Upload order: the one dragged highest in the window first, else the oldest in the queue.
+            let pick = q
                 .clips
-                .iter_mut()
-                .find(|c| c.state == State::Ready && c.decision == Some(Decision::Upload))
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| c.state == State::Ready && c.decision == Some(Decision::Upload))
+                .min_by_key(|(i, c)| c.order_key(*i))
+                .map(|(i, _)| i);
+            let next = pick
+                .and_then(|i| q.clips.get_mut(i))
                 .map(|c| {
+                    // The converted file is gone (cleaned up, deleted by hand).
+                    if c.encoded.as_ref().is_some_and(|e| !e.exists()) {
+                        if c.public_id.is_some() {
+                            // Already on the server, only the edits are left: the thumbnail can use the original.
+                            c.encoded = Some(c.path.clone());
+                        } else {
+                            // Its started upload has parts of that file: start over.
+                            c.encoded = None;
+                            c.upload = None;
+                        }
+                    }
                     let convert = cfg.convert && c.encoded.is_none() && c.upload.is_none();
                     c.state = if convert { State::Converting } else { State::Uploading };
                     c.convert_pct = convert.then_some(0);
@@ -131,6 +152,20 @@ fn run(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: String) {
                 match transcode::convert(&clip.path, &clip.id, list, &progress) {
                     transcode::Converted::File(f) => f,
                     transcode::Converted::Original => clip.path.clone(),
+                    transcode::Converted::Stopped => {
+                        let mut q = queue.lock().unwrap();
+                        if let Some(c) = q.get_mut(&clip.id) {
+                            // Cancelled clips are already moved to the manual queue by the daemon.
+                            if c.state == State::Converting {
+                                c.state = State::Ready;
+                            }
+                            c.convert_pct = None;
+                        }
+                        q.save();
+                        drop(q);
+                        util::log("paused: conversion stopped");
+                        break;
+                    }
                     transcode::Converted::Failed => {
                         // Driver or GPU changed? Probe the encoders again next run.
                         util::log("every AV1 encoder failed, uploading original");
@@ -181,12 +216,31 @@ fn run(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: String) {
                     None => summary.push((game, 1)),
                 }
             }
+            Err(_) if util::stopping() => {
+                // Paused (or cancelled) mid-upload: not an error. The finished parts are kept for later.
+                let mut q = queue.lock().unwrap();
+                if let Some(c) = q.get_mut(&clip.id) {
+                    if c.state == State::Uploading {
+                        c.state = State::Ready;
+                    }
+                    let done = c.upload.as_ref().map_or(0, |u| u.etags.len() as u64 * PART_SIZE);
+                    c.up_sent = done.min(c.size);
+                    c.up_bps = 0;
+                }
+                q.save();
+                drop(q);
+                util::log("paused: upload stopped");
+                break;
+            }
             Err(e) => {
                 let unauthorized = matches!(e, ApiError::Unauthorized);
                 let mut q = queue.lock().unwrap();
                 if let Some(c) = q.get_mut(&clip.id) {
-                    c.attempts += 1;
-                    c.state = if c.attempts >= MAX_ATTEMPTS && !unauthorized { State::Failed } else { State::Ready };
+                    // No internet or server down is not the clip's fault: keep retrying (with backoff)
+                    // and never mark it failed. Counted once, so the window warns once, not every try.
+                    let outage = matches!(error_kind(&e), "network" | "server");
+                    c.attempts = if outage { c.attempts.max(1) } else { c.attempts + 1 };
+                    c.state = if c.attempts >= MAX_ATTEMPTS && !unauthorized && !outage { State::Failed } else { State::Ready };
                     c.error = Some(error_kind(&e).into());
                     c.up_bps = 0;
                 }
@@ -366,7 +420,7 @@ pub fn spawn_login(hwnd: usize, api_base: String) {
         let fail = |reason: &str| msg::post(hwnd, msg::WM_PAIR, Pair::Failed { reason: reason.to_string() });
         let listener = match TcpListener::bind("127.0.0.1:0") {
             Ok(l) => l,
-            Err(e) => return fail(&format!("{} ({e}).", util::tr("Nejde otevřít místní port", "Cannot open a local port"))),
+            Err(e) => return fail(&format!("{} ({e}).", util::t("login.cannotOpenLocalPort"))),
         };
         let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
         // Secret only this client knows: it accepts a key only with it (client/docs/backend-zmeny.md).
@@ -377,7 +431,7 @@ pub fn spawn_login(hwnd: usize, api_base: String) {
         let deadline = util::now_unix() + LOGIN_TIMEOUT.as_secs_f64();
         let token = loop {
             if util::now_unix() > deadline {
-                return fail(util::tr("Přihlášení vypršelo. Zkus to znovu.", "Sign-in timed out. Try again."));
+                return fail(util::t("login.signTimedOutTry"));
             }
             match listener.accept() {
                 Ok((mut stream, _)) => {
@@ -386,8 +440,8 @@ pub fn spawn_login(hwnd: usize, api_base: String) {
                     let form = read_login_post(&stream);
                     let token = form.as_ref().and_then(|f| login_token(f, &state));
                     let (status, page) = match (&form, &token) {
-                        (_, Some(_)) => ("200 OK", util::tr("Přihlášeno. Okno můžeš zavřít.", "Signed in. You can close this tab.")),
-                        (Some(_), None) => ("400 Bad Request", util::tr("Neplatná odpověď.", "Invalid response.")),
+                        (_, Some(_)) => ("200 OK", util::t("login.signedCanCloseTab")),
+                        (Some(_), None) => ("400 Bad Request", util::t("login.invalidResponse")),
                         (None, _) => ("404 Not Found", ""),
                     };
                     let html = format!("<!doctype html><meta charset=utf-8><title>Clipshare</title><body style=\"font:16px sans-serif;background:#111;color:#eee;display:grid;place-items:center;height:90vh\">{page}");
@@ -397,7 +451,7 @@ pub fn spawn_login(hwnd: usize, api_base: String) {
                     }
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(250)),
-                Err(e) => return fail(&format!("{} ({e}).", util::tr("Přihlášení selhalo", "Sign-in failed"))),
+                Err(e) => return fail(&format!("{} ({e}).", util::t("login.signFailed"))),
             }
         };
         drop(listener);
@@ -405,7 +459,7 @@ pub fn spawn_login(hwnd: usize, api_base: String) {
         let api = Api::new(&api_base, Some(token.clone()));
         match api.me() {
             Ok(me) => msg::post(hwnd, msg::WM_PAIR, Pair::Token { token, discord_uid: Some(me.discord_uid), name: me.name }),
-            Err(ApiError::Unauthorized) => fail(util::tr("Server klíč nepřijal. Zkus se přihlásit znovu.", "The server rejected the key. Try signing in again.")),
+            Err(ApiError::Unauthorized) => fail(util::t("login.serverRejectedKeyTry")),
             Err(_) => msg::post(hwnd, msg::WM_PAIR, Pair::Token { token, discord_uid: None, name: None }),
         }
     });

@@ -100,6 +100,13 @@ pub struct Clip {
     /// Added by hand in the window, not by the clip folder watcher.
     #[serde(default)]
     pub manual: bool,
+    /// "Nahrát hned" on a clip waiting for the game: upload now, even without the party rule
+    /// (auto-tags are still fetched first).
+    #[serde(default)]
+    pub upload_now: bool,
+    /// Place in the upload order set by dragging in the window (1 = first); 0 = not set.
+    #[serde(default)]
+    pub order: u64,
     /// AV1 conversion progress while `Converting`, 0-100.
     #[serde(default)]
     pub convert_pct: Option<u8>,
@@ -121,9 +128,17 @@ pub struct Clip {
 }
 
 impl Clip {
+    /// Sort key for the upload order: dragged clips by their place, the rest after them
+    /// in queue order (`index` = position in the queue).
+    pub fn order_key(&self, index: usize) -> u64 {
+        if self.order > 0 { self.order } else { (1 << 32) + index as u64 }
+    }
+
     pub fn new(path: PathBuf) -> Clip {
         Clip {
             id: util::new_id(),
+            upload_now: false,
+            order: 0,
             path,
             state: State::Finalizing,
             end_unix: util::now_unix(),
@@ -168,10 +183,7 @@ impl Queue {
     }
 
     pub fn load() -> Queue {
-        fs::read(Self::path())
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+        util::load_json(&Self::path())
     }
 
     pub fn save(&self) {

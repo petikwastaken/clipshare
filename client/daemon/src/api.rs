@@ -244,6 +244,11 @@ struct Counting<'a> {
 
 impl std::io::Read for Counting<'_> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        // Paused: end this part now (it is sent again on resume). Not `Interrupted`:
+        // readers retry on that kind forever (the upload spun at 100 % CPU).
+        if crate::util::stopping() {
+            return Err(std::io::Error::other("paused"));
+        }
         // Small pieces, so the progress moves smoothly even on a slow line.
         let n = buf.len().min(self.data.len() - self.pos).min(64 * 1024);
         buf[..n].copy_from_slice(&self.data[self.pos..self.pos + n]);

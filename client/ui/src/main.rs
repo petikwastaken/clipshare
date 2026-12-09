@@ -39,7 +39,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 const DAEMON_CLASS: &str = "ClipshareDaemonWindow";
-const DEFAULT_API: &str = "https://api.clipshare.tech";
+/// Server address of a new install, from `client/server.txt` (shared with the daemon).
+const DEFAULT_API: &str = include_str!("../../server.txt");
 const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 const RUN_VALUE: &str = "Clipshare";
 
@@ -53,8 +54,14 @@ fn en() -> bool {
 }
 
 /// Text in the system language: Czech, else English.
-fn tr<'a>(cs: &'a str, en: &'a str) -> &'a str {
-    if self::en() { en } else { cs }
+/// Text by key from `client/lang/cs.json` / `en.json` (shared with the daemon; the page has `web/lang/`).
+fn t(key: &'static str) -> &'static str {
+    static PACK: std::sync::OnceLock<std::collections::HashMap<String, String>> = std::sync::OnceLock::new();
+    let pack = PACK.get_or_init(|| {
+        let src = if en() { include_str!("../../lang/en.json") } else { include_str!("../../lang/cs.json") };
+        serde_json::from_str(src).unwrap_or_default()
+    });
+    pack.get(key).map(|s| s.as_str()).unwrap_or(key)
 }
 
 fn w(s: &str) -> Vec<u16> {
@@ -74,7 +81,7 @@ fn config() -> Value {
 }
 
 fn api_base() -> String {
-    config()["api_base"].as_str().unwrap_or(DEFAULT_API).trim_end_matches('/').to_string()
+    config()["api_base"].as_str().unwrap_or(DEFAULT_API.trim()).trim_end_matches('/').to_string()
 }
 
 fn token(api: &str) -> Option<String> {
@@ -129,24 +136,24 @@ fn agent() -> ureq::Agent {
 
 fn api_call(method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
     let base = api_base();
-    let tok = token(&base).ok_or(tr("Nejsi přihlášený.", "You are not signed in."))?;
+    let tok = token(&base).ok_or(t("app.areNotSigned"))?;
     let req = agent().request(method, &format!("{base}{path}")).set("Cookie", &format!("relace={tok}"));
     let resp = match body {
         Some(b) => req.send_json(b),
         None => req.call(),
     };
     match resp {
-        Ok(r) => r.into_json::<Value>().map_err(|e| format!("{} ({e}).", tr("Neplatná odpověď serveru", "Invalid server response"))),
+        Ok(r) => r.into_json::<Value>().map_err(|e| format!("{} ({e}).", t("app.invalidServerResponse"))),
         Err(ureq::Error::Status(401, _)) => {
             // Session expired: the daemon forgets the key, the window then shows the sign-in.
             let _ = daemon(json!({ "cmd": "expired" }));
-            Err(tr("Přihlášení vypršelo. Přihlas se znovu.", "Your sign-in expired. Sign in again.").into())
+            Err(t("app.signExpiredSignAgain").into())
         }
         Err(ureq::Error::Status(code, r)) => {
             let msg = r.into_json::<Value>().ok().and_then(|v| v["error"].as_str().map(String::from));
-            Err(msg.unwrap_or_else(|| format!("{} {code}.", tr("Server vrátil chybu", "The server returned error"))))
+            Err(msg.unwrap_or_else(|| format!("{} {code}.", t("app.serverReturnedError"))))
         }
-        Err(e) => Err(format!("{} ({e}).", tr("Nepodařilo se spojit se serverem", "Cannot reach the server"))),
+        Err(e) => Err(format!("{} ({e}).", t("app.cannotReachServer"))),
     }
 }
 
@@ -176,6 +183,7 @@ fn get_state(app: tauri::AppHandle) -> Value {
     json!({
         "queue": queue,
         "config": cfg,
+        "default_api": DEFAULT_API.trim(),
         "paired": token(&base).is_some(),
         "daemon": daemon_running(),
         "candidates": candidates,
@@ -194,7 +202,7 @@ fn daemon(cmd: Value) -> Result<(), String> {
     let class = w(DAEMON_CLASS);
     let hwnd = unsafe { FindWindowW(class.as_ptr(), std::ptr::null()) };
     if hwnd.is_null() {
-        return Err(tr("Clipshare na pozadí neběží.", "Clipshare is not running in the background.").into());
+        return Err(t("app.notRunningBackground").into());
     }
     let bytes = cmd.to_string().into_bytes();
     let cds = COPYDATASTRUCT { dwData: 2, cbData: bytes.len() as u32, lpData: bytes.as_ptr() as *mut _ };
@@ -226,7 +234,7 @@ async fn discord_members() -> Result<Value, String> {
 #[tauri::command]
 async fn tag_link(tag_id: i64, kind: String, external_id: String) -> Result<Value, String> {
     if !matches!(kind.as_str(), "user" | "game" | "game_name") {
-        return Err(tr("Neplatný druh propojení.", "Invalid link kind.").into());
+        return Err(t("app.invalidLinkKind").into());
     }
     tauri::async_runtime::spawn_blocking(move || {
         api_call("POST", "/api/tag/link", Some(json!({ "tag_id": tag_id, "kind": kind, "external_id": external_id, "force": true })))
@@ -296,7 +304,7 @@ fn query_escape(s: &str) -> String {
 #[tauri::command]
 async fn remote_clips(ids: Vec<String>, since: String) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let uid = config()["discord_uid"].as_str().map(String::from).ok_or(tr("Nejsi přihlášený.", "You are not signed in."))?;
+        let uid = config()["discord_uid"].as_str().map(String::from).ok_or(t("app.areNotSigned"))?;
         let mut out = serde_json::Map::new();
         let mut cursor: Option<String> = None;
         for _ in 0..20 {
@@ -336,7 +344,7 @@ fn clip_file(path: &str) -> Result<PathBuf, String> {
     let p = PathBuf::from(path);
     let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     if !p.is_file() || !matches!(ext.as_str(), "mp4" | "webm") {
-        return Err(tr("Soubor klipu už neexistuje.", "The clip file no longer exists.").into());
+        return Err(t("app.clipFileNoLonger").into());
     }
     Ok(p)
 }
@@ -374,10 +382,10 @@ fn is_hex_color(c: &str) -> bool {
 async fn create_tag(label: String, category: String, background_color: String, text_color: String) -> Result<Value, String> {
     let label: String = label.trim().chars().take(32).collect();
     if label.is_empty() {
-        return Err(tr("Tag potřebuje název.", "The tag needs a name.").into());
+        return Err(t("app.tagNeedsName").into());
     }
     if !TAG_CATEGORIES.contains(&category.as_str()) || !is_hex_color(&background_color) || !is_hex_color(&text_color) {
-        return Err(tr("Neplatná kategorie nebo barva tagu.", "Invalid tag category or color.").into());
+        return Err(t("app.invalidTagCategoryColor").into());
     }
     tauri::async_runtime::spawn_blocking(move || {
         api_call(
@@ -395,10 +403,10 @@ async fn create_tag(label: String, category: String, background_color: String, t
 async fn update_tag(id: i64, label: String, category: String, background_color: String, text_color: String) -> Result<Value, String> {
     let label: String = label.trim().chars().take(32).collect();
     if label.is_empty() {
-        return Err(tr("Tag potřebuje název.", "The tag needs a name.").into());
+        return Err(t("app.tagNeedsName").into());
     }
     if !TAG_CATEGORIES.contains(&category.as_str()) || !is_hex_color(&background_color) || !is_hex_color(&text_color) {
-        return Err(tr("Neplatná kategorie nebo barva tagu.", "Invalid tag category or color.").into());
+        return Err(t("app.invalidTagCategoryColor").into());
     }
     tauri::async_runtime::spawn_blocking(move || {
         api_call(
@@ -472,7 +480,7 @@ async fn save_uploaded(edit: UploadedEdit) -> Result<(), String> {
 async fn share_link(public_id: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let v = api_call("POST", "/api/clip/share", Some(json!({ "public_id": public_id })))?;
-        v["share_url"].as_str().map(String::from).ok_or_else(|| tr("Server nevrátil odkaz.", "The server returned no link.").into())
+        v["share_url"].as_str().map(String::from).ok_or_else(|| t("app.serverReturnedNoLink").into())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -484,14 +492,14 @@ async fn check_server(url: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let ok_scheme = url.starts_with("https://") || url.starts_with("http://127.0.0.1") || url.starts_with("http://localhost");
         if !ok_scheme {
-            return Err(tr("Adresa musí začínat https://", "The address must start with https://").to_string());
+            return Err(t("app.addressMustStartHttps").to_string());
         }
         let resp = agent()
             .get(&format!("{}/health", url.trim_end_matches('/')))
             .call()
-            .map_err(|_| tr("Na téhle adrese Clipshare neběží.", "Clipshare is not running at this address.").to_string())?;
-        let v: Value = resp.into_json().map_err(|_| tr("Na téhle adrese Clipshare neběží.", "Clipshare is not running at this address.").to_string())?;
-        if v["status"] == "ok" { Ok(()) } else { Err(tr("Server Clipshare teď nefunguje.", "The Clipshare server is down right now.").to_string()) }
+            .map_err(|_| t("app.notRunningAtAddress").to_string())?;
+        let v: Value = resp.into_json().map_err(|_| t("app.notRunningAtAddress").to_string())?;
+        if v["status"] == "ok" { Ok(()) } else { Err(t("app.serverDownRightNow").to_string()) }
     })
     .await
     .map_err(|e| e.to_string())?
@@ -760,7 +768,7 @@ fn set_autostart(enabled: bool) -> Result<(), String> {
     let val = w(RUN_VALUE);
     unsafe {
         if enabled {
-            let exe = daemon_exe().ok_or(tr("Nenašel jsem clipshare.exe.", "clipshare.exe not found."))?;
+            let exe = daemon_exe().ok_or(t("app.exeNotFound"))?;
             let data = w(&format!("\"{}\"", exe.display()));
             let r = RegSetKeyValueW(
                 HKEY_CURRENT_USER,
@@ -771,7 +779,7 @@ fn set_autostart(enabled: bool) -> Result<(), String> {
                 (data.len() * 2) as u32,
             );
             if r != 0 {
-                return Err(tr("Nepodařilo se zapnout spouštění s Windows.", "Could not turn on start with Windows.").into());
+                return Err(t("app.couldNotTurnStart").into());
             }
         } else {
             RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), val.as_ptr());
@@ -798,7 +806,7 @@ fn already_running() -> bool {
         let mut pid = 0u32;
         unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
         let ours = pid != own
-            && windows.iter().any(|(p, title)| *p == pid && title == "Clipshare")
+            && windows.iter().any(|(p, title)| *p == pid && title == "Clipshare Client")
             && exe_path(pid).is_some_and(|e| e.to_lowercase().ends_with("clipshare-ui.exe"));
         if ours {
             unsafe {
@@ -839,7 +847,7 @@ async fn pick_folder(window: tauri::WebviewWindow) -> Option<String> {
     let start = env_dir("USERPROFILE").join("Videos");
     tauri::async_runtime::spawn_blocking(move || {
         rfd::FileDialog::new()
-            .set_title(tr("Vyber složku s klipy", "Choose your clip folder"))
+            .set_title(t("app.chooseClipFolder"))
             .set_directory(start)
             .set_parent(&window)
             .pick_folder()
@@ -854,17 +862,17 @@ async fn pick_folder(window: tauri::WebviewWindow) -> Option<String> {
 /// (API.md 20.3). `start`/`end` are ISO times with zone; the author is this user.
 #[tauri::command]
 async fn autotag(start: String, end: String) -> Result<Value, String> {
-    let uid = config()["discord_uid"].as_str().map(String::from).ok_or(tr("Nejsi přihlášený.", "You are not signed in."))?;
+    let uid = config()["discord_uid"].as_str().map(String::from).ok_or(t("app.areNotSigned"))?;
     tauri::async_runtime::spawn_blocking(move || {
         api_call("POST", "/api/autotag", Some(json!({ "discord_uid": uid, "start": start, "end": end }))).map(|v| v["tags"].clone())
     })
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| match e.as_str() {
-        "invalid_time" => tr("Klip nemá platné datum.", "The clip has no valid date.").to_string(),
-        "invalid_range" => tr("Klip má neplatnou délku (nejvýš 1 hodina).", "The clip has an invalid length (1 hour at most).").to_string(),
-        "invalid_discord_uid" => tr("Klip nemá platného autora.", "The clip has no valid author.").to_string(),
-        "autotagging_failed" => tr("Tagy z Discordu se nepodařilo načíst. Zkus to znovu.", "Could not get tags from Discord. Try again.").to_string(),
+        "invalid_time" => t("app.clipHasNoValid").to_string(),
+        "invalid_range" => t("app.clipHasInvalidLength").to_string(),
+        "invalid_discord_uid" => t("app.clipHasNoValid2").to_string(),
+        "autotagging_failed" => t("app.couldNotGetTags").to_string(),
         _ => e,
     })
 }
@@ -872,11 +880,11 @@ async fn autotag(start: String, end: String) -> Result<Value, String> {
 fn open_dialog(owner: isize, kind: &str) -> Vec<String> {
     let image = kind == "image";
     let filter = if image {
-        w(&format!("{} (jpg, png, webp, gif)\0*.jpg;*.jpeg;*.png;*.webp;*.gif\0", tr("Obrázky", "Images")))
+        w(&format!("{} (jpg, png, webp, gif)\0*.jpg;*.jpeg;*.png;*.webp;*.gif\0", t("app.images")))
     } else {
-        w(&format!("{} (mp4, webm)\0*.mp4;*.webm\0", tr("Videa", "Videos")))
+        w(&format!("{} (mp4, webm)\0*.mp4;*.webm\0", t("app.videos")))
     };
-    let title = w(if image { tr("Vyber obrázek náhledu", "Choose a thumbnail image") } else { tr("Vyber klipy k nahrání", "Choose clips to upload") });
+    let title = w(if image { t("app.chooseThumbnailImage") } else { t("app.chooseClipsUpload") });
     let mut buf = vec![0u16; 32 * 1024];
     unsafe {
         CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);

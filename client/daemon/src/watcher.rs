@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::Arc;
 use std::thread;
 
@@ -19,6 +19,8 @@ use windows_sys::Win32::System::IO::CancelIoEx;
 use crate::detect::is_clip;
 use crate::msg;
 use crate::util::{self, w};
+
+static FAILING: AtomicBool = AtomicBool::new(false);
 
 pub struct Watcher {
     handle: Arc<AtomicIsize>,
@@ -39,9 +41,13 @@ impl Watcher {
             )
         };
         if h == INVALID_HANDLE_VALUE {
-            util::log(&format!("cannot watch {}", folder.display()));
+            // Retried every minute while missing: log it once, not every try.
+            if !FAILING.swap(true, Ordering::Relaxed) {
+                util::log(&format!("cannot watch {}", folder.display()));
+            }
             return None;
         }
+        FAILING.store(false, Ordering::Relaxed);
         let handle = Arc::new(AtomicIsize::new(h as isize));
         let shared = handle.clone();
         let _ = thread::Builder::new()
@@ -55,7 +61,8 @@ impl Watcher {
 impl Drop for Watcher {
     fn drop(&mut self) {
         // Wakes the blocked ReadDirectoryChangesW; the thread then closes the handle.
-        let h = self.handle.load(Ordering::SeqCst);
+        // Taking the handle tells the thread it was stopped on purpose.
+        let h = self.handle.swap(0, Ordering::SeqCst);
         if h != 0 {
             unsafe {
                 CancelIoEx(h as _, std::ptr::null());
@@ -114,9 +121,13 @@ fn run(hwnd: usize, handle: Arc<AtomicIsize>, folder: PathBuf, ignore: Vec<PathB
             offset += info.NextEntryOffset as usize;
         }
     }
-    handle.store(0, Ordering::SeqCst);
+    // Handle still here: not stopped by Drop, the folder went away (deleted, drive unplugged).
+    let lost = handle.swap(0, Ordering::SeqCst) != 0;
     unsafe {
         CloseHandle(h as _);
     }
     util::log(&format!("watcher stopped for {}", folder.display()));
+    if lost {
+        msg::post_plain(hwnd, msg::WM_WATCH_LOST, 0);
+    }
 }

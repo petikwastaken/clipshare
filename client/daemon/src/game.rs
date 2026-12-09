@@ -94,19 +94,7 @@ fn full_path(pid: u32) -> Option<String> {
 pub fn detect(custom: &[String]) -> Option<GameProc> {
     let procs = processes();
     let fg = foreground().map(|(_, pid)| pid);
-    let list = games::load();
-    let custom: Vec<String> = custom.iter().map(|p| p.to_lowercase().replace('\\', "/")).collect();
-    let mut found: Vec<GameProc> = procs
-        .iter()
-        .filter(|(pid, exe)| {
-            // cheap name check first, the full path only for candidates
-            (games::matches(&custom, exe, None) && games::matches(&custom, exe, full_path(*pid).as_deref()))
-                || (!NOT_GAMES.contains(&exe.as_str())
-                    && games::matches(&list, exe, None)
-                    && games::matches(&list, exe, full_path(*pid).as_deref()))
-        })
-        .map(|(pid, exe)| GameProc { pid: *pid, exe: exe.clone() })
-        .collect();
+    let mut found = known_games(&procs, custom);
     if let Some(i) = found.iter().position(|g| Some(g.pid) == fg) {
         return Some(found.swap_remove(i));
     }
@@ -116,6 +104,28 @@ pub fn detect(custom: &[String]) -> Option<GameProc> {
     let pid = fg?;
     let exe = procs.into_iter().find(|(p, _)| *p == pid).map(|(_, e)| e)?;
     (!NOT_GAMES.contains(&exe.as_str())).then_some(GameProc { pid, exe })
+}
+
+/// A game (added by hand or on Discord's list) that is still running, other than `except`.
+/// When one game ends while another runs, its clips wait for that one too (no upload while playing).
+pub fn other_running(custom: &[String], except: u32) -> Option<GameProc> {
+    known_games(&processes(), custom).into_iter().find(|g| g.pid != except)
+}
+
+fn known_games(procs: &[(u32, String)], custom: &[String]) -> Vec<GameProc> {
+    let list = games::load();
+    let custom: Vec<String> = custom.iter().map(|p| p.to_lowercase().replace('\\', "/")).collect();
+    procs
+        .iter()
+        .filter(|(pid, exe)| {
+            // cheap name check first, the full path only for candidates
+            (games::matches(&custom, exe, None) && games::matches(&custom, exe, full_path(*pid).as_deref()))
+                || (!NOT_GAMES.contains(&exe.as_str())
+                    && games::matches(&list, exe, None)
+                    && games::matches(&list, exe, full_path(*pid).as_deref()))
+        })
+        .map(|(pid, exe)| GameProc { pid: *pid, exe: exe.clone() })
+        .collect()
 }
 
 pub fn is_running(g: &GameProc) -> bool {

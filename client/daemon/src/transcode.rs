@@ -2,9 +2,16 @@
 //! Runs only on the upload thread after the game ended, at idle priority, so a
 //! game started meanwhile still gets the CPU first.
 
+use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::OnceLock;
+
+use windows_sys::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+};
 
 use crate::util;
 
@@ -40,6 +47,43 @@ pub fn base_cmd() -> Command {
     c
 }
 
+/// Job that kills every ffmpeg when the daemon exits (Quit, crash, installer
+/// closing it), so no converter keeps running or holds a file without the daemon.
+fn job() -> usize {
+    static JOB: OnceLock<usize> = OnceLock::new();
+    *JOB.get_or_init(|| unsafe {
+        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        if job.is_null() {
+            return 0;
+        }
+        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            &info as *const _ as *const _,
+            std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+        );
+        job as usize
+    })
+}
+
+/// Start ffmpeg inside the job.
+pub fn spawn(c: &mut Command) -> std::io::Result<Child> {
+    let child = c.spawn()?;
+    let job = job();
+    if job != 0 {
+        unsafe { AssignProcessToJobObject(job as _, child.as_raw_handle() as _) };
+    }
+    Ok(child)
+}
+
+/// Like `Command::output` (stdout and stderr captured unless set), inside the job.
+pub fn output(c: &mut Command) -> std::io::Result<Output> {
+    c.stdout(Stdio::piped());
+    spawn(c)?.wait_with_output()
+}
+
 pub fn cmd() -> Command {
     let mut c = base_cmd();
     c.args(["-loglevel", "error"]);
@@ -59,7 +103,7 @@ pub struct Info {
 }
 
 pub fn probe(path: &Path) -> Option<Info> {
-    let out = base_cmd().arg("-i").arg(path).stdout(Stdio::null()).stderr(Stdio::piped()).output().ok()?;
+    let out = spawn(base_cmd().arg("-i").arg(path).stdout(Stdio::null()).stderr(Stdio::piped())).ok()?.wait_with_output().ok()?;
     parse_info(&String::from_utf8_lossy(&out.stderr))
 }
 
@@ -95,13 +139,15 @@ fn parse_info(text: &str) -> Option<Info> {
 /// Does the encoder work on this PC? `ffmpeg -encoders` lists all of them no
 /// matter the hardware, so a short test encode decides.
 fn works(encoder: &str) -> bool {
-    cmd()
-        .args(["-f", "lavfi", "-i", "color=black:s=1920x1080:r=60", "-frames:v", "30", "-c:v", encoder, "-f", "null", "-"])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+    spawn(
+        cmd()
+            .args(["-f", "lavfi", "-i", "color=black:s=1920x1080:r=60", "-frames:v", "30", "-c:v", encoder, "-f", "null", "-"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+    )
+    .and_then(|mut c| c.wait())
+    .map(|s| s.success())
+    .unwrap_or(false)
 }
 
 fn cache_file() -> PathBuf {
@@ -166,6 +212,8 @@ pub enum Converted {
     Original,
     /// Every encoder failed: upload the original and probe encoders again next time.
     Failed,
+    /// Auto-upload was paused: ffmpeg killed, convert again later.
+    Stopped,
 }
 
 /// Convert a clip to AV1 (client/docs: "Postup" steps 3-6):
@@ -195,22 +243,29 @@ pub fn convert(input: &Path, id: &str, encoders: &[String], progress: &dyn Fn(u8
     for enc in encoders {
         let started = util::now_unix();
         progress(0);
-        let child = cmd()
-            .args(["-nostats", "-progress", "pipe:1", "-y", "-i"])
-            .arg(input)
-            .args(["-map", "0:v:0", "-map", "0:a?"])
-            .args(video_args(enc, src.fps))
-            .args(["-c:a", "copy", "-map_metadata", "0", "-movflags", "+faststart"])
-            .arg(&out)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn();
+        let child = spawn(
+            cmd()
+                .args(["-nostats", "-progress", "pipe:1", "-y", "-i"])
+                .arg(input)
+                .args(["-map", "0:v:0", "-map", "0:a?"])
+                .args(video_args(enc, src.fps))
+                .args(["-c:a", "copy", "-map_metadata", "0", "-movflags", "+faststart"])
+                .arg(&out)
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null()),
+        );
         let ok = match child {
             Ok(mut child) => {
                 // `-progress` prints `out_time_us=<us>` about twice a second.
                 if let (Some(stdout), Some(total)) = (child.stdout.take(), src.duration.filter(|d| *d > 0.0)) {
                     let mut last = 0u8;
                     for line in std::io::BufRead::lines(std::io::BufReader::new(stdout)).map_while(Result::ok) {
+                        if util::stopping() {
+                            let _ = child.kill();
+                            let _ = child.wait();
+                            let _ = std::fs::remove_file(&out);
+                            return Converted::Stopped;
+                        }
                         if let Some(us) = line.strip_prefix("out_time_us=").and_then(|v| v.trim().parse::<f64>().ok()) {
                             let pct = (us / 1e6 / total * 100.0).clamp(0.0, 99.0) as u8;
                             if pct != last {
@@ -277,13 +332,14 @@ fn jpeg(input: &Path, duration: f64) -> Option<Vec<u8>> {
 /// JPEG frame (640 px wide, under 1 MiB) at `at` seconds.
 pub fn frame(input: &Path, at: f64) -> Option<Vec<u8>> {
     let at = format!("{:.3}", at.max(0.0));
-    let out = cmd()
-        .args(["-ss", &at, "-i"])
-        .arg(input)
-        .args(["-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "5", "-f", "image2", "-c:v", "mjpeg", "pipe:1"])
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
+    let out = output(
+        cmd()
+            .args(["-ss", &at, "-i"])
+            .arg(input)
+            .args(["-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "5", "-f", "image2", "-c:v", "mjpeg", "pipe:1"])
+            .stderr(Stdio::null()),
+    )
+    .ok()?;
     (out.status.success() && !out.stdout.is_empty() && out.stdout.len() < 1024 * 1024).then_some(out.stdout)
 }
 
@@ -301,6 +357,45 @@ pub fn cleanup(keep: &[PathBuf]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Pausing auto-upload kills a running conversion (needs ffmpeg with libx264 + libsvtav1 on PATH).
+    #[test]
+    #[ignore]
+    fn pause_stops_conversion() {
+        let dir = std::env::temp_dir().join(format!("cs-stop-{}", util::random_hex(4)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("in.mp4");
+        let ok = Command::new("ffmpeg")
+            .args(["-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=60:d=40", "-c:v", "libx264", "-b:v", "20M", "-preset", "ultrafast"])
+            .arg(&src)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok);
+        let t = std::thread::spawn({
+            let src = src.clone();
+            move || convert(&src, "stoptest", &["libsvtav1".to_string()], &|_| {})
+        });
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        let at = std::time::Instant::now();
+        util::STOP.store(true, std::sync::atomic::Ordering::Relaxed);
+        let r = t.join().unwrap();
+        util::STOP.store(false, std::sync::atomic::Ordering::Relaxed);
+        assert!(matches!(r, Converted::Stopped), "not stopped");
+        assert!(at.elapsed().as_secs() < 3, "took {:?}", at.elapsed());
+        assert!(!work_dir().join("stoptest.mp4").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Every ffmpeg runs in the kill-on-close job, so it cannot outlive the daemon.
+    #[test]
+    fn children_run_in_the_job() {
+        let mut child = spawn(Command::new("ping").args(["-n", "30", "127.0.0.1"]).stdout(Stdio::null()).creation_flags(CREATE_NO_WINDOW)).unwrap();
+        let mut inside = 0;
+        let ok = unsafe { windows_sys::Win32::System::JobObjects::IsProcessInJob(child.as_raw_handle() as _, job() as _, &mut inside) };
+        let _ = child.kill();
+        assert!(ok != 0 && inside != 0);
+    }
 
     #[test]
     fn parses_ffmpeg_info() {
@@ -322,6 +417,7 @@ mod tests {
             Converted::File(f) => println!("converted {:?}", probe(&f)),
             Converted::Original => println!("original"),
             Converted::Failed => println!("failed"),
+            Converted::Stopped => println!("stopped"),
         }
     }
 

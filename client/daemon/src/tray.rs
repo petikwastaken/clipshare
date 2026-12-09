@@ -2,10 +2,11 @@
 
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Shell::{
-    Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_NONE, NIM_ADD, NIM_DELETE,
+    Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_LARGE_ICON, NIIF_NONE, NIIF_USER, NIM_ADD, NIM_DELETE,
     NIM_MODIFY, NOTIFYICONDATAW,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetSystemMetrics, HICON, SM_CXSMICON};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetSystemMetrics, LoadImageW, HICON, IMAGE_ICON, SM_CXICON, SM_CXSMICON};
 
 use crate::icons;
 use crate::msg::WM_TRAY;
@@ -17,13 +18,14 @@ pub enum TrayState {
     Gray = 0,
     /// Ready, waiting for clips.
     Yellow = 1,
-    /// Uploading.
-    Blue = 2,
+    /// Converting or uploading (purple = "Clipshare is working", as in the window).
+    Purple = 2,
     /// Needs the user's action.
     Red = 3,
 }
 
-const COLORS: [u32; 4] = [0x8a8899, 0xF2EA00, 0x5AA9FF, 0xFF6B7A];
+/// The window's colors (index.html: --muted, --accent, --primary, --danger).
+const COLORS: [u32; 4] = [0x8E8E95, 0xEFE521, 0x7C5CFF, 0xFF647C];
 
 pub struct Tray {
     hwnd: HWND,
@@ -36,7 +38,7 @@ impl Tray {
     pub fn new(hwnd: HWND) -> Tray {
         let size = unsafe { GetSystemMetrics(SM_CXSMICON) }.clamp(16, 64) as u32;
         let icons = COLORS.map(|c| icons::make_icon(size, c));
-        Tray { hwnd, icons, state: TrayState::Gray, tip: "Clipshare".into() }
+        Tray { hwnd, icons, state: TrayState::Gray, tip: "Clipshare Client".into() }
     }
 
     fn data(&self) -> NOTIFYICONDATAW {
@@ -78,11 +80,19 @@ impl Tray {
     pub fn notify(&self, title: &str, text: &str) {
         let mut d = self.data();
         d.uFlags = NIF_INFO;
-        d.dwInfoFlags = NIIF_NONE;
+        // The app icon (resource 1 in clipshare.exe), not the current tray state color.
+        let size = unsafe { GetSystemMetrics(SM_CXICON) };
+        let icon = unsafe { LoadImageW(GetModuleHandleW(std::ptr::null()), 1 as _, IMAGE_ICON, size, size, 0) } as HICON;
+        d.dwInfoFlags = if icon.is_null() { NIIF_NONE } else { NIIF_USER | NIIF_LARGE_ICON };
+        d.hBalloonIcon = icon;
         copy_w(&mut d.szInfoTitle, title);
         copy_w(&mut d.szInfo, text);
         unsafe {
             Shell_NotifyIconW(NIM_MODIFY, &d);
+            // The shell keeps its own copy.
+            if !icon.is_null() {
+                DestroyIcon(icon);
+            }
         }
     }
 }

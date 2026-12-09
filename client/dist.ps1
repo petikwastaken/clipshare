@@ -1,5 +1,6 @@
 # Release build of the Windows client with ffmpeg bundled.
-# Output: client\dist\Clipshare\ (clipshare.exe, clipshare-ui.exe, ffmpeg.exe) and a zip next to it.
+# Output: client\dist\Clipshare\ (clipshare.exe, clipshare-ui.exe, ffmpeg.exe), a zip and
+# Clipshare-<version>-setup.exe (installer/clipshare.iss, needs Inno Setup 6) next to it.
 #
 #   .\dist.ps1                          # ffmpeg from client\vendor\ffmpeg.exe, else from PATH
 #   .\dist.ps1 -Ffmpeg C:\ffmpeg\bin\ffmpeg.exe
@@ -48,5 +49,15 @@ foreach ($f in "ffmpeg-LICENSE.txt", "ffmpeg-BUILD.txt") {
 $zip = Join-Path $root "dist\Clipshare-$version-windows.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
 Compress-Archive -Path $out -DestinationPath $zip
+# Installer (Inno Setup 6, free: winget install JRSoftware.InnoSetup). Skipped when missing.
+$iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+if ($iscc) {
+    & $iscc /Q "/DAppVersion=$version" "/DSrc=$out" "/DOut=$(Join-Path $root 'dist')" (Join-Path $root "installer\clipshare.iss")
+    if ($LASTEXITCODE -ne 0) { throw "installer build failed" }
+    $setup = Join-Path $root "dist\Clipshare-$version-setup.exe"
+    Write-Host "Installer: $setup ($([math]::Round((Get-Item $setup).Length / 1MB)) MB)"
+} else {
+    Write-Host "Inno Setup not found, no installer (winget install JRSoftware.InnoSetup)"
+}
 Write-Host "Done: $out"
 Write-Host "      $zip ($([math]::Round((Get-Item $zip).Length / 1MB)) MB)"

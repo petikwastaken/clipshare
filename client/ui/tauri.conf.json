@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Clipshare",
+  "productName": "Clipshare Client",
   "version": "0.1.0",
   "identifier": "tech.clipshare.client",
   "build": {
@@ -10,7 +10,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "Clipshare",
+        "title": "Clipshare Client",
         "width": 820,
         "height": 680,
         "minWidth": 640,

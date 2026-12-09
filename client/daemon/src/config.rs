@@ -50,10 +50,13 @@ pub struct Config {
     pub encoder: Option<String>,
 }
 
+/// Server address of a new install: the only place it is written is `client/server.txt`.
+pub const DEFAULT_API: &str = include_str!("../../server.txt");
+
 impl Default for Config {
     fn default() -> Self {
         Config {
-            api_base: "https://api.clipshare.tech".into(),
+            api_base: DEFAULT_API.trim().into(),
             discord_uid: None,
             account_name: None,
             setup_done: false,
@@ -74,10 +77,7 @@ impl Config {
     }
 
     pub fn load() -> Config {
-        fs::read(Self::path())
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+        util::load_json(&Self::path())
     }
 
     pub fn save(&self) {

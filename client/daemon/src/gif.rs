@@ -53,13 +53,14 @@ fn video_size(input: &Path) -> Option<(u32, u32)> {
 
 /// RGB frames of the segment at `fps`, scaled to w x h.
 fn frames(input: &Path, a: f64, b: f64, w: u32, h: u32, fps: u32) -> Option<Vec<Vec<u8>>> {
-    let out = transcode::cmd()
-        .args(["-ss", &format!("{a:.3}"), "-t", &format!("{:.3}", b - a), "-i"])
-        .arg(input)
-        .args(["-an", "-vf", &format!("fps={fps},scale={w}:{h}:flags=bicubic"), "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"])
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
+    let out = transcode::output(
+        transcode::cmd()
+            .args(["-ss", &format!("{a:.3}"), "-t", &format!("{:.3}", b - a), "-i"])
+            .arg(input)
+            .args(["-an", "-vf", &format!("fps={fps},scale={w}:{h}:flags=bicubic"), "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"])
+            .stderr(Stdio::null()),
+    )
+    .ok()?;
     let size = (w * h * 3) as usize;
     if !out.status.success() || out.stdout.len() < size {
         return None;

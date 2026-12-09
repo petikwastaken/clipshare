@@ -9,6 +9,15 @@ use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
 use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::UI::Shell::{FOLDERID_Videos, SHGetKnownFolderPath};
 
+/// Set when auto-upload is paused (or the app reset) while the worker runs:
+/// the running conversion is killed and the upload stops after the current piece.
+/// The clip goes back to the queue and continues from its last uploaded part.
+pub static STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn stopping() -> bool {
+    STOP.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Null-terminated UTF-16 for Win32 calls.
 pub fn w(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -36,6 +45,20 @@ pub fn from_w(buf: &[u16]) -> String {
 
 fn env_dir(var: &str) -> PathBuf {
     std::env::var_os(var).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// Read a JSON file. A missing file gives the default; a damaged one is kept
+/// as `<name>.bad` (so the clip queue is not silently overwritten) and logged.
+pub fn load_json<T: serde::de::DeserializeOwned + Default>(path: &std::path::Path) -> T {
+    let Ok(bytes) = fs::read(path) else { return T::default() };
+    match serde_json::from_slice(&bytes) {
+        Ok(v) => v,
+        Err(e) => {
+            log(&format!("{} is damaged ({e}), kept as .bad", path.display()));
+            let _ = fs::rename(path, path.with_extension("json.bad"));
+            T::default()
+        }
+    }
 }
 
 /// %APPDATA%\Clipshare (settings).
@@ -161,8 +184,24 @@ pub fn en() -> bool {
 }
 
 /// Text in the system language: Czech, else English.
-pub fn tr<'a>(cs: &'a str, en: &'a str) -> &'a str {
-    if self::en() { en } else { cs }
+/// UI text by key from `client/lang/cs.json` / `en.json` (the system language, see `en`).
+/// Only the used language is parsed, once. A missing key returns the key (a test checks they all exist).
+pub fn t(key: &'static str) -> &'static str {
+    static PACK: std::sync::OnceLock<std::collections::HashMap<String, String>> = std::sync::OnceLock::new();
+    let pack = PACK.get_or_init(|| {
+        let src = if en() { include_str!("../../lang/en.json") } else { include_str!("../../lang/cs.json") };
+        serde_json::from_str(src).unwrap_or_default()
+    });
+    pack.get(key).map(|s| s.as_str()).unwrap_or(key)
+}
+
+/// `t` with `{name}` placeholders filled in.
+pub fn tf(key: &'static str, vars: &[(&str, String)]) -> String {
+    let mut s = t(key).to_string();
+    for (k, v) in vars {
+        s = s.replace(&format!("{{{k}}}"), v);
+    }
+    s
 }
 
 pub fn log(msg: &str) {
@@ -183,6 +222,61 @@ pub fn log(msg: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Both languages have the same keys, and every key the code uses exists:
+    /// client/lang/*.json for the Rust code, ui/web/lang/*.js for the window.
+    #[test]
+    fn lang_files_are_complete() {
+        use std::collections::BTreeSet;
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let read = |p: &str| fs::read_to_string(root.join(p)).unwrap();
+        let used = |src: &str, open: &str, close: char| -> BTreeSet<String> {
+            src.match_indices(open)
+                .filter_map(|(i, _)| src[i + open.len()..].split(close).next().map(String::from))
+                .filter(|k| k.contains('.') && !k.contains(' '))
+                .collect()
+        };
+
+        let json = |p: &str| -> BTreeSet<String> {
+            serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&read(p)).unwrap().keys().cloned().collect()
+        };
+        let (cs, en) = (json("lang/cs.json"), json("lang/en.json"));
+        assert_eq!(cs, en, "lang/cs.json and en.json differ");
+        let mut rust = BTreeSet::new();
+        for f in ["daemon/src/main.rs", "daemon/src/pipeline.rs", "ui/src/main.rs"] {
+            let src = read(f);
+            rust.extend(used(&src, "t(\"", '"'));
+            rust.extend(used(&src, "tf(\"", '"'));
+        }
+        let missing: Vec<_> = rust.difference(&cs).collect();
+        assert!(missing.is_empty(), "missing in lang/*.json: {missing:?}");
+
+        let js = |p: &str| -> BTreeSet<String> {
+            read(p)
+                .lines()
+                .filter_map(|l| l.trim().strip_prefix('"').and_then(|r| r.split('"').next()).map(String::from))
+                .collect()
+        };
+        let (wcs, wen) = (js("ui/web/lang/cs.js"), js("ui/web/lang/en.js"));
+        assert_eq!(wcs, wen, "ui/web/lang/cs.js and en.js differ");
+        let page = read("ui/web/index.html");
+        let missing: Vec<_> = used(&page, "tx('", '\'').into_iter().filter(|k| !wcs.contains(k)).collect();
+        assert!(missing.is_empty(), "missing in ui/web/lang: {missing:?}");
+    }
+
+    /// A damaged queue.json is kept as .bad, not overwritten by an empty queue.
+    #[test]
+    fn damaged_json_is_kept() {
+        let dir = std::env::temp_dir().join(format!("cs-json-{}", random_hex(4)));
+        fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("queue.json");
+        assert_eq!(load_json::<Vec<u32>>(&p), Vec::<u32>::new());
+        fs::write(&p, "{\"clips\": [").unwrap();
+        assert_eq!(load_json::<Vec<u32>>(&p), Vec::<u32>::new());
+        assert!(!p.exists());
+        assert_eq!(fs::read_to_string(dir.join("queue.json.bad")).unwrap(), "{\"clips\": [");
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn iso_formats_known_dates() {

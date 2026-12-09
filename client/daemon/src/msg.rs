@@ -12,6 +12,10 @@ pub const WM_GAME_ENDED: u32 = WM_APP + 4;
 pub const WM_WORKER: u32 = WM_APP + 5;
 pub const WM_PAIR: u32 = WM_APP + 6;
 pub const WM_FOREGROUND: u32 = WM_APP + 7;
+/// Posted by a second `clipshare.exe` (Start menu): open the window.
+pub const WM_SHOW_UI: u32 = WM_APP + 8;
+/// The watched clip folder went away; the daemon tries again every minute.
+pub const WM_WATCH_LOST: u32 = WM_APP + 9;
 
 pub enum Final {
     Ready { path: PathBuf, duration: f64, size: u64, end_unix: f64 },
