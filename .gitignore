@@ -172,3 +172,6 @@ deploy/.env
 deploy/.env.prod
 deploy/certs/
 dev.sh
+# Instructions for AI coding agents (local only)
+CLAUDE.md
+**/CLAUDE.md
