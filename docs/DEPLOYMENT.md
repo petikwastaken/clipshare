@@ -273,6 +273,8 @@ Then in **Activities → URL Mappings** add these (root last) and save:
 | `/s3` | your storage endpoint without `https://` |
 | `/` | `example.com` |
 
+<img src="images/discord-url-mappings.png" alt="Activity URL Mappings" width="800">
+
 ## Optional: enable the bot later
 
 Do the bot steps in section 1. Then create a key:

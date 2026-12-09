@@ -114,8 +114,6 @@ ALLOWED_TAG_CATEGORIES = ["members", "games", "events", "other"]
 # Přidej sem nový port/doménu, pokud FE běží jinde (např. jiný lokální port).
 ALLOWED_CORS_ORIGINS = [
     FRONTEND_URL,
-    "https://clipshare.tech",
-    "https://www.clipshare.tech",
     "https://127.0.0.1:8080",
     "https://localhost:8080",
     "http://127.0.0.1:8080",
