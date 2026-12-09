@@ -162,14 +162,15 @@ EMBED_ACCENT_COLOR_PRIVATE = int(os.environ.get("EMBED_ACCENT_COLOR_PRIVATE", "0
 EMBED_TIMEZONE = ZoneInfo(os.environ.get("EMBED_TIMEZONE", "Europe/Prague"))
 
 # ==============================================================================
-# S3 / Cloudflare R2
+# S3 / B2 Backblaze / Cloudflare R2
 # ==============================================================================
-# Přístupové údaje k R2 bucketu. Musí být v .env.
-S3_ENDPOINT = os.environ["R2_ENDPOINT"]
-S3_ACCESS_KEY = os.environ["R2_ACCESS_KEY"]
-S3_SECRET_KEY = os.environ["R2_SECRET_KEY"]
-S3_BUCKET = os.environ["R2_BUCKET"]
+# Přístupové údaje k S3 bucketu. Musí být v .env.
+S3_ENDPOINT = os.environ["S3_ENDPOINT"]
+S3_ACCESS_KEY = os.environ["S3_ACCESS_KEY"]
+S3_SECRET_KEY = os.environ["S3_SECRET_KEY"]
+S3_BUCKET = os.environ["S3_BUCKET"]
 S3_REGION=os.environ.get("S3_REGION", "auto")
+
 
 # Speciální konfigurace pro R2: vynucení AWS v4 signatury,
 # která je potřeba pro správné fungování presigned URL.

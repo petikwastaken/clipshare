@@ -50,13 +50,11 @@ Pick **one**: 2A Backblaze B2, 2B Cloudflare R2, or 2C your own server. At the e
 
 | `setup.sh` asks for | Name in `.env` | Backblaze B2 | Cloudflare R2 |
 |---|---|---|---|
-| Endpoint | `R2_ENDPOINT` | `https://` + the bucket's **Endpoint** | **S3 endpoint** of the token |
-| Access key ID | `R2_ACCESS_KEY` | **keyID** | **Access Key ID** |
-| Secret key | `R2_SECRET_KEY` | **applicationKey** | **Secret Access Key** |
-| Bucket name | `R2_BUCKET` | your bucket name | your bucket name |
+| Endpoint | `S3_ENDPOINT` | `https://` + the bucket's **Endpoint** | **S3 endpoint** of the token |
+| Access key ID | `S3_ACCESS_KEY` | **keyID** | **Access Key ID** |
+| Secret key | `S3_SECRET_KEY` | **applicationKey** | **Secret Access Key** |
+| Bucket name | `S3_BUCKET` | your bucket name | your bucket name |
 | Region | `S3_REGION` | the middle of the endpoint, e.g. `eu-central-003` | `auto` |
-
-The names start with `R2_` even when you use another provider.
 
 ### 2A. Backblaze B2
 
@@ -284,6 +282,8 @@ As the operator you are responsible for the privacy policy and terms of your ins
 ## Everyday commands
 
 Run these in the `clipshare` folder.
+
+If you are not root, put `sudo` in front of `docker` (and of anything that reads `.env`, which only root can read).
 
 | Task | Command |
 |---|---|

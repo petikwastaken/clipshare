@@ -24,7 +24,7 @@ set_value() {  # klíč v config.js, hodnota
   [ -n "$2" ] || return 0
   sed -i "s|^\(  $1: \)\"[^\"]*\"|\1\"$2\"|" dist/js/config.js
 }
-storage="${R2_ENDPOINT:-}"
+storage="${S3_ENDPOINT:-}"
 storage="${storage#*://}"
 set_value domain "${DOMAIN:-}"
 set_value apiUrl "${API_DOMAIN:+https://$API_DOMAIN}"

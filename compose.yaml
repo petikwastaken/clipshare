@@ -19,10 +19,10 @@ services:
       DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:?DISCORD_CLIENT_ID is missing in .env}
       DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET:?DISCORD_CLIENT_SECRET is missing in .env}
       ADMIN_UID: ${ADMIN_UID:?ADMIN_UID is missing in .env}
-      R2_ENDPOINT: ${R2_ENDPOINT:?R2_ENDPOINT is missing in .env}
-      R2_ACCESS_KEY: ${R2_ACCESS_KEY:?R2_ACCESS_KEY is missing in .env}
-      R2_SECRET_KEY: ${R2_SECRET_KEY:?R2_SECRET_KEY is missing in .env}
-      R2_BUCKET: ${R2_BUCKET:?R2_BUCKET is missing in .env}
+      S3_ENDPOINT: ${S3_ENDPOINT:?S3_ENDPOINT is missing in .env}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?S3_ACCESS_KEY is missing in .env}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?S3_SECRET_KEY is missing in .env}
+      S3_BUCKET: ${S3_BUCKET:?S3_BUCKET is missing in .env}
       S3_REGION: ${S3_REGION:-auto}
       FRONTEND_URL: ${FRONTEND_URL:-https://${DOMAIN:-}}
       SPA_REDIRECT_URL: ${SPA_REDIRECT_URL:-https://${DOMAIN:-}}
