@@ -26,7 +26,8 @@ pub enum Worker {
     /// A clip started uploading (the tray recomputes its state from the queue).
     Progress,
     /// Upload batch finished: (game name, uploaded count).
-    Finished { summary: Vec<(String, usize)> },
+    /// `stopped`: ended by a pause or "Zastavit", more uploads may follow.
+    Finished { summary: Vec<(String, usize)>, stopped: bool },
     Retry { secs: u32 },
     Unauthorized,
 }

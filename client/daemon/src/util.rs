@@ -185,12 +185,17 @@ pub fn en() -> bool {
 
 /// Text in the system language: Czech, else English.
 /// UI text by key from `client/lang/cs.json` / `en.json` (the system language, see `en`).
-/// Only the used language is parsed, once. A missing key returns the key (a test checks they all exist).
+/// Only the used language is parsed, once, and only the daemon's own keys are kept (the files
+/// also hold the window's texts; little RAM). A missing key returns the key (a test checks they all exist).
 pub fn t(key: &'static str) -> &'static str {
     static PACK: std::sync::OnceLock<std::collections::HashMap<String, String>> = std::sync::OnceLock::new();
     let pack = PACK.get_or_init(|| {
         let src = if en() { include_str!("../../lang/en.json") } else { include_str!("../../lang/cs.json") };
-        serde_json::from_str(src).unwrap_or_default()
+        let all: std::collections::HashMap<String, serde_json::Value> = serde_json::from_str(src).unwrap_or_default();
+        all.into_iter()
+            .filter(|(k, _)| ["tray.", "login.", "clips.one", "clips.few", "clips.many"].iter().any(|p| k.starts_with(p)))
+            .filter_map(|(k, v)| v.as_str().map(|s| (k, s.to_string())))
+            .collect()
     });
     pack.get(key).map(|s| s.as_str()).unwrap_or(key)
 }
@@ -205,6 +210,10 @@ pub fn tf(key: &'static str, vars: &[(&str, String)]) -> String {
 }
 
 pub fn log(msg: &str) {
+    // Tests must not write into the user's real log.
+    if cfg!(test) {
+        return;
+    }
     let dir = data_dir().join("logs");
     let _ = fs::create_dir_all(&dir);
     let path = dir.join("daemon.log");
@@ -223,8 +232,8 @@ pub fn log(msg: &str) {
 mod tests {
     use super::*;
 
-    /// Both languages have the same keys, and every key the code uses exists:
-    /// client/lang/*.json for the Rust code, ui/web/lang/*.js for the window.
+    /// Both languages have the same keys, and every key the code uses (Rust and the window) exists
+    /// in client/lang/*.json, the one place for all texts.
     #[test]
     fn lang_files_are_complete() {
         use std::collections::BTreeSet;
@@ -251,17 +260,10 @@ mod tests {
         let missing: Vec<_> = rust.difference(&cs).collect();
         assert!(missing.is_empty(), "missing in lang/*.json: {missing:?}");
 
-        let js = |p: &str| -> BTreeSet<String> {
-            read(p)
-                .lines()
-                .filter_map(|l| l.trim().strip_prefix('"').and_then(|r| r.split('"').next()).map(String::from))
-                .collect()
-        };
-        let (wcs, wen) = (js("ui/web/lang/cs.js"), js("ui/web/lang/en.js"));
-        assert_eq!(wcs, wen, "ui/web/lang/cs.js and en.js differ");
         let page = read("ui/web/index.html");
-        let missing: Vec<_> = used(&page, "tx('", '\'').into_iter().filter(|k| !wcs.contains(k)).collect();
-        assert!(missing.is_empty(), "missing in ui/web/lang: {missing:?}");
+        let missing: Vec<_> = used(&page, "tx('", '\'').into_iter().filter(|k| !cs.contains(k)).collect();
+        assert!(missing.is_empty(), "missing in lang/*.json (window): {missing:?}");
+        assert!(!root.join("ui/web/lang").exists(), "texts belong in client/lang/*.json only");
     }
 
     /// A damaged queue.json is kept as .bad, not overwritten by an empty queue.

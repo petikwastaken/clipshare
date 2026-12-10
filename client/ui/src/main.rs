@@ -54,12 +54,24 @@ fn en() -> bool {
 }
 
 /// Text in the system language: Czech, else English.
-/// Text by key from `client/lang/cs.json` / `en.json` (shared with the daemon; the page has `web/lang/`).
+const LANG_CS: &str = include_str!("../../lang/cs.json");
+const LANG_EN: &str = include_str!("../../lang/en.json");
+
+/// All texts of both languages for the page (`tx` in index.html): one place for every text.
+#[tauri::command]
+fn lang() -> Value {
+    serde_json::json!({
+        "cs": serde_json::from_str::<Value>(LANG_CS).unwrap_or_default(),
+        "en": serde_json::from_str::<Value>(LANG_EN).unwrap_or_default(),
+    })
+}
+
+/// Text by key from `client/lang/cs.json` / `en.json` (one file per language for the whole client).
 fn t(key: &'static str) -> &'static str {
     static PACK: std::sync::OnceLock<std::collections::HashMap<String, String>> = std::sync::OnceLock::new();
     let pack = PACK.get_or_init(|| {
-        let src = if en() { include_str!("../../lang/en.json") } else { include_str!("../../lang/cs.json") };
-        serde_json::from_str(src).unwrap_or_default()
+        let all: std::collections::HashMap<String, Value> = serde_json::from_str(if en() { LANG_EN } else { LANG_CS }).unwrap_or_default();
+        all.into_iter().filter_map(|(k, v)| v.as_str().map(|s| (k, s.to_string()))).collect()
     });
     pack.get(key).map(|s| s.as_str()).unwrap_or(key)
 }
@@ -929,6 +941,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             get_state,
+            lang,
             daemon,
             list_tags,
             create_tag,

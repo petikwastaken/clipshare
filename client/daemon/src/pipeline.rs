@@ -15,7 +15,7 @@ use crate::msg::{self, Pair, Worker};
 use crate::queue::{Clip, Decision, Queue, State, Thumb, UploadProgress};
 use crate::{transcode, util};
 
-const PART_SIZE: u64 = 8 * 1024 * 1024;
+pub const PART_SIZE: u64 = 8 * 1024 * 1024;
 const MAX_ATTEMPTS: u32 = 5;
 
 /// `/api/autotag` caps the range at one hour.
@@ -45,11 +45,14 @@ pub fn spawn_uploads(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: 
 
 fn run(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: String) {
     let api = Api::new(&cfg.api_base, Some(token));
+    // Auto-upload paused: only the clips the user asked for ("Nahrát", "Nahrát hned").
+    let only_now = cfg.is_paused();
+    let wanted = |c: &Clip| !only_now || c.upload_now;
 
     // 1. Auto-tags for clips that have no decision yet.
     let need: Vec<Clip> = {
         let q = queue.lock().unwrap();
-        q.clips.iter().filter(|c| c.state == State::Ready && c.decision.is_none()).cloned().collect()
+        q.clips.iter().filter(|c| c.state == State::Ready && c.decision.is_none() && wanted(c)).cloned().collect()
     };
     if !need.is_empty() {
         let uid = match cfg.discord_uid.clone().map(Ok).unwrap_or_else(|| api.me().map(|m| m.discord_uid)) {
@@ -105,7 +108,7 @@ fn run(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: String) {
                 .clips
                 .iter()
                 .enumerate()
-                .filter(|(_, c)| c.state == State::Ready && c.decision == Some(Decision::Upload))
+                .filter(|(_, c)| c.state == State::Ready && c.decision == Some(Decision::Upload) && wanted(c))
                 .min_by_key(|(i, c)| c.order_key(*i))
                 .map(|(i, _)| i);
             let next = pick
@@ -178,14 +181,24 @@ fn run(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: String) {
             };
             let size = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(clip.size);
             let mut q = queue.lock().unwrap();
+            let mut cancelled = true;
             if let Some(c) = q.get_mut(&clip.id) {
+                // The converted file is kept either way (a later upload uses it).
                 c.encoded = Some(file.clone());
                 c.size = size;
-                c.state = State::Uploading;
                 c.convert_pct = None;
+                // Stopped ("Zastavit") or paused while ffmpeg was finishing: keep that state.
+                if c.state == State::Converting {
+                    c.state = State::Uploading;
+                    cancelled = false;
+                }
             }
             q.save();
             drop(q);
+            if cancelled {
+                msg::post(hwnd, msg::WM_WORKER, Worker::Progress);
+                continue;
+            }
             msg::post(hwnd, msg::WM_WORKER, Worker::Progress);
             clip.encoded = Some(file);
             clip.size = size;
@@ -196,6 +209,8 @@ fn run(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: String) {
                 let mut q = queue.lock().unwrap();
                 if let Some(c) = q.get_mut(&clip.id) {
                     c.state = State::Done;
+                    c.upload_now = false;
+                    c.order = 0;
                     c.public_id = Some(public_id);
                     c.done_unix = util::now_unix();
                     c.upload = None;
@@ -256,7 +271,8 @@ fn run(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: String) {
     }
     let keep: Vec<PathBuf> = queue.lock().unwrap().clips.iter().filter_map(|c| c.encoded.clone()).collect();
     transcode::cleanup(&keep);
-    msg::post(hwnd, msg::WM_WORKER, Worker::Finished { summary });
+    // Stopped (pause, "Zastavit"): the summary waits for the end of the next run.
+    msg::post(hwnd, msg::WM_WORKER, Worker::Finished { summary, stopped: util::stopping() });
 }
 
 /// Short reason for the window, which shows it in the user's language.

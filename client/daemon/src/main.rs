@@ -84,6 +84,11 @@ struct App {
     fallback_games: Vec<game::GameProc>,
     fg_hook: HWINEVENTHOOK,
     worker_busy: bool,
+    /// Uploaded clips per game of runs cut by a pause or "Zastavit", for the one summary.
+    pending_summary: Vec<(String, usize)>,
+    /// Paused and the user has not sent a clip by hand since: nothing uploads, not even
+    /// clips marked `upload_now` earlier (a pause stops them too).
+    hold: bool,
     retry_secs: u32,
     status: String,
     taskbar_created: u32,
@@ -172,6 +177,8 @@ fn main() {
         fallback_games: Vec::new(),
         fg_hook: std::ptr::null_mut(),
         worker_busy: false,
+        pending_summary: Vec::new(),
+        hold: true,
         retry_secs: 60,
         status: String::new(),
         taskbar_created,
@@ -567,7 +574,7 @@ impl App {
                     c.state = State::Ready;
                     c.convert_pct = None;
                     // Continues from the last finished part.
-                    c.up_sent = c.upload.as_ref().map_or(0, |u| u.etags.len() as u64 * 8 * 1024 * 1024).min(c.size);
+                    c.up_sent = c.upload.as_ref().map_or(0, |u| u.etags.len() as u64 * pipeline::PART_SIZE).min(c.size);
                     c.up_bps = 0;
                 }
                 State::WaitingGame => {
@@ -730,12 +737,17 @@ impl App {
     }
 
     fn maybe_start_worker(&mut self) {
-        if self.worker_busy || self.cfg.is_paused() {
+        if self.worker_busy {
             return;
         }
         let Some(token) = self.token.clone() else { return };
-        if self.queue.lock().unwrap().count(State::Ready) == 0 {
-            return;
+        {
+            // Paused: only clips the user sent by hand ("Nahrát", "Nahrát hned") go.
+            let paused = self.cfg.is_paused();
+            let q = self.queue.lock().unwrap();
+            if (paused && self.hold) || !q.clips.iter().any(|c| c.state == State::Ready && (!paused || c.upload_now)) {
+                return;
+            }
         }
         self.worker_busy = true;
         pipeline::spawn_uploads(self.hwnd as usize, self.queue.clone(), self.cfg.clone(), token);
@@ -745,10 +757,18 @@ impl App {
     fn on_worker(&mut self, ev: Worker) {
         match ev {
             Worker::Progress => self.refresh(),
-            Worker::Finished { summary } => {
+            Worker::Finished { summary, stopped } => {
                 self.worker_busy = false;
                 self.retry_secs = 60;
                 self.refresh();
+                // One summary per game: a run cut by a pause or "Zastavit" adds to the next one.
+                for (g, n) in summary {
+                    match self.pending_summary.iter_mut().find(|(pg, _)| *pg == g) {
+                        Some(p) => p.1 += n,
+                        None => self.pending_summary.push((g, n)),
+                    }
+                }
+                let summary = if stopped { Vec::new() } else { std::mem::take(&mut self.pending_summary) };
                 if self.cfg.notify_summary && !summary.is_empty() {
                     let total: usize = summary.iter().map(|(_, n)| n).sum();
                     // One game with a known name: "Nahrané 3 klipy ze hry Valorant".
@@ -826,6 +846,7 @@ impl App {
         util::log(&format!("ui command {cmd} {id}"));
         match cmd {
             "upload" => {
+                self.hold = false;
                 let mut q = self.queue.lock().unwrap();
                 if let Some(c) = q.get_mut(id) {
                     if c.state == State::WaitingGame || (c.state == State::Ready && c.decision.is_none()) {
@@ -833,8 +854,9 @@ impl App {
                         c.upload_now = true;
                         c.state = State::Ready;
                     } else if matches!(c.state, State::Manual | State::Failed | State::Ready) {
-                        // Manual upload skips the automatic rules.
+                        // Manual upload skips the automatic rules, and goes even while auto-upload is paused.
                         c.decision = Some(queue::Decision::Upload);
+                        c.upload_now = true;
                         c.state = State::Ready;
                         c.attempts = 0;
                         c.error = None;
@@ -865,6 +887,8 @@ impl App {
                         c.state = State::Manual;
                         c.decision = Some(queue::Decision::Picked);
                         c.upload_now = false;
+                        // A later "Nahrát" puts it at the end, not at its old dragged place.
+                        c.order = 0;
                         c.convert_pct = None;
                         c.up_bps = 0;
                         c.error = None;
@@ -1113,6 +1137,15 @@ impl App {
         // Also stops the running conversion / upload, not just the next one.
         if self.worker_busy {
             util::STOP.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        self.hold = true;
+        {
+            // Clips sent by hand wait for the resume too (they keep their place in the queue).
+            let mut q = self.queue.lock().unwrap();
+            for c in q.clips.iter_mut().filter(|c| c.decision == Some(queue::Decision::Upload)) {
+                c.upload_now = false;
+            }
+            q.save();
         }
         self.cfg.paused_until = until;
         self.cfg.save();

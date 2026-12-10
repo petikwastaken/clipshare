@@ -126,10 +126,11 @@ select, .inp, textarea { background: var(--elevated); color: var(--text); border
 .clip.drag .grip { position: absolute; left: 9px; top: 50%; width: 10px; height: 18px; margin-top: -9px; z-index: 2; opacity: .45; transition: opacity .15s;
   background: radial-gradient(circle, var(--text2) 1.4px, transparent 1.6px) 0 0 / 5px 6px; }
 .clip.drag:hover .grip { opacity: .9; }
-.clip.dragging { transform: scale(1.01); box-shadow: 0 14px 34px rgba(0,0,0,.5); z-index: 3; }
 .list[data-sortable].over { outline: 1px dashed var(--border-hover); outline-offset: 4px; border-radius: 12px; }
 body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
-.clip.dragging { border-color: var(--primary); }
+.clip.dragging { z-index: 5; scale: 1.025; border-color: var(--primary); box-shadow: 0 18px 40px rgba(0,0,0,.55); transition: scale .18s var(--spring), box-shadow .18s, border-color .15s; }
+body.sorting .clip:not(.dragging) { pointer-events: none; }
+.row .l .rec, .rec { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--border-hover); color: var(--text); font: 600 11px var(--font); vertical-align: 1px; }
 .stat.err { color: var(--danger); max-width: 60%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.08); }
@@ -375,8 +376,6 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
 <div id="drawerHost"></div>
 <div id="fx"></div>
 
-<script src="lang/cs.js"></script>
-<script src="lang/en.js"></script>
 <script>
 (function () {
   'use strict';
@@ -388,12 +387,13 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
   // Tray colors: violet = working (brand v2), yellow = ready, gray = off, red = problem.
   // Language: Czech on a Czech/Slovak Windows, else English (get_state confirms it).
   var EN = !/^(cs|sk)\b/i.test(navigator.language || '');
-  /* Texts are in lang/cs.js and lang/en.js (key -> text), like the web frontend:
+  /* All texts are in client/lang/cs.json and en.json (key -> text), one file per language for the
+     whole client; the window gets them from Rust (`lang` command) before the first render.
      tx('queue.uploadNow'), tx('key', { n: 3 }) for {n} and plural forms (one/few/many/other). */
   function tx(key, vars) {
     var packs = window.CLIPSHARE_LANGS || {}, lang = EN ? 'en' : 'cs';
-    var s = (packs[lang] || {}).strings[key];
-    if (s == null) s = (packs.cs || {}).strings[key];
+    var s = ((packs[lang] || {}).strings || {})[key];
+    if (s == null) s = ((packs.cs || {}).strings || {})[key];
     if (s == null) { console.warn('[i18n] missing: ' + key); return key; }
     if (typeof s === 'object') {
       var form = new Intl.PluralRules(lang).select(vars && vars.n != null ? vars.n : 0);
@@ -455,8 +455,8 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     var d = new Date(unix * 1000), now = new Date();
     var hm = d.toLocaleTimeString(LOC(), { hour: '2-digit', minute: '2-digit' });
     var day = Math.round((new Date(now.toDateString()) - new Date(d.toDateString())) / 86400000);
-    if (day === 0) return tx('time.today') + hm;
-    if (day === 1) return tx('time.yesterday') + hm;
+    if (day === 0) return tx('time.today', { time: hm });
+    if (day === 1) return tx('time.yesterday', { time: hm });
     return d.toLocaleDateString(LOC(), { day: 'numeric', month: 'numeric' }) + ' ' + hm;
   }
   function cmd(c) { return invoke('daemon', { cmd: c }).catch(function (e) { toast(String(e), true); }); }
@@ -497,9 +497,9 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     var fin = cs.filter(function (c) { return c.state === 'Finalizing'; }).length;
     var wait = cs.filter(function (c) { return c.state === 'WaitingGame'; });
     var g = S.game;
-    if (wait.length) return ['yellow', g && g.waiting ? tx('status.waitingGameEnd') + g.name : tx('status.waitingGameEnd2'), (wait.length === 1 ? tx('status.waitOne') : tx('status.waitMany', { clips: klipy(wait.length) }))];
+    if (wait.length) return ['yellow', g && g.waiting ? tx('status.waitingGameEnd', { game: g.name }) : tx('status.waitingGameEnd2'), (wait.length === 1 ? tx('status.waitOne') : tx('status.waitMany', { clips: klipy(wait.length) }))];
     if (fin && !wait.length) return ['yellow', tx('status.checkingNewClip'), tx('status.waitingUntilFileFully')];
-    if (g) return ['yellow', tx('status.playing') + g.name, tx('status.clipsFromGameUpload')];
+    if (g) return ['yellow', tx('status.playing', { game: g.name }), tx('status.clipsFromGameUpload')];
     return ['yellow', tx('status.allSet'), tx('status.newClipsUploadAfter')];
   }
 
@@ -622,7 +622,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     var t = tagById(id);
     if (!t) return '';
     return '<span class="t' + (pop ? ' popin' : '') + '" style="background:' + t.background_color + ';color:' + t.text_color + '">' + esc(cap(t.label)) +
-      (removable ? '<button data-rmtag="' + id + '" aria-label="' + tx('tags.removeTag') + esc(cap(t.label)) + '">✕</button>' : '') + '</span>';
+      (removable ? '<button data-rmtag="' + id + '" aria-label="' + tx('tags.removeTag', { name: esc(cap(t.label)) }) + '">✕</button>' : '') + '</span>';
   }
 
   // Bytes the daemon reports while sending (up_sent), at least the finished 8 MiB parts.
@@ -639,7 +639,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
   // What the worker is doing with a clip: [text, percent], or null.
   function phase(c) {
     if (c.state === 'Converting') return [tx('queue.optimizing'), c.convert_pct || 0, ''];
-    if (c.state === 'Uploading') return isPaused() ? [tx('queue.stopping'), progress(c), ''] : [tx('queue.uploading'), progress(c), speed(c.up_bps)];
+    if (c.state === 'Uploading') return isPaused() && !c.upload_now ? [tx('queue.stopping'), progress(c), ''] : [tx('queue.uploading'), progress(c), speed(c.up_bps)];
     return null;
   }
   // Why the last upload try failed, in words (daemon pipeline::error_kind).
@@ -655,7 +655,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
   function retryText(c) {
     var s = Math.round((c.retry_unix || 0) - Date.now() / 1000);
     if (s <= 0) return tx('queue.tryingAgain');
-    return s < 90 ? tx('queue.retryingShortly') : tx('queue.retryingAt') + new Date(c.retry_unix * 1000).toLocaleTimeString(EN ? 'en-GB' : 'cs-CZ', { hour: '2-digit', minute: '2-digit' });
+    return s < 90 ? tx('queue.retryingShortly') : tx('queue.retryingAt', { time: new Date(c.retry_unix * 1000).toLocaleTimeString(EN ? 'en-GB' : 'cs-CZ', { hour: '2-digit', minute: '2-digit' }) });
   }
 
   /* Every upload action looks the same: upload icon + label (yellow outline only as the main action). */
@@ -671,7 +671,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
       extra = '<div class="bar' + (c.state === 'Converting' ? ' conv' : '') + '"><i data-bar="' + c.id + '" style="width:' + ph[1] + '%"></i></div>';
     } else if (c.state === 'Ready' && (c.decision === 'Upload' || c.upload_now)) {
       stat = c.error ? '<span class="stat err" title="' + esc(errText(c)) + '">' + esc(errText(c)) + ' · ' + retryText(c) + '</span>'
-        : '<span class="stat q">' + (isPaused() ? tx('queue.pausedStat') : tx('queue.queued')) + (c.up_sent && c.size ? ' · ' + progress(c) + ' %' : '') + '</span>';
+        : '<span class="stat q">' + (isPaused() && !c.upload_now ? tx('queue.pausedStat') : tx('queue.queued')) + (c.up_sent && c.size ? ' · ' + progress(c) + ' %' : '') + '</span>';
     } else if (c.state === 'Failed') {
       stat = '<span class="stat err">' + esc(errText(c)) + '</span>';
     }
@@ -690,7 +690,8 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     } else if (!c.title) {
       acts.push(pn);
     }
-    if (c.state === 'Converting' || c.state === 'Uploading' || (c.state === 'Ready' && (c.decision === 'Upload' || c.upload_now))) {
+    // Only running work gets "Zastavit"; a waiting clip has just "Odebrat z fronty" (two similar buttons confuse).
+    if (c.state === 'Converting' || c.state === 'Uploading') {
       acts.push('<button class="btn ghost small" data-act="cancel" data-id="' + c.id + '" title="' + tx('queue.cancelTitle') + '">' + tx('queue.cancel') + '</button>');
     }
     if (c.state !== 'Converting' && c.state !== 'Uploading' && c.state !== 'Ignored') acts.push('<button class="btn ghost small" data-act="ignore" data-id="' + c.id + '" title="' + tx('queue.clipMovesRemovedWhere') + '"' + '>' + tx('queue.removeFromQueue') + '<' + '/button>');
@@ -753,7 +754,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
         '<div class="row"><div class="l">' + tx('settings.defaultVisibilityCanMake') + '</div><select id="defVis"><option value="1"' + (c.default_public !== false ? ' selected' : '') + '>' + tx('settings.public') + '<' + '/option><option value="0"' + (c.default_public === false ? ' selected' : '') + '>' + tx('settings.private') + '<' + '/option></select></div></div>' +
       '<div class="card">' + tx('settings.compressionBeforeUploadingClip') +
         '<div class="row"><div class="l">' + tx('settings.convertAv1AfterGame') + '</div>' + tog('convert', c.convert !== false) + '</div>' +
-        '<div class="row"><div class="l">' + tx('settings.encoder') + '<span>' + (S.data.encoders ? (S.data.encoders.length ? tx('settings.working') + S.data.encoders.map(function (e) { return ENC[e] || e; }).join(', ') : tx('settings.noEncoderWorksOriginals')) : (S.probing ? '<span class="spin"></span>' + tx('settings.detecting') : tx('settings.detectedAtFirstConversion'))) + '</span></div>' +
+        '<div class="row"><div class="l">' + tx('settings.encoder') + '<span>' + (S.data.encoders ? (S.data.encoders.length ? tx('settings.working', { list: S.data.encoders.map(function (e) { return ENC[e] || e; }).join(', ') }) : tx('settings.noEncoderWorksOriginals')) : (S.probing ? '<span class="spin"></span>' + tx('settings.detecting') : tx('settings.detectedAtFirstConversion'))) + '</span></div>' +
           '<select id="encSel">' + [['auto', tx('settings.automatic')]].concat(Object.keys(ENC).map(function (k) { return [k, ENC[k]]; })).map(function (o) { return '<option value="' + o[0] + '"' + ((c.encoder || 'auto') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>' +
         '<div class="row"><div class="l">' + tx('settings.afterChangingGraphicsCard') + '</div><button class="lnk" data-act="reprobe"' + '>' + tx('settings.detectAgain') + '<' + '/button></div></div>' +
       '<div class="card">' + tx('settings.gamesWeRecognizeGames') +
@@ -769,7 +770,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
         '<div class="row"><div class="l">' + tx('settings.animationsSystemFollowsWindows') + '</div><select id="motionSel">' +
           [['system', tx('settings.system2')], ['on', tx('settings.on')], ['off', tx('settings.off')]].map(function (o) { return '<option value="' + o[0] + '"' + (motion() === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div></div>' +
       '<div class="card">' + tx('settings.account') +
-        '<div class="row"><div class="l"><b>' + (S.data.paired ? (c.account_name ? tx('settings.signedAs') + esc(c.account_name) : tx('settings.signedDiscord')) : tx('status.signedOut')) + '</b><span class="path">' + esc(c.api_base || '') + '</span></div>' +
+        '<div class="row"><div class="l"><b>' + (S.data.paired ? (c.account_name ? tx('settings.signedAs', { name: esc(c.account_name) }) : tx('settings.signedDiscord')) : tx('status.signedOut')) + '</b><span class="path">' + esc(c.api_base || '') + '</span></div>' +
           (S.data.paired ? '<button class="btn danger" data-act="unpair"' + '>' + tx('settings.signOut') + '<' + '/button>' : '<button class="btn primary" data-act="loginStart"' + '>' + tx('settings.sign') + '<' + '/button>') + '</div>' +
         '<div class="row"><div class="l"><b>Clipshare Client 0.1.0</b>' + tx('settings.ifSomethingDoesNot') + '</div><button class="lnk" data-act="logs"' + '>' + tx('settings.openLogFolder') + '<' + '/button></div></div>' +
       '</div>';
@@ -842,10 +843,9 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
       thumb: th, when: c.clipped_override || c.end_unix, whenTouched: false
     };
     if (th && th.image) invoke('allow_folder', { folder: dirOf(th.image) });
-    var ringTxt = S.ring ? ' · ' + (S.ring.indexOf(id) + 1) + ' / ' + S.ring.length : '';
     var manual = c.state === 'Manual' || c.state === 'Failed';
     $('#drawerHost').innerHTML = '<section class="editor" role="dialog" aria-label="' + tx('editor.editClip') + '">' +
-      '<div class="eh"><button class="btn ghost" data-close="1">' + tx('editor.back') + '</button><span class="editing">' + tx('editor.editingClip') + ringTxt + '</span><span class="grow"></span>' +
+      '<div class="eh"><button class="btn ghost" data-close="1">' + tx('editor.back') + '</button><span class="editing">' + (S.ring ? tx('editor.editingClipOf', { i: S.ring.indexOf(id) + 1, n: S.ring.length }) : tx('editor.editingClip')) + '</span><span class="grow"></span>' +
         '<span class="hint"><span class="kbd">Ctrl</span> + <span class="kbd">Enter</span>' + tx('editor.save') + '<span class="kbd">Esc</span>' + ' ' + tx('editor.close') + '</span>' +
         '<button class="btn cta" data-save="1">' + (manual ? tx('editor.saveUpload') : S.ring && S.ring.indexOf(id) < S.ring.length - 1 ? tx('editor.saveNext') : tx('editor.save2')) + '</button></div>' +
       '<div class="eb"><div class="col">' +
@@ -856,7 +856,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
           '<div class="trimtxt" style="margin-top:6px"><span id="cur">0:00</span><span id="tTxt"></span><button class="lnk" data-act="resetTrim"' + '>' + tx('editor.wholeClip') + '<' + '/button></div></div>' +
       '</div><div class="col">' +
         '<div><input class="inp title" id="fTitle" maxlength="120" placeholder="' + tx('editor.clipTitle') + '" value="' + esc(S.draft.title) + '"></div>' +
-        '<div><span class="lbl"' + '>' + tx('editor.tags') + '<' + '/span><div class="tagrow" id="tagRow"></div>' + (S.tagErr ? '<p class="err">' + tx('editor.couldNotLoadTags') + esc(S.tagErr) + '</p>' : '') + '</div>' +
+        '<div><span class="lbl"' + '>' + tx('editor.tags') + '<' + '/span><div class="tagrow" id="tagRow"></div>' + (S.tagErr ? '<p class="err">' + tx('editor.couldNotLoadTags', { error: esc(S.tagErr) }) + '</p>' : '') + '</div>' +
         '<div><label class="lbl" for="fDesc"' + '>' + tx('editor.description') + '<' + '/label><textarea id="fDesc" placeholder="' + tx('editor.clipContextWhoPlayed') + '">' + esc(S.draft.description) + '</textarea></div>' +
         '<div><span class="lbl"' + '>' + tx('editor.visibility') + '<' + '/span><div class="vis2"><button data-vis="1"' + '>' + tx('settings.public') + '<' + '/button><button data-vis="0"' + '>' + tx('settings.private') + '<' + '/button></div><p class="hint" id="visHint" style="margin:8px 0 0"></p></div>' +
       '</div>' +
@@ -923,15 +923,15 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     if (k === 'gif') {
       var a = gifStart(), b = Math.min(S.draft.dur, a + 5);
       panel = '<video id="tprev" muted playsinline src="' + fileSrc(c.path) + '"></video><div class="tinfo">' +
-        '<b>' + tx('editor.gifFrom') + fmt(a) + ' – ' + fmt(b) + '</b>' +
+        '<b>' + tx('editor.gifFrom', { from: fmt(a), to: fmt(b) }) + '</b>' +
         '<span class="hint">' + (th && th.gif != null ? tx('editor.customStartSameQuality') : tx('editor.sameAsWeb5')) + '</span>' +
-        '<div class="row"><button class="btn small" data-act="thumbNow">' + tx('editor.startGifAt') + now + '</button>' +
+        '<div class="row"><button class="btn small" data-act="thumbNow">' + tx('editor.startGifAt', { time: now }) + '</button>' +
         (th && th.gif != null ? '<button class="lnk" data-act="thumbDefault"' + '>' + tx('editor.sameAsWeb') + '<' + '/button>' : '') + '</div>' +
         '<span class="hint">' + tx('editor.movePlayerWhereGif') + '</span></div>';
     } else if (k === 'frame') {
       panel = '<video id="tprev" muted playsinline src="' + fileSrc(c.path) + '"></video><div class="tinfo">' +
-        '<b>' + tx('editor.frameAt') + fmt(th.frame) + '</b>' +
-        '<div class="row"><button class="btn small" data-act="thumbNow">' + tx('editor.useFrameAt') + now + '</button>' +
+        '<b>' + tx('editor.frameAt', { time: fmt(th.frame) }) + '</b>' +
+        '<div class="row"><button class="btn small" data-act="thumbNow">' + tx('editor.useFrameAt', { time: now }) + '</button>' +
         '<button class="lnk" data-act="thumbGo"' + '>' + tx('editor.goFrame') + '<' + '/button></div>' +
         '<span class="hint">' + tx('editor.findFrameWantPlayer') + '</span></div>';
     } else {
@@ -991,7 +991,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     $('#dimL').style.cssText = 'left:0;width:' + p1 + '%'; $('#dimR').style.cssText = 'left:' + p2 + '%;width:' + (100 - p2) + '%';
     $('#sel').style.cssText = 'left:' + p1 + '%;width:' + (p2 - p1) + '%';
     $('#t0').value = t[0]; $('#t1').value = t[1];
-    $('#tTxt').textContent = tx('editor.trim') + fmt(t[0]) + ' – ' + fmt(t[1]) + ' · ' + fmt(t[1] - t[0]);
+    $('#tTxt').textContent = tx('editor.trim', { from: fmt(t[0]), to: fmt(t[1]), length: fmt(t[1] - t[0]) });
     updateHead();
   }
   function updateHead() {
@@ -1038,7 +1038,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
         '<button class="btn ghost small" data-act="tnCancel"' + '>' + tx('settings.cancel') + '<' + '/button><button class="btn primary small" data-act="tnCreate"' + (n.category && n.label.trim() && !n.busy ? '' : ' disabled') + '>' +
         (n.busy ? '<span class="spin"></span> ' : '') + (n.id ? tx('editor.save2') : tx('tags.createTag')) + '</button></div>' +
       (n.id ? (n.delAsk
-        ? '<div class="tdel"><span>' + tx('tags.deleteTag') + esc(cap(n.orig.label)) + tx('tags.disappearsFromAllClips') + '</span>' +
+        ? '<div class="tdel"><span>' + tx('tags.deleteTag', { name: esc(cap(n.orig.label)) }) + '</span>' +
           '<button class="btn ghost small" data-act="tnDelNo"' + '>' + tx('tags.keep') + '<' + '/button><button class="btn danger small" data-act="tnDelYes"' + '>' + tx('tags.delete') + '<' + '/button></div>'
         : '<div><button class="lnk danger" data-act="tnDel"' + '>' + tx('tags.deleteTag2') + '<' + '/button></div>') : '') +
       (n.category ? '' : '<p class="hint" style="margin:0">' + tx('tags.chooseCategorySoTag') + '</p>') +
@@ -1081,7 +1081,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
       S.draft.tags = S.draft.tags.filter(function (x) { return x !== n.id; });
       cmd({ cmd: 'tag_deleted', id: n.id });
       S.newTag = null; S.members = undefined;
-      toast(tx('tags.tag') + cap(n.orig.label) + tx('tags.deleted'));
+      toast(tx('tags.deleted', { name: cap(n.orig.label) }));
       renderTags(); loadTags();
     }).catch(function (e) { n.err = String(e); n.delAsk = false; renderNewTag(); });
   }
@@ -1115,7 +1115,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
       var o = gameOwner(g);
       return '<div class="lcard">' + avatar(g.name, gameIcon(g)) + '<span class="lt"><b>' + esc(g.name) + '</b>' + (g.id ? '' : '<small>' + tx('tags.byNameOnly') + '</small>') +
         (o ? '<small class="warn">' + tx('tags.nowLinked') + esc(cap(o.label)) + tx('tags.movesHere') + '</small>' : '') + '</span>' +
-        '<button class="x" data-act="lnRm" data-i="' + i + '" aria-label="' + tx('tags.removeGame') + esc(g.name) + '">✕</button></div>';
+        '<button class="x" data-act="lnRm" data-i="' + i + '" aria-label="' + tx('tags.removeGame', { name: esc(g.name) }) + '">✕</button></div>';
     }).join('');
     if (n.loading) cards = '<span class="none"><span class="spin"></span> ' + tx('tags.loadingLinks') + '</span>';
     var search = people && n.person ? '' : '<input class="inp" id="tnLinkQ" autocomplete="off" value="' + esc(n.linkQ) + '" placeholder="' +
@@ -1166,7 +1166,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     box.innerHTML = n.hits.length ? n.hits.map(function (h, i) {
       return '<button class="lopt' + (i === n.linkIdx ? ' act' : '') + (h.plain ? ' plain' : '') + '" data-hit="' + i + '">' + (h.plain ? '<span class="av">+</span>' : avatar(h.name, h.img)) + '<span class="lt"><b>' +
         (h.plain ? tx('tags.addByNameOnly', { name: esc(h.name) }) : esc(h.name)) + '</b>' + (h.sub ? '<small>' + esc(h.sub) + '</small>' : '') + '</span>' +
-        (h.owner ? '<small class="badge">' + tx('tags.tag2') + esc(tagLabel(h.owner)) + '</small>' : '') + '</button>';
+        (h.owner ? '<small class="badge">' + tx('tags.tag2', { name: esc(tagLabel(h.owner)) }) + '</small>' : '') + '</button>';
     }).join('') : '<span class="none">' + empty + '</span>';
     var a = $('.lopt.act', box); if (a) a.scrollIntoView({ block: 'nearest' });
   }
@@ -1205,27 +1205,27 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     var n = S.newTag; if (!n || !n.category || !n.label.trim()) return;
     var color = n.color || CATEGORY_DEFAULT_COLOR[n.category];
     var ex = S.tags.filter(function (t) { return t.id !== n.id && t.label.toLowerCase() === n.label.trim().toLowerCase(); })[0];
-    if (ex) { n.err = tx('tags.tag') + cap(ex.label) + tx('tags.alreadyExists'); return renderNewTag(); }
+    if (ex) { n.err = tx('tags.alreadyExists', { name: cap(ex.label) }); return renderNewTag(); }
     if (n.id) {
       n.busy = true; renderNewTag();
       return invoke('update_tag', { id: n.id, label: n.label.trim(), category: n.category, backgroundColor: color, textColor: textColorFor(color) }).then(function (t) {
         S.tags = S.tags.map(function (x) { return x.id === t.id ? Object.assign({}, x, t) : x; });
         return saveLinks(t.id, n).then(function () { return t; }, function (e) {
-          toast(tx('tags.tagWasSavedBut') + e, true); return t;
+          toast(tx('tags.tagWasSavedBut', { error: e }), true); return t;
         });
       }).then(function (t) {
         S.newTag = null; S.members = undefined; S.sig = '';
         var s2 = $('#tagSearch'); if (s2) { s2.value = ''; s2.focus(); }
-        toast(tx('tags.tag') + cap(t.label) + tx('tags.saved'));
+        toast(tx('tags.saved', { name: cap(t.label) }));
         renderTags(); loadTags();
       }).catch(function (e) { n.busy = false; n.err = String(e); renderNewTag(); });
     }
     invoke('create_tag', { label: n.label.trim(), category: n.category, backgroundColor: color, textColor: textColorFor(color) }).then(function (t) {
       S.tags.push(t); S.newTag = null;
-      saveLinks(t.id, n).catch(function (e) { toast(tx('tags.tagWasCreatedBut') + e, true); });
+      saveLinks(t.id, n).catch(function (e) { toast(tx('tags.tagWasCreatedBut', { error: e }), true); });
       if (S.draft.tags.indexOf(t.id) < 0) S.draft.tags.push(t.id);
       var s = $('#tagSearch'); if (s) { s.value = ''; s.focus(); }
-      toast(tx('tags.tag') + cap(t.label) + tx('tags.createdAdded'));
+      toast(tx('tags.createdAdded', { name: cap(t.label) }));
       renderTags(t.id);
     }).catch(function (e) { n.err = String(e); renderNewTag(); });
   }
@@ -1241,7 +1241,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     if (S.pickIdx >= n) S.pickIdx = n - 1;
     var html = items.map(function (t, i) {
       return '<span class="pi"><button' + (i === S.pickIdx ? ' class="act"' : '') + ' style="background:' + t.background_color + ';color:' + t.text_color + '" data-pick="' + t.id + '" aria-pressed="' + (S.draft.tags.indexOf(t.id) >= 0) + '">' + esc(cap(t.label)) + '</button>' +
-        '<button class="ed" data-edtag="' + t.id + '" title="' + tx('tags.editTag2') + '" aria-label="' + tx('tags.editTag3') + esc(cap(t.label)) + '">' + ICON_PEN + '</button></span>';
+        '<button class="ed" data-edtag="' + t.id + '" title="' + tx('tags.editTag2') + '" aria-label="' + tx('tags.editTag3', { name: esc(cap(t.label)) }) + '">' + ICON_PEN + '</button></span>';
     }).join('');
     if (create) html += '<button class="newt' + (S.pickIdx === items.length ? ' act' : '') + '" data-create="' + esc(raw) + '">' + tx('tags.createNamed', { name: esc(cap(raw)) }) + '</button>';
     if (!html && S.newTag) html = '<span class="none">' + tx('tags.noSimilarTagYet') + '</span>';
@@ -1279,7 +1279,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
       tags.forEach(function (t) { if (!tagById(t.id)) S.tags.push(t); });
       var added = tags.filter(function (t) { return S.draft && S.draft.tags.indexOf(t.id) < 0; });
       added.forEach(function (t) { S.draft.tags.push(t.id); });
-      toast(added.length ? tx('tags.addedFromDiscord') + added.length
+      toast(added.length ? tx('tags.addedFromDiscord', { n: added.length })
         : tags.length ? tx('tags.allTagsFromDiscord')
         : tx('tags.botFoundNothingWere'), !tags.length);
     }).catch(function (e) { toast(String(e), true); }).then(function () {
@@ -1398,6 +1398,8 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     }).catch(function () {}).then(function () { S.syncing = false; });
   }
   function refresh(force) {
+    // Texts not loaded yet (the first moments after start): nothing to draw with.
+    if (!window.CLIPSHARE_LANGS) return Promise.resolve();
     return invoke('get_state').then(function (d) {
       var old = S.data;
       applyRemote(d);
@@ -1698,7 +1700,10 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
 
   // ---------- start ----------
   applyMotion();
-  refresh(true).then(function () {
+  invoke('lang').then(function (p) {
+    window.CLIPSHARE_LANGS = { cs: { strings: p.cs }, en: { strings: p.en } };
+    return refresh(true);
+  }).then(function () {
     if (S.data.view === 'tag') {
       var u = untagged().map(function (c) { return c.id; });
       if (u.length) openEdit(u[0], u.length > 1 ? u : null);
@@ -1713,46 +1718,81 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
   // While the window is open, follow the daemon's queue. The window process ends on close.
   // Upload order by dragging (like Steam downloads). Pointer events, not HTML5 drag and drop:
   // in Tauri on Windows the webview's file drop takes over HTML5 dragging.
+  // The card follows the pointer; the others slide out of its way (FLIP).
   var drag = null;
+  function calm() { return document.documentElement.classList.contains('calm'); }
+  function slide(list, move) {
+    var cards = $$('.clip', list).filter(function (c) { return !c.classList.contains('dragging'); });
+    var before = cards.map(function (c) { return c.offsetTop; });
+    move();
+    if (calm()) return;
+    cards.forEach(function (c, i) {
+      var d = before[i] - c.offsetTop;
+      if (!d) return;
+      c.style.transition = 'none';
+      c.style.transform = 'translateY(' + d + 'px)';
+      void c.offsetHeight;
+      c.style.transition = 'transform .24s cubic-bezier(.2,.8,.2,1)';
+      c.style.transform = '';
+    });
+  }
+  function follow(e) {
+    var lt = drag.list.getBoundingClientRect().top;
+    drag.el.style.transform = 'translateY(' + (e.clientY - lt - drag.grab - (drag.el.offsetTop - drag.list.offsetTop)) + 'px)';
+  }
   document.addEventListener('pointerdown', function (e) {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || drag) return;
     var el = e.target.closest && e.target.closest('.list[data-sortable] .clip.drag');
     if (!el || e.target.closest('button, a, input')) return;
     drag = { el: el, list: el.parentNode, y: e.clientY, on: false, id: e.pointerId };
   });
   document.addEventListener('pointermove', function (e) {
-    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag || drag.done || e.pointerId !== drag.id) return;
     if (!drag.on) {
       if (Math.abs(e.clientY - drag.y) < 6) return;
       drag.on = true; S.dragging = true;
+      drag.grab = drag.y - drag.el.getBoundingClientRect().top;
+      drag.el.style.transition = 'none';
       drag.el.classList.add('dragging'); drag.list.classList.add('over');
       document.body.classList.add('sorting');
     }
     e.preventDefault();
-    var before = null;
-    $$('.clip.drag:not(.dragging)', drag.list).some(function (c) {
-      var r = c.getBoundingClientRect();
-      if (e.clientY < r.top + r.height / 2) { before = c; return true; }
+    // Where the card would go: before the first card whose middle is below the pointer.
+    var y = e.clientY - drag.list.getBoundingClientRect().top, before = null;
+    $$('.clip.drag', drag.list).some(function (c) {
+      if (c === drag.el) return false;
+      if (y < c.offsetTop - drag.list.offsetTop + c.offsetHeight / 2) { before = c; return true; }
       return false;
     });
-    if (before) { if (before !== drag.el.nextElementSibling) drag.list.insertBefore(drag.el, before); }
-    else if (drag.el !== drag.list.lastElementChild) drag.list.appendChild(drag.el);
+    var el = drag.el, list = drag.list;
+    if (before ? before !== el.nextElementSibling : el !== list.lastElementChild) {
+      slide(list, function () { if (before) list.insertBefore(el, before); else list.appendChild(el); });
+    }
+    follow(e);
     // Near the edge of the list area: scroll.
     var m = $('#main'), r = m.getBoundingClientRect();
     if (e.clientY < r.top + 40) m.scrollTop -= 12; else if (e.clientY > r.bottom - 40) m.scrollTop += 12;
   });
   function endDrag() {
-    if (!drag) return;
-    var d = drag; drag = null;
-    if (!d.on) return;
-    S.dragging = false;
-    d.el.classList.remove('dragging'); d.list.classList.remove('over');
-    document.body.classList.remove('sorting');
+    if (!drag || drag.done) return;
+    var d = drag;
+    if (!d.on) { drag = null; return; }
+    d.done = true;
     // The click that ends a drag must not open the editor.
     S.dragClickUntil = Date.now() + 300;
+    document.body.classList.remove('sorting');
+    d.list.classList.remove('over');
+    // Settle into the new place, then save (a re-render would cut the animation).
+    d.el.style.transition = calm() ? 'none' : 'transform .26s cubic-bezier(.2,.8,.2,1), scale .2s, box-shadow .2s';
+    d.el.style.transform = '';
+    d.el.classList.remove('dragging');
     var ids = $$('.clip.drag', d.list).map(function (c) { return c.dataset.id; });
     clips().forEach(function (c) { var i = ids.indexOf(c.id); if (i >= 0) c.order = i + 1; });
-    cmd({ cmd: 'reorder', ids: ids }).then(function () { refresh(true); });
+    setTimeout(function () {
+      drag = null; S.dragging = false;
+      $$('.clip', d.list).forEach(function (c) { c.style.transition = ''; c.style.transform = ''; });
+      cmd({ cmd: 'reorder', ids: ids }).then(function () { refresh(true); });
+    }, calm() ? 0 : 280);
   }
   document.addEventListener('pointerup', endDrag);
   document.addEventListener('pointercancel', endDrag);
