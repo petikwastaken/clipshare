@@ -28,7 +28,7 @@ cargo test
 | `%LOCALAPPDATA%\Clipshare\queue.json` | Local clip queue, survives restarts and resumes uploads |
 | `%LOCALAPPDATA%\Clipshare\encoded\` | AV1 encodes waiting for upload, deleted after it |
 | `%LOCALAPPDATA%\Clipshare\encoders.json` | Working AV1 encoders, best first (deleted = probe again) |
-| `%LOCALAPPDATA%\Clipshare\games.txt` | Discord's game list, one line `<exe path suffix>\t<game name>` (max 3 days old; an old file without names is downloaded again) |
+| `%LOCALAPPDATA%\Clipshare\games.txt` | Discord's game list, one line `<exe path suffix>\t<game name>` (max 1 day old; an old file without names is downloaded again) |
 | `%LOCALAPPDATA%\Clipshare\logs\daemon.log` | Log |
 | Credential Manager `Clipshare:<api>` | Session key (`relace`, an ordinary 24 h session, extended on use) |
 
@@ -40,7 +40,7 @@ cargo test
 | `watcher.rs` | `ReadDirectoryChangesW` on the clip folder; when the folder goes away (deleted, drive unplugged) or is missing at start, the daemon tries again every minute (a timer only in that state) |
 | `finalize.rs` | Lock probe, size stability, MP4 `moov` check |
 | `game.rs` | Game at clip time: a running hand-added game (`custom_games` in config, picked in the window from programs with a visible window), then a process on Discord's game list, else the foreground app; wait for its exit (`RegisterWaitForSingleObject`) |
-| `games.rs` | Discord's public list of detectable games (`discord.com/api/v9/applications/detectable`), refreshed when older than 3 days, at start and after uploads |
+| `games.rs` | Discord's public list of detectable games (`discord.com/api/v9/applications/detectable`), refreshed when older than a day, at start and after uploads |
 | `gif.rs` | Animated GIF thumbnail, port of `frontend/js/gif.js` (same segment, sizes, palette, lossy LZW) |
 | `pipeline.rs` | `/api/autotag`, per-clip decision, multipart upload, thumbnail, Discord login |
 | `transcode.rs` | AV1 conversion (`docs/prevod-videa.md`: encoder detection cached in `encoders.json`, skip rules, output checks), frames for the GIF and JPEG fallback through ffmpeg, idle priority |

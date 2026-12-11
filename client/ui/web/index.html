@@ -166,7 +166,7 @@ body.sorting .clip:not(.dragging) { pointer-events: none; }
 .pbar { height: 6px; background: var(--elevated); flex: none; }
 .pbar i { display: block; height: 100%; background: var(--accent); border-radius: 0 99px 99px 0; transition: width .8s var(--smooth); position: relative; overflow: hidden; }
 .pbar i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255,255,255,.65), transparent); animation: sweep 2.2s ease-in-out infinite; }
-.stage { margin: auto; width: 100%; max-width: 540px; padding: 32px; display: grid; gap: 14px; justify-items: start; overflow-y: auto; }
+.stage { margin: auto; width: 100%; max-width: 540px; padding: 24px 32px; display: grid; gap: 14px; justify-items: start; overflow-y: auto; }
 .stage h2 { font-size: 1.5rem; margin: 0; letter-spacing: -0.02em; text-wrap: balance; }
 .stage p { color: var(--text2); margin: 0; font-size: 14.5px; }
 .stage > * { animation: rise .6s var(--smooth) backwards; }
@@ -189,6 +189,20 @@ body.sorting .clip:not(.dragging) { pointer-events: none; }
 .code { font: 500 24px var(--font-mono); letter-spacing: .12em; }
 .spin { width: 14px; height: 14px; border: 2px solid var(--border-hover); border-top-color: var(--primary); border-radius: 50%; animation: sp 1s linear infinite; display: inline-block; vertical-align: -2px; margin-right: 8px; }
 .hint { font-size: 12px; color: var(--muted); }
+/* Thin dark scrollbars everywhere (the Windows default looked foreign in the dark window). */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-button { display: none; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,.14); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: rgba(255,255,255,.28); }
+.about { margin: 16px 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: color-mix(in srgb, var(--surface) 80%, transparent); max-width: 560px; }
+.about b { font-size: 13px; font-weight: 600; }
+.about ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.about li { font-size: 12.5px; color: var(--text2); line-height: 1.45; }
+.legal { flex: none; padding: 6px 0 12px; display: flex; justify-content: center; gap: 6px; font-size: 11px; color: var(--muted); }
+.legal.inline { padding: 0; margin: 18px 0 6px; }
+.legal button { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.legal button:hover, .legal button:focus-visible { color: var(--text2); }
 
 /* editor */
 #drawerHost { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
@@ -772,11 +786,24 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
       '<div class="card">' + tx('settings.account') +
         '<div class="row"><div class="l"><b>' + (S.data.paired ? (c.account_name ? tx('settings.signedAs', { name: esc(c.account_name) }) : tx('settings.signedDiscord')) : tx('status.signedOut')) + '</b><span class="path">' + esc(c.api_base || '') + '</span></div>' +
           (S.data.paired ? '<button class="btn danger" data-act="unpair"' + '>' + tx('settings.signOut') + '<' + '/button>' : '<button class="btn primary" data-act="loginStart"' + '>' + tx('settings.sign') + '<' + '/button>') + '</div>' +
-        '<div class="row"><div class="l"><b>Clipshare Client 0.1.0</b>' + tx('settings.ifSomethingDoesNot') + '</div><button class="lnk" data-act="logs"' + '>' + tx('settings.openLogFolder') + '<' + '/button></div></div>' +
+        '<div class="row"><div class="l"><b>Clipshare Client ' + esc(S.data.version || '') + '</b>' + tx('settings.ifSomethingDoesNot') + '</div><button class="lnk" data-act="logs"' + '>' + tx('settings.openLogFolder') + '<' + '/button></div></div>' +
+      legalLinks('legal inline') +
       '</div>';
   }
 
   // ---------- onboarding ----------
+  // First start: what Clipshare sends and when, so nobody thinks it uploads the whole PC.
+  function aboutBox() {
+    return '<div class="about"><b>' + tx('onboarding.aboutTitle') + '</b><ul>' +
+      '<li>' + tx('onboarding.aboutOnlyClips') + '</li>' +
+      '<li>' + tx('onboarding.aboutAfterGame') + '</li>' +
+      '<li>' + tx('onboarding.aboutDisk') + '</li></ul></div>';
+  }
+  // Privacy policy and terms on the instance's website (small, gray).
+  function legalLinks(cls) {
+    return '<div class="' + cls + '"><button data-act="legal" data-page="privacy">' + tx('legal.privacy') + '</button>' +
+      '<span aria-hidden="true">·</span><button data-act="legal" data-page="terms">' + tx('legal.terms') + '</button></div>';
+  }
   function viewOnboarding() {
     var d = S.data, src = d.config.source, info = src ? (SOURCES[src.kind] || SOURCES.Custom) : SOURCES.Custom;
     var n = S.onb, stage = '';
@@ -786,11 +813,12 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
           var s = SOURCES[c.kind];
           return '<button class="pickc" style="--c:' + s.color + '" data-src="' + c.kind + '" data-folder="' + esc(c.folder) + '"' + (c.exists ? '' : ' disabled') + '>' + srcMark(c.kind) + '<div><b>' + s.name + '</b><span class="sub">' + (c.exists ? esc(c.folder) : tx('onboarding.folderNotFound')) + '</span></div></button>';
         }).join('') + '</div>' +
-        tx('onboarding.appNotListedChoose') + '<button class="btn" data-act="pickFolder">' + tx('onboarding.chooseFolder') + '</button>';
+        tx('onboarding.appNotListedChoose') + '<button class="btn" data-act="pickFolder">' + tx('onboarding.chooseFolder') + '</button>' + aboutBox();
     } else if (n === 0) {
       stage = (src.kind === 'Custom' ? tx('onboarding.clipFolderWeCould')
           : tx('onboarding.weFoundRecordingApp')) +
         '<div class="detected" style="--c:' + info.color + '">' + srcMark(src.kind) + '<div><b>' + info.name + '</b><span class="path">' + esc(src.folder) + '</span></div></div>' +
+        aboutBox() +
         '<button class="btn primary" data-act="onbNext"' + '>' + tx('onboarding.continue') + '<' + '/button>' +
         '<p class="hint">' + tx('onboarding.notRight') + '<button class="lnk" data-act="pickOther"' + '>' + tx('onboarding.chooseAnotherApp') + '<' + '/button></p>';
     } else if (n === 1 && S.relogin) {
@@ -807,7 +835,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
         '<p class="hint">' + tx('onboarding.tipWindows11Hides') + '</p>' +
         '<div class="actions"><button class="btn primary" data-act="close"' + '>' + tx('onboarding.closeWindow') + '<' + '/button><button class="btn" data-act="onbDone"' + '>' + tx('onboarding.openQueue') + '<' + '/button></div>';
     }
-    return '<div class="onb" style="--c:' + info.color + '"><div class="pbar"><i id="pb" style="width:' + (S.pbFrom || 20) + '%"></i></div><div class="stage">' + stage + '</div></div>';
+    return '<div class="onb" style="--c:' + info.color + '"><div class="pbar"><i id="pb" style="width:' + (S.pbFrom || 20) + '%"></i></div><div class="stage">' + stage + '</div>' + legalLinks('legal') + '</div>';
   }
   function afterOnboarding() {
     var to = [20, 60, 100][S.onb] || 100, pb = $('#pb');
@@ -1485,6 +1513,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     }
     var a = t.dataset.act, id = t.dataset.id;
     if (a === 'upload') { cmd({ cmd: 'upload', id: id }).then(function () { refresh(true); }); }
+    if (a === 'legal') invoke('open_web', { page: t.dataset.page });
     if (a === 'cancel') { cmd({ cmd: 'cancel', id: id }).then(function () { refresh(true); toast(tx('queue.cancelled')); }); }
     if (a === 'ignore') { cmd({ cmd: 'ignore', id: id }).then(function () { refresh(true); toast(tx('tags.removedBringBackUnder')); }); }
     if (a === 'unignore') { cmd({ cmd: 'unignore', id: id }).then(function () { refresh(true); toast(tx('tags.backQueue')); }); }

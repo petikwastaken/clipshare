@@ -120,6 +120,29 @@ fn daemon_running() -> bool {
     unsafe { !FindWindowW(class.as_ptr(), std::ptr::null()).is_null() }
 }
 
+/// Website of the server in use: the API host without its `api.` subdomain (the same split as
+/// the backend's router: `api.<domain>` = API, `<domain>` = website). Nothing hardcoded.
+fn web_origin(api_base: &str) -> String {
+    let base = api_base.trim().trim_end_matches('/');
+    let (scheme, rest) = base.split_once("://").unwrap_or(("https", base));
+    let host = rest.split('/').next().unwrap_or(rest);
+    format!("{scheme}://{}", host.strip_prefix("api.").unwrap_or(host))
+}
+
+/// Privacy policy or terms of use on the website (frontend/privacy.html, terms.html).
+#[tauri::command]
+fn open_web(page: String) -> Result<(), String> {
+    let file = match page.as_str() {
+        "privacy" => "privacy.html",
+        "terms" => "terms.html",
+        _ => return Err(t("app.invalidLinkKind").into()),
+    };
+    let cfg = config();
+    let api = cfg["api_base"].as_str().filter(|s| !s.is_empty()).unwrap_or(DEFAULT_API.trim());
+    shell_open(&format!("{}/{file}", web_origin(api)));
+    Ok(())
+}
+
 fn shell_open(target: &str) {
     let t = w(target);
     let op = w("open");
@@ -202,6 +225,7 @@ fn get_state(app: tauri::AppHandle) -> Value {
         "view": std::env::args().find_map(|a| a.strip_prefix("--view=").map(String::from)),
         "autostart": autostart_enabled(),
         "lang": if en() { "en" } else { "cs" },
+        "version": env!("CARGO_PKG_VERSION"),
         // Working AV1 encoders the daemon detected (null = not probed yet).
         "encoders": read_json(env_dir("LOCALAPPDATA").join("Clipshare").join("encoders.json")),
     })
@@ -942,6 +966,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_state,
             lang,
+            open_web,
             daemon,
             list_tags,
             create_tag,
@@ -971,4 +996,17 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("failed to start the Clipshare window");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn website_from_api_address() {
+        assert_eq!(web_origin("https://api.example.org"), "https://example.org");
+        assert_eq!(web_origin("https://api.example.org/"), "https://example.org");
+        assert_eq!(web_origin("https://clips.example.org"), "https://clips.example.org");
+        assert_eq!(web_origin("http://127.0.0.1:5000"), "http://127.0.0.1:5000");
+    }
 }

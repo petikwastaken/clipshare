@@ -38,6 +38,18 @@ $release = Join-Path $root "target\release"
 Copy-Item $Ffmpeg (Join-Path $release "ffmpeg.exe") -Force
 
 $version = (Select-String -Path (Join-Path $root "daemon\Cargo.toml") -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+# A new version is set in four places; a forgotten one would show two versions in one release.
+$v4 = ($version -split '\.') + '0' | Select-Object -First 4
+$checks = @{
+    "ui\Cargo.toml"       = '^version = "' + [regex]::Escape($version) + '"'
+    "ui\tauri.conf.json"  = '"version": "' + [regex]::Escape($version) + '"'
+    "daemon\clipshare.rc" = 'FILEVERSION ' + ($v4 -join ',')
+}
+foreach ($f in $checks.Keys) {
+    if (-not (Select-String -Path (Join-Path $root $f) -Pattern $checks[$f] -Quiet)) {
+        throw "Version $version from daemon\Cargo.toml is not set in $f"
+    }
+}
 $out = Join-Path $root "dist\Clipshare"
 if (Test-Path $out) { Remove-Item $out -Recurse -Force }
 New-Item -ItemType Directory -Force $out | Out-Null

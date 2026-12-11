@@ -2,8 +2,8 @@
 //! what you play (`/applications/detectable`). Only the Windows exe names are
 //! kept, one per line as `<exe>\t<game name>`, in `%LOCALAPPDATA%\Clipshare\games.txt`
 //! (the window shows the name, e.g. "R.E.P.O." instead of the changing window title).
-//! Downloaded when older than 3 days, never while a game is waiting to end
-//! (at start and after an upload run). Read only when a clip appears.
+//! Downloaded once a day: at start (when no known game runs) and after an upload run,
+//! never while a game is waiting to end. Read only when a clip appears.
 
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
@@ -13,7 +13,7 @@ use serde::Deserialize;
 use crate::util;
 
 const URL: &str = "https://discord.com/api/v9/applications/detectable";
-const MAX_AGE: Duration = Duration::from_secs(3 * 24 * 3600);
+const MAX_AGE: Duration = Duration::from_secs(24 * 3600);
 
 #[derive(Deserialize)]
 struct App {
@@ -91,7 +91,7 @@ fn parse_ids(apps: &[App]) -> Vec<String> {
         .collect()
 }
 
-/// Download the list when it is missing or older than 3 days. Blocking; call it
+/// Download the list when it is missing or older than a day. Blocking; call it
 /// on a worker thread.
 pub fn refresh_if_old() {
     if is_fresh() {

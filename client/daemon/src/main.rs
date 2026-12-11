@@ -151,7 +151,10 @@ fn main() {
             cfg.save();
         }
     }
-    games::spawn_refresh();
+    // Once a day at start, but not while the user already plays (no network during a game).
+    if game::other_running(&cfg.custom_games, 0).is_none() {
+        games::spawn_refresh();
+    }
     let token = creds::load(&cfg.api_base);
     let mut q = Queue::load();
     q.prune();
