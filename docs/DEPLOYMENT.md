@@ -255,7 +255,7 @@ You do this once. Later updates deploy by themselves.
 
 <img src="images/cf-workers-setup.png" alt="Set up your application: project name, build and deploy commands" width="450">
 
-5. Scroll down in *Advanced settings*. Leave **API token** as it is and add the variables that `setup.sh` printed at the end, one by one, as **build variables** (name and value, for example `DOMAIN` and `example.com`). Then press **Deploy**. You can also add them later in the project's *Settings → Build*; then start a new build.
+5. Scroll down in *Advanced settings*. Leave **API token** as it is and add the variables that `setup.sh` printed at the end, one by one, as **build variables** (name and value, for example `DOMAIN` and `example.com`). Then press **Deploy**. You can also add them later: **Workers & Pages** → your `clipshare` project → **Settings → Build** (then start a new build).
 
 <img src="images/cf-workers-variables.png" alt="Build variables DOMAIN and API_DOMAIN" width="450">
 
@@ -263,9 +263,9 @@ After the build finishes, the log ends with `Success! Build completed.` The warn
 
 <img src="images/cf-workers-build-log.png" alt="Successful build log" width="800">
 
-6. In the project, open **Domains** → **Add Domain** → `example.com`. Cloudflare creates this DNS record too.
+6. In the same project (**Workers & Pages** → `clipshare`), open **Domains** → **Add Domain** → `example.com`. Cloudflare creates this DNS record too.
 
-**Optional:** if you want to keep developing on the same repository, you can use a separate branch for your live site. In the project's **Settings → Build → Branch control** set it as the **production branch**, and clone the server from the same branch. Pushes to other branches then do not change your live site.
+**Optional:** if you want to keep developing on the same repository, use a separate branch for your live site. In the project open **Settings → Build** and set that branch as the **production branch** (look for *Branch control*). Clone the server from the same branch. Pushes to other branches then do not change your live site.
 
 Without the build variables your website would talk to the original Clipshare server instead of yours.
 
@@ -355,6 +355,10 @@ For `/s3` write just the host: no `https://`, no `/` at the end and **no bucket 
 <img src="images/discord-url-mappings.png" alt="Activity URL Mappings" width="800">
 
 **Servers with more than 25 members.** The Activity works for everyone in small servers. In larger servers (over 25 members) your Discord application must be **verified** by Discord. If your friends' servers are small, you can skip this.
+
+**Cover image.** Under **Activities → Art Assets** you can upload a **Cover Art** (1024×576, PNG/JPG/WEBP). Discord shows it on the Activity shelf. Without it the Activity has no picture. Background and Video Preview are optional.
+
+<img src="images/discord-activity-assets.png" alt="Activity Art Assets with a cover image" width="500">
 
 ## Game-list proxy
 
