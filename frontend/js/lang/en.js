@@ -163,7 +163,7 @@
     "edit.dateHint": "Shown on the shared page and in the Discord preview.",
     "edit.frameTime": "Frame time",
     "edit.gifBtn": "5 s GIF from here",
-    "edit.gifBtnTitle": "Animated thumbnail: 5 s from the chosen point (max 500 kB)",
+    "edit.gifBtnTitle": "Makes an animated thumbnail from the video: 5 s from the chosen point",
     "edit.noChange": "Nothing changed",
     "edit.partial": "Some changes were already saved, try saving again.",
     "edit.revokeBtn": "Revoke shared links",

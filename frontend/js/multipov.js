@@ -216,7 +216,7 @@ function mpNormalizeMarks(views, marks) {
 // skokem. Když se kterékoli video načítá nebo přetáčí, zastaví se VŠECHNA
 // (ne jen hodiny), a rozjedou se zase naráz – nic se nerozjede.
 function createMpPlayback({ views, audible, marks, onFrame, isActive }) {
-  const pb = { t: 0, playing: false, speed: 1, manual: null, audio: null, raf: 0, last: 0, holdSince: 0, waiting: false };
+  const pb = { t: 0, playing: false, speed: 1, manual: null, audio: null, raf: 0, last: 0, holdSince: 0, holdLoaded: 0, waiting: false, starving: false };
   const isInside = (v, t = pb.t) => {
     const local = t - v.offset;
     return local >= (Number(v.clip.start_time) || 0) - 1e-3 && local <= mpEnd(v.clip) + 1e-3;
@@ -289,6 +289,20 @@ function createMpPlayback({ views, audible, marks, onFrame, isActive }) {
     });
   }
 
+  // Kolik sekund má video načteno dopředu od aktuálního místa.
+  const ahead = (vid) => {
+    const b = vid.buffered;
+    for (let i = 0; i < b.length; i++) if (b.start(i) <= vid.currentTime + 0.1 && b.end(i) > vid.currentTime) return b.end(i) - vid.currentTime;
+    return 0;
+  };
+  // Videa, která mají teď hrát a hrají ze sítě (ne ze staženého souboru).
+  const streaming = () => views().filter((v) => {
+    const vid = v.video;
+    return vid && !v.failed && vid.src && !vid.src.startsWith("blob:") && isInside(v) && !isDone(v, pb.t - v.offset);
+  });
+  // Celkem načteno (pro poznání, že se načítání hýbe).
+  const loaded = () => streaming().reduce((s, v) => { const b = v.video.buffered; return s + (b.length ? b.end(b.length - 1) : 0); }, 0);
+
   // Hlavní video = to, které je slyšet, když opravdu běží.
   function masterView() {
     const v = views().find((x) => x.id === pb.audio);
@@ -305,12 +319,19 @@ function createMpPlayback({ views, audible, marks, onFrame, isActive }) {
     const dt = Math.min(0.5, (now - pb.last) / 1000);
     pb.last = now;
     const sp = pb.span();
-    // Čekání na načtení: všechno stojí. Pojistka: video, které se nenačte
-    // ani za 3 s, se přestane čekat (jinak by se zaseklo všechno).
+    // Čekání na načtení: všechno stojí. Pojistka: video, které se 3 s
+    // vůbec nenačítá (nic nepřibylo), se přestane čekat (jinak by se
+    // zaseklo všechno). Pomalé, ale živé načítání se čeká dál.
     let hold = pb.playing && buffering();
-    if (hold) { pb.holdSince ||= now; if (now - pb.holdSince > 3000) hold = false; }
-    else pb.holdSince = 0;
+    if (hold) {
+      const got = loaded();
+      if (!pb.holdSince || got > pb.holdLoaded + 0.01) { pb.holdSince = now; pb.holdLoaded = got; }
+      if (now - pb.holdSince > 3000) hold = false;
+    } else pb.holdSince = 0;
     pb.waiting = hold;
+    // Přehrávání ze sítě nemá dost načteno dopředu: stahování celých
+    // klipů (mpDownload) počká, ať síť dostane to, na co se uživatel dívá.
+    pb.starving = pb.playing && (hold || streaming().some((v) => v.video.readyState < 3 || ahead(v.video) < 4));
     let master = hold ? null : masterView();
     if (pb.playing && !hold) {
       pb.t += dt * pb.speed;
@@ -348,9 +369,9 @@ function createMpPlayback({ views, audible, marks, onFrame, isActive }) {
 // Videa se po otevření celá stáhnou (Blob). Pak přetáčení i přehrávání běží
 // z paměti a nic se nerozjede kvůli síti. Než se stáhnou, hraje se stream.
 // Stahuje se až po prvním obrazu streamu. Když nic nehraje, naplno (víc
-// klipů naráz). Když se přehrává, jen po jednom, a když se přehrávání
-// zasekne (čeká na stream), stahování stojí: přednost má to, na co se
-// uživatel právě dívá.
+// klipů naráz). Když se přehrává, jen po jednom, a když přehrávané video
+// nemá načteno aspoň 4 s dopředu, stahování stojí: přednost má to, na co
+// se uživatel právě dívá.
 // Stažená data používá i srovnání podle zvuku (nestahuje se dvakrát).
 // Uvolní se při zavření přehrávače klipu (mpReleaseMedia).
 const MP_MAX_DOWNLOAD = 600 * 1024 * 1024; // větší video se nestahuje, jen streamuje
@@ -364,7 +385,16 @@ function mpPlayback() {
   return [mpe, mpv].map((o) => o.dlg?.open && o.pb?.playing ? o.pb : null).filter(Boolean);
 }
 const mpDlLimit = () => (mpPlayback().length ? 1 : MP_DL_PARALLEL);
-const mpDlStalled = () => mpPlayback().some((pb) => pb.waiting);
+const mpDlStalled = () => mpPlayback().some((pb) => pb.starving);
+// Smí stahování (znovu) běžet? Při přehrávání až po 2 s bez zaseknutí,
+// ať se stahování nepřerušuje a nenavazuje pořád dokola.
+let mpDlCalmSince = 0;
+function mpDlMayRun() {
+  if (!mpPlayback().length) return true;
+  if (mpDlStalled()) { mpDlCalmSince = 0; return false; }
+  mpDlCalmSince ||= Date.now();
+  return Date.now() - mpDlCalmSince > 2000;
+}
 async function mpDlSlot(signal) {
   while (mpDlActive >= mpDlLimit()) {
     if (signal.aborted) throw new DOMException("aborted", "AbortError");
@@ -397,27 +427,53 @@ function mpDownload(id) {
     await mpDlSlot(signal);
     try { return await fetchAll(); } finally { mpDlDone(); }
   };
+  const aborted = () => new DOMException("aborted", "AbortError");
+  // Celý soubor po kouscích. Když se přehrávání ze sítě zasekne, stahování
+  // se opravdu přeruší (jen nečíst nestačí: prohlížeč by si data stahoval
+  // dál do své paměti) a pak naváže od stejného bajtu (Range).
   const fetchAll = async () => {
-    if (signal.aborted) throw new DOMException("aborted", "AbortError");
-    const { stream_url: src } = await mpStream(id);
-    const res = await fetch(src, { signal });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const total = Number(res.headers.get("Content-Length")) || 0;
-    if (total > MP_MAX_DOWNLOAD) { res.body?.cancel(); throw new Error("too_big"); }
-    const reader = res.body.getReader();
     const parts = [];
-    let got = 0;
+    let got = 0, total = 0, type = null, rangeOk = true;
     for (;;) {
-      // Zaseknuté přehrávání: nečíst (síť pak zpomalí i tohle spojení).
-      while (mpDlStalled() && !signal.aborted) await mpSleep(150);
-      const { done, value } = await reader.read();
-      if (done) break;
-      parts.push(value);
-      got += value.length;
-      m.pct = total ? Math.min(0.99, got / total) : 0.5;
-      mpMediaChanged();
+      while (!mpDlMayRun()) { if (signal.aborted) throw aborted(); await mpSleep(200); }
+      if (signal.aborted) throw aborted();
+      const { stream_url: src } = await mpStream(id);
+      const ctrl = new AbortController();
+      const stop = () => ctrl.abort();
+      signal.addEventListener("abort", stop);
+      let paused = false;
+      try {
+        const resume = got > 0 && rangeOk;
+        const res = await fetch(src, { signal: ctrl.signal, headers: resume ? { Range: `bytes=${got}-` } : {} });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (resume && res.status !== 206) { parts.length = 0; got = 0; } // úložiště Range nepodporuje: znovu celé
+        if (!resume) { parts.length = 0; got = 0; }
+        const len = Number(res.headers.get("Content-Length")) || 0;
+        if (!total && len) total = got + len;
+        type ||= res.headers.get("Content-Type");
+        if (total > MP_MAX_DOWNLOAD) { ctrl.abort(); throw new Error("too_big"); }
+        const reader = res.body.getReader();
+        for (;;) {
+          if (mpDlStalled()) { paused = true; ctrl.abort(); break; }
+          const { done, value } = await reader.read();
+          if (done) break;
+          parts.push(value);
+          got += value.length;
+          m.pct = total ? Math.min(0.99, got / total) : 0.5;
+          mpMediaChanged();
+        }
+      } catch (err) {
+        if (signal.aborted) throw aborted();
+        if (err?.message === "too_big") throw err;
+        // Navázání (Range) selhalo, např. CORS: zkusit jednou celé znovu.
+        if (got > 0 && rangeOk) { rangeOk = false; paused = true; }
+        else throw err;
+      } finally {
+        signal.removeEventListener("abort", stop);
+      }
+      if (!paused) break;
     }
-    m.blob = new Blob(parts, { type: res.headers.get("Content-Type") || "video/mp4" });
+    m.blob = new Blob(parts, { type: type || "video/mp4" });
     m.url = URL.createObjectURL(m.blob);
     m.pct = 1;
     mpMediaChanged();

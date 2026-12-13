@@ -165,7 +165,7 @@
     "edit.dateHint": "Zobrazuje se na sdílené stránce a v náhledu na Discordu.",
     "edit.frameTime": "Čas snímku",
     "edit.gifBtn": "GIF 5 s odsud",
-    "edit.gifBtnTitle": "Animovaný náhled: 5 s od zvoleného místa (max 500 kB)",
+    "edit.gifBtnTitle": "Udělá z videa animovaný náhled: 5 s od zvoleného místa",
     "edit.noChange": "Nic se nezměnilo",
     "edit.partial": "Část změn se už uložila, zkus uložit znovu.",
     "edit.revokeBtn": "Zrušit sdílené odkazy",
