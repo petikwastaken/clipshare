@@ -347,14 +347,25 @@ function createMpPlayback({ views, audible, marks, onFrame, isActive }) {
 // ---- Stažení celých videí do paměti -------------------------------------
 // Videa se po otevření celá stáhnou (Blob). Pak přetáčení i přehrávání běží
 // z paměti a nic se nerozjede kvůli síti. Než se stáhnou, hraje se stream.
-// Stahuje se po jednom a až když stream ukáže první obraz – jinak by
-// stahování vzalo streamům síť (a spojení) a videa by byla černá.
+// Stahuje se naplno (víc klipů naráz), až když stream ukáže první obraz.
+// Stream si do té doby načte jen začátek (preload=metadata), takže se
+// klip zbytečně nestahuje dvakrát a celé stažení dostane celou síť.
 // Stažená data používá i srovnání podle zvuku (nestahuje se dvakrát).
 // Uvolní se při zavření přehrávače klipu (mpReleaseMedia).
 const MP_MAX_DOWNLOAD = 600 * 1024 * 1024; // větší video se nestahuje, jen streamuje
 const mpMedia = new Map(); // public_id → { pct, blob, url, error, promise }
 let mpMediaAbort = new AbortController();
-let mpDlChain = Promise.resolve(); // fronta: další stahování začne, až skončí předchozí
+const MP_DL_PARALLEL = 3; // kolik klipů se stahuje naráz
+let mpDlActive = 0;
+const mpDlWaiting = [];
+function mpDlSlot() {
+  if (mpDlActive < MP_DL_PARALLEL) { mpDlActive++; return Promise.resolve(); }
+  return new Promise((resolve) => mpDlWaiting.push(resolve));
+}
+function mpDlDone() {
+  const next = mpDlWaiting.shift();
+  if (next) next(); else mpDlActive--;
+}
 // Adresa videa: přehrávání i stahování ji sdílí (jeden dotaz na klip).
 // Podepsaná URL z backendu platí 5 min, proto se znovu použije jen 4 min.
 const MP_STREAM_REUSE_MS = 4 * 60 * 1000;
@@ -376,9 +387,13 @@ function mpDownload(id) {
   mpMedia.set(id, m);
   const signal = mpMediaAbort.signal;
   const run = async () => {
+    await mpDlSlot();
+    try { return await fetchAll(); } finally { mpDlDone(); }
+  };
+  const fetchAll = async () => {
     if (signal.aborted) throw new DOMException("aborted", "AbortError");
     const { stream_url: src } = await mpStream(id);
-    const res = await fetch(src, { signal, priority: "low" });
+    const res = await fetch(src, { signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const total = Number(res.headers.get("Content-Length")) || 0;
     if (total > MP_MAX_DOWNLOAD) { res.body?.cancel(); throw new Error("too_big"); }
@@ -399,25 +414,36 @@ function mpDownload(id) {
     mpMediaChanged();
     return m;
   };
-  m.promise = mpDlChain.then(run, run).catch((err) => {
+  m.promise = run().catch((err) => {
     if (err?.name === "AbortError") { if (mpMedia.get(id) === m) mpMedia.delete(id); throw err; }
     m.error = err;
     m.pct = 1;
     mpMediaChanged();
     throw err;
   });
-  mpDlChain = m.promise.catch(() => {});
   return m.promise;
 }
 
 function mpReleaseMedia() {
   mpMediaAbort.abort();
   mpMediaAbort = new AbortController();
-  mpDlChain = Promise.resolve();
   for (const m of mpMedia.values()) if (m.url) URL.revokeObjectURL(m.url);
   mpMedia.clear();
   mpStreams.clear();
-  mpAudioCache.clear();
+  // Zvuk (průběh hlasitosti) je malý (~1 KB na sekundu klipu), ten zůstává:
+  // další otevření editoru ho nemusí znovu stahovat ani dekódovat.
+  for (const [id, a] of mpAudioCache) if (!a.env) mpAudioCache.delete(id);
+}
+
+// Adresa videa z hlavního přehrávače: multiclip ji použije taky
+// (jeden dotaz na backend a prohlížeč může vzít video ze své cache).
+function mpSeedStream(id, data) {
+  if (data?.stream_url) mpStreams.set(id, { at: Date.now(), promise: Promise.resolve(data) });
+}
+
+// Je otevřený multiclip (prohlížeč nebo editor)? Pak hlavní přehrávač nehraje.
+function mpDialogOpen() {
+  return !!(mpe.dlg?.open || mpv.dlg?.open);
 }
 
 // Průběh stahování (0–1) pro seznam pohledů.
@@ -449,7 +475,7 @@ function mpNewVideo(v) {
 function mpSwapToBlob(v, m, stillCurrent) {
   const old = v.video;
   if (!old || !m?.url || old.src === m.url) return;
-  if (old.readyState < 1 || old.error) { v.failed = false; old.src = m.url; return; } // stream nic neukázal
+  if (old.readyState < 1 || old.error) { v.failed = false; old.preload = "auto"; old.src = m.url; return; } // stream nic neukázal
   const nv = mpNewVideo(v);
   nv.addEventListener("loadeddata", () => {
     if (!stillCurrent() || v.video !== old) return;
@@ -488,11 +514,14 @@ async function mpAttachVideo(v, token, isCurrent) {
     mpDownload(v.id).then((m) => { if (stillCurrent()) mpSwapToBlob(v, m, stillCurrent); }).catch(() => {});
   };
   v.video.addEventListener("loadeddata", queue, { once: true });
-  setTimeout(queue, 4000);
+  setTimeout(queue, 2000);
   try {
     const data = await mpStream(v.id);
     if (!stillCurrent() || v.video.src) return;
-    v.video.src = data.stream_url; // mezitím stream
+    // Mezitím stream, ale jen začátek (první obraz). Když se pustí
+    // přehrávání dřív, než je klip stažený, prohlížeč streamuje dál sám.
+    v.video.preload = "metadata";
+    v.video.src = data.stream_url;
   } catch (err) {
     if (err.status === 401) return;
     v.failed = true;
@@ -753,7 +782,7 @@ async function mpOpenView(info, base, { t = null } = {}) {
   $("mp-view-speed").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.textContent === "1×")));
   const playerTime = baseView && playerClip?.public_id === baseView.id && isFinite(mainPlayer.video.currentTime) ? mainPlayer.video.currentTime : null;
   pb.t = t ?? (playerTime != null ? baseView.offset + playerTime : pb.span().s);
-  mainPlayer.video.pause();
+  mainPlayer.hold(); // i kdyby se teprve načítal (jinak by se pak pustil sám)
   if (!dlg.open) dlg.showModal();
   $("mp-view-play").focus(); // ne „Upravit čas a zvuk“ (mezerník ho dřív otevřel)
   mpViewSetPlaying(true);
@@ -885,7 +914,7 @@ const mpe = {
   dlg: null, pb: null, token: 0,
   mode: "create", momentId: null, self: null, views: [], marks: [], hidden: [],
   sel: null, undo: [], redo: [], initial: "", scale: null, rows: new Map(),
-  busy: false, flashTimer: 0, autoFlash: null,
+  busy: false, flashTimer: 0, autoFlash: null, autoPending: false, autoBase: null,
 };
 
 function mpEnsureEditor() {
@@ -1068,6 +1097,10 @@ async function mpStartEditor({ mode, momentId, views, self, marks, hidden }) {
   mpe.undo = [];
   mpe.redo = [];
   mpe.initial = mpSnap();
+  // Nové klipy se po stažení srovnají podle zvuku samy (jen když je
+  // uživatel mezitím ručně neposunul).
+  mpe.autoPending = mode !== "edit";
+  mpe.autoBase = new Map(mpe.views.map((v) => [v.id, v.offset]));
   mpFlashAuto(null);
   mpRenderAlignRows();
   mpRenderHidden();
@@ -1075,7 +1108,7 @@ async function mpStartEditor({ mode, momentId, views, self, marks, hidden }) {
   const pb = mpe.pb;
   pb.manual = null;
   pb.t = mpFrom(self);
-  mainPlayer.video.pause();
+  mainPlayer.hold(); // i kdyby se teprve načítal (jinak by se pak pustil sám)
   if (!dlg.open) dlg.showModal();
   $("mp-al-play").focus(); // ne „Propojit“ (mezerník by moment uložil)
   mpEditSetPlaying(false);
@@ -1599,11 +1632,24 @@ function mpRenderAutoBtn() {
   const b = $("mp-al-auto");
   if (!b || mpe.autoFlash) return;
   const { pct, ready, failed } = mpAudioProgress();
+  if ((ready || failed) && mpe.autoPending) {
+    mpe.autoPending = false;
+    if (ready && mpe.dlg?.open && !mpMovedByHand()) setTimeout(() => mpAutoAlign(true));
+  }
+  const waiting = !ready && !failed;
+  const pending = waiting && mpe.autoPending;
   b.disabled = !ready;
   b.classList.remove("is-done");
-  b.title = failed ? tx("mp.autoFailed") : ready ? tx("mp.autoTitle") : tx("mp.autoWaiting");
+  b.classList.toggle("is-loading", waiting);
+  b.style.setProperty("--p", `${Math.round(pct * 100)}%`);
+  b.title = failed ? tx("mp.autoFailed") : ready ? tx("mp.autoTitle") : pending ? tx("mp.autoPendingTitle") : tx("mp.autoWaiting");
   if (failed) { b.replaceChildren(mpIcon("alert"), tx("mp.autoFailedShort")); return; }
-  b.replaceChildren(mpIcon("sparkles"), tx("mp.auto"), ...(ready ? [] : [el("span", { class: "mp-prog", text: `${Math.round(pct * 100)} %` })]));
+  b.replaceChildren(mpIcon("sparkles"), pending ? tx("mp.autoPending") : tx("mp.auto"), ...(waiting ? [el("span", { class: "mp-prog", text: `${Math.round(pct * 100)} %` })] : []));
+}
+
+// Posunul uživatel od otevření editoru nějaký klip ručně?
+function mpMovedByHand() {
+  return mpe.views.some((v) => mpe.autoBase?.has(v.id) && mpe.autoBase.get(v.id) !== v.offset);
 }
 
 function mpFlashAuto(text, ok = true) {
@@ -1611,13 +1657,15 @@ function mpFlashAuto(text, ok = true) {
   clearTimeout(mpe.flashTimer);
   mpe.autoFlash = text;
   if (!text) { mpRenderAutoBtn(); return; }
+  b.classList.remove("is-loading");
   b.classList.toggle("is-done", ok);
   b.replaceChildren(mpIcon(ok ? "tick" : "alert"), text);
   mpe.flashTimer = setTimeout(() => mpFlashAuto(null), 2200);
 }
 
-function mpAutoAlign() {
-  if (mpe.autoFlash) return;
+// auto = spuštěné samo po stažení: nepřetáčí a nepouští přehrávání.
+function mpAutoAlign(auto = false) {
+  if (mpe.autoFlash || !mpe.dlg?.open) return;
   const inc = mpe.views.filter((v) => v.include && mpAudioCache.get(v.id)?.env);
   // Pevný bod: u existujícího multiclipu jeho klip (ty už jsou srovnané
   // a i se značkami zvuku zůstanou na místě), jinak klip, ze kterého je
@@ -1645,6 +1693,7 @@ function mpAutoAlign() {
   if (missed && !moved) mpFlashAuto(tx("mp.autoNone"), false);
   else if (missed) mpFlashAuto(tx("mp.autoPartial", { n: missed }), false);
   else mpFlashAuto(moved ? tx("mp.autoDone") : tx("mp.autoSame"));
+  if (auto) return;
   mpe.pb.seek(Math.max(...inc.map(mpFrom)));
   mpEditSetPlaying(true);
 }

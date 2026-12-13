@@ -147,14 +147,15 @@ async function openPlayer(clip, opts = {}) {
   mpPlayerOpened(clip); // multi-POV: tlačítko / kandidáti (multipov.js)
 
   try {
-    const data = await api(`/api/clip/stream?c=${encodeURIComponent(clip.public_id)}&play=1`);
+    const data = await api(`/api/clip/stream?c=${encodeURIComponent(clip.public_id)}`);
     if (token !== playerToken || !player.open) return;
     rememberTrim(clip, data);
+    mpSeedStream(clip.public_id, data); // multiclip použije stejnou adresu
     mainPlayer.load({
       src: data.stream_url,
       start: data.start_time, end: data.end_time, duration: data.duration,
       poster: hasCustomThumb(clip) ? clip.thumbnail_url : null,
-      autoplay: true,
+      autoplay: !mpDialogOpen(), // multiclip otevřený dřív, než se video načetlo
     });
   } catch (err) {
     if (token !== playerToken || err.status === 401) return;

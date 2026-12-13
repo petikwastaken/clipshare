@@ -1978,6 +1978,8 @@ dialog.mp-dialog::backdrop { background: rgba(8, 8, 12, .8); }
 
 .mp-al-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--color-border); }
 #mp-al-auto:disabled { opacity: 1; color: var(--color-text-muted); cursor: progress; }
+/* Průběh stahování jako výplň tlačítka */
+#mp-al-auto.is-loading { background-image: linear-gradient(90deg, color-mix(in srgb, var(--color-primary) 35%, transparent) var(--p, 0%), transparent var(--p, 0%)); }
 #mp-al-auto .mp-prog { font-family: var(--font-mono); font-size: 11px; }
 #mp-al-auto.is-done { color: var(--color-success); border-color: var(--color-success); }
 .mp-al-warn { color: var(--color-error); font-size: var(--text-small); display: flex; align-items: center; gap: 6px; }

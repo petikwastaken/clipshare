@@ -659,6 +659,11 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
       video.src = src;
       render();
     },
+    // Pauza, která platí i pro video, které se teprve načítá: zruší autoplay.
+    hold() {
+      s.autoplay = false;
+      video.pause();
+    },
     clear() {
       video.pause();
       video.removeAttribute("src");
