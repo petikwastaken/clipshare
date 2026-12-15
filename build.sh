@@ -37,4 +37,7 @@ set_value discordClientId "${DISCORD_CLIENT_ID:-}"
 set_value defaultLanguage "${DEFAULT_LANGUAGE:-}"
 set_value instanceName "${INSTANCE_NAME:-}"
 
+# Úvodní stránka v obou jazycích, náhled odkazu, robots.txt a sitemap.xml
+node build-landing.js
+
 echo "Build hotový! Výstupní složka 'dist' je připravena."

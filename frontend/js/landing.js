@@ -91,7 +91,7 @@
     // Kresba (i kreslené HUD) zmizí, až když je záznam opravdu načtený
     v.addEventListener("loadeddata", () => { ill.remove(); el.querySelector(".hud")?.remove(); }, { once: true });
     v.addEventListener("error", () => v.remove(), { once: true });
-    v.src = src;
+    v.src = `/${src}`; // od kořene, stránka běží i na /en/
     ill.after(v);
   });
 
@@ -164,7 +164,7 @@
     setInterval(() => {
       if (stage.dataset.step !== "1" || document.hidden) return;
       app = (app + 1) % APPS.length;
-      $("rec-logo").src = `landing/${APPS[app][0]}.png`;
+      $("rec-logo").src = `/landing/${APPS[app][0]}.png`;
       $("rec-app").textContent = APPS[app][1];
       flashEl.animate([{ opacity: 0.45 }, { opacity: 0 }], { duration: 600, easing: "ease-out" });
     }, 2200);
@@ -214,9 +214,26 @@
   const langs = availableLangs();
   const next = langs[(langs.findIndex((l) => l.code === LANG) + 1) % langs.length];
   const langBtn = $("lang");
+  // Na webu má každý jazyk vlastní adresu (build-landing.js). Lokálně bez buildu
+  // je jen jedna stránka a přepíná se načtením znovu.
+  const pageLang = document.documentElement.dataset.pageLang;
   langBtn.textContent = next.code.toUpperCase();
   langBtn.setAttribute("aria-label", next.name);
-  langBtn.addEventListener("click", () => setLang(next.code));
+  langBtn.addEventListener("click", (e) => {
+    if (pageLang) saveLang(next.code); // odkaz dál funguje normálně
+    else { e.preventDefault(); setLang(next.code); }
+  });
+
+  // Prohlížeč v jiném jazyce než stránka: nabídni druhou verzi, nepřesměrovávej
+  const preferred = preferredLang();
+  if (pageLang && preferred !== pageLang) {
+    const hint = $("lang-hint");
+    hint.textContent = I18N.packs[preferred].strings["land.langHint"];
+    hint.href = document.querySelector(`link[hreflang="${preferred}"]`).getAttribute("href").replace(/^https:\/\/[^/]+/, "");
+    hint.lang = preferred;
+    hint.hidden = false;
+    hint.addEventListener("click", () => saveLang(preferred));
+  }
 
   // ── Hlavička a menu ───────────────────────────────────────────────────────────
   const top = document.querySelector(".top");

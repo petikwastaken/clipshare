@@ -269,6 +269,8 @@ After the build finishes, the log ends with `Success! Build completed.` The warn
 
 Optionally add `INSTANCE_NAME`, for example your Discord server's name. The home page then shows it and its sign-in button says *Sign in to …*.
 
+The home page is built in Czech and English, each with its own address. `DEFAULT_LANGUAGE` (`cs` or `en`) decides which one is at `example.com/`; the other is at `example.com/en/` or `example.com/cs/`. The build also creates `sitemap.xml` for Google Search Console.
+
 Without the build variables your website would talk to the original Clipshare server instead of yours.
 
 Do not edit `frontend/js/config.js`: the build fills it from those variables, so your fork stays identical to the original and updates without conflicts.

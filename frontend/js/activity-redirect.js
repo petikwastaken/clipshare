@@ -13,5 +13,5 @@
   try {
     if (document.referrer) p.set("cs_ref", new URL(document.referrer).origin);
   } catch (e) { /* bez referreru → SDK použije "*" */ }
-  location.replace("activity.html?" + p.toString());
+  location.replace("/activity.html?" + p.toString());
 })();

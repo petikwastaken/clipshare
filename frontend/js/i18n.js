@@ -11,7 +11,8 @@
 // Má-li prvek uvnitř ikonu (<svg>) nebo jiné prvky, nahradí se jen jeho poslední
 // textový uzel, takže ikony zůstanou.
 //
-// Jazyk: localStorage "clipshare.lang" → jazyk prohlížeče → config.defaultLanguage.
+// Jazyk: <html data-page-lang> (úvodní stránka z buildu má jazyk daný adresou) →
+// localStorage "clipshare.lang" → jazyk prohlížeče → config.defaultLanguage.
 // Přepnutí jazyka (setLang) stránku znovu načte.
 "use strict";
 
@@ -32,11 +33,12 @@ const I18N = (() => {
     return fallback;
   }
 
-  const lang = pick();
+  const pageLang = document.documentElement.dataset.pageLang;
+  const lang = packs[pageLang] ? pageLang : pick();
   const strings = packs[lang]?.strings || {};
   const fbStrings = packs[fallback]?.strings || {};
   const plural = new Intl.PluralRules(lang);
-  return { lang, locale: packs[lang]?.locale || lang, strings, fbStrings, plural, packs, KEY };
+  return { lang, locale: packs[lang]?.locale || lang, strings, fbStrings, plural, packs, KEY, pick };
 })();
 
 const LANG = I18N.lang;
@@ -58,9 +60,16 @@ function tx(key, vars) {
   return s;
 }
 
+function saveLang(lang) {
+  try { localStorage.setItem(I18N.KEY, lang); } catch { /* nevadí, platí jen do znovunačtení */ }
+}
+
+// Jazyk, který by si návštěvník vybral sám, i když má stránka jazyk daný adresou
+function preferredLang() { return I18N.pick(); }
+
 function setLang(lang) {
   if (!I18N.packs[lang] || lang === LANG) return;
-  try { localStorage.setItem(I18N.KEY, lang); } catch { /* nevadí, platí jen do znovunačtení */ }
+  saveLang(lang);
   location.reload();
 }
 

@@ -3,17 +3,19 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title data-i18n="land.meta.title">Clipshare — klipy celé party na jednom místě</title>
-  <meta name="description" data-i18n-attr="content:land.meta.desc" content="Open-source Clipshare pro herní party. Klipuješ dál v NVIDII, Medalu nebo SteelSeries, klient klipy po hře sám nahraje a parta je najde na webu i ve VC na Discordu.">
+  <title data-i18n="land.meta.title">Clipshare: sdílení herních klipů pro partu, na vlastním serveru</title>
+  <meta name="description" data-i18n-attr="content:land.meta.desc" content="Open-source alternativa k Medalu pro herní party. Klipy z NVIDIA, Medalu i SteelSeries se po hře nahrají samy a najdete je na webu i na Discordu.">
   <meta name="theme-color" content="#0F0F10">
-  <meta property="og:title" content="Clipshare — klipy celé party na jednom místě">
-  <meta property="og:description" content="Klipuj jako dřív. Klipy se nahrají samy, parta je uvidí na webu i přímo ve VC na Discordu. Open source, na vlastním serveru.">
+  <meta property="og:title" content="Clipshare: sdílení herních klipů pro partu, na vlastním serveru">
+  <meta property="og:description" content="Open-source alternativa k Medalu pro herní party. Klipy z NVIDIA, Medalu i SteelSeries se po hře nahrají samy a najdete je na webu i na Discordu.">
   <meta property="og:locale" content="cs_CZ">
   <meta property="og:type" content="website">
-  <meta name="twitter:card" content="summary">
-  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <meta property="og:site_name" content="Clipshare">
+  <!-- SEO: build-landing.js sem dosadí canonical, hreflang a náhled odkazu (potřebují doménu) -->
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <!-- Discord Activity: při spuštění z Discordu přesměruje na activity.html -->
-  <script src="js/activity-redirect.js?v=2"></script>
+  <script src="/js/activity-redirect.js?v=3"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -103,6 +105,8 @@
     .nav a { padding: 8px 12px; border-radius: 8px; color: var(--text-2); font-size: 15px; font-weight: 500; text-decoration: none; }
     .nav a:hover { color: var(--text); background: rgba(255, 255, 255, .05); }
     .top-actions { display: flex; gap: 8px; align-items: center; }
+    .lang-hint { display: block; padding: 12px 20px; text-align: center; font-size: 15px; font-weight: 500; background: var(--surface); color: var(--text); }
+    .lang-hint[hidden] { display: none; }
     .lang { min-width: 44px; padding: 0 10px; font-family: var(--mono); font-weight: 500; font-size: 13px; border-color: transparent; color: var(--text-2); }
     .menu { display: none; width: 44px; padding: 0; border-color: transparent; }
 
@@ -144,10 +148,12 @@
     .dots i { width: 28px; height: 3px; border-radius: 3px; background: var(--border-hover); transition: background-color .3s; }
     .dots i.on { background: var(--text); }
 
-    @media (max-width: 900px) {
+    /* Na výšku: okno drží nahoře, text hned pod ním. Telefon na šířku má dva sloupce jako desktop */
+    @media (max-width: 900px) and (orientation: portrait) {
       .story { grid-template-columns: minmax(0, 1fr); }
-      .story > .txt { min-height: 78vh; justify-content: center; padding: 40vh 0 24px; }
-      .story > .txt.intro { min-height: 0; padding-block: 24px 32px; }
+      /* 11vh = kde začíná 78vh blok přichycený na střed; 62.5vw = výška okna 16:10 */
+      .story > .txt { min-height: 78vh; justify-content: flex-start; padding: calc(62.5vw - 11vh + 134px) 0 24px; }
+      .story > .txt.intro { min-height: 0; padding-block: 24px 32px; scroll-snap-align: none; }
       .stage-col { grid-column: 1; grid-row: auto; position: sticky; top: 68px; z-index: 5; background: var(--bg); padding-block: 8px 12px; margin-inline: calc(var(--gutter) * -1); padding-inline: var(--gutter); }
       .stage { position: static; height: auto; display: block; }
       .dots { margin-top: 10px; }
@@ -268,6 +274,23 @@
     .tl > span:nth-child(2) { height: .7cqw; border-radius: 1cqw; background: var(--elevated); overflow: hidden; }
     .tl i { display: block; height: 100%; width: 30%; background: var(--work); }
 
+    /* Telefon na výšku: okno je malé, obsah v něm proto větší */
+    @media (max-width: 600px) and (orientation: portrait) {
+      .layer, .hclip { font-size: 3.5cqw; }
+      .rec img { width: 7.5cqw; height: 7.5cqw; }
+      .rec span, .win-bar span, .job small, .job .size, .clip .m span, .people span:last-child, .pov-top span, .tl { font-size: 2.9cqw; }
+      .win { left: 4cqw; right: 4cqw; top: 4cqw; }
+      .win-bar img { width: 4cqw; height: 4cqw; }
+      .job { grid-template-columns: 17cqw minmax(0, 1fr) auto; }
+      .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .lib-bar img { width: 5cqw; height: 5cqw; }
+      .lib-search { height: 7cqw; font-size: 3.1cqw; }
+      .lib-search svg, .act-top svg { width: 3.4cqw; height: 3.4cqw; }
+      .clip .m, .act-top, .pov-top, .who { font-size: 3.1cqw; }
+      .screen .avas .ava { width: 4.2cqw; height: 4.2cqw; font-size: 2.2cqw; }
+      .people .ava { width: 6.4cqw; height: 6.4cqw; font-size: 3cqw; }
+    }
+
     /* Čísla pod příběhem */
     .numbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
     .numbers strong { display: block; font-size: clamp(36px, 4.4vw, 56px); line-height: 1; font-weight: 800; letter-spacing: -0.04em; margin-bottom: 12px; }
@@ -299,6 +322,19 @@
     tbody th { font-weight: 500; color: var(--text-2); width: 26%; }
     td.us { color: var(--text); font-weight: 600; background: rgba(255, 255, 255, .03); }
     td.bad { color: var(--muted); }
+    /* Telefon: název řádku nad třemi sloupci, ať je Clipshare vidět bez posouvání */
+    @media (max-width: 640px) {
+      table { min-width: 0; font-size: 14px; line-height: 1.4; }
+      table, thead, tbody { display: block; }
+      tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-bottom: 1px solid var(--border); }
+      tbody tr:last-child { border-bottom: 0; }
+      th, td { padding: 4px 12px 14px; border-bottom: 0; overflow-wrap: break-word; }
+      thead tr { background: var(--surface); }
+      thead th { padding: 12px; font-size: 13px; }
+      thead th:first-child { display: none; }
+      tbody th { grid-column: 1 / -1; width: auto; padding: 14px 12px 4px; font-size: 13px; color: var(--muted); }
+      td.us { background: none; }
+    }
     .sources { margin-top: 18px; color: var(--muted); font-size: 13px; }
     .sources a { color: var(--text-2); }
 
@@ -316,6 +352,16 @@
     .term pre { margin: 0; padding: 18px; overflow-x: auto; font: 13px/1.8 var(--mono); color: var(--text); }
     .term pre .c { color: var(--muted); }
     .term pre .p { color: var(--muted); user-select: none; }
+
+    @media (max-width: 900px) {
+      #server .lead { margin: 16px 0 32px; }
+      .install { margin-top: 32px; }
+    }
+    @media (pointer: coarse) {
+      .term-bar { padding-block: 4px; }
+      .term-bar .btn { min-height: 44px; }
+    }
+    @media (max-width: 520px) { .band h2 { font-size: clamp(24px, 7.4vw, 32px); } }
 
     /* Pošli to */
     .pass { text-align: center; }
@@ -342,6 +388,7 @@
     .foot nav { display: flex; flex-wrap: wrap; gap: 8px 24px; font-size: 14px; }
     .foot nav a { color: var(--text-2); text-decoration: none; padding: 6px 0; }
     .foot nav a:hover { color: var(--text); }
+    @media (pointer: coarse) { .foot nav { gap: 0 24px; } .foot nav a { padding: 12px 0; } }
 
     @media (prefers-reduced-motion: reduce) {
       html { scroll-behavior: auto; }
@@ -352,10 +399,12 @@
 <body>
   <a class="skip" href="#main" data-i18n="land.skip">Přeskočit na obsah</a>
 
+  <a class="lang-hint" id="lang-hint" hidden></a>
+
   <header class="top">
     <div class="wrap">
       <a class="brand" href="#top" aria-label="Clipshare – zpět nahoru" data-i18n-attr="aria-label:land.backTop">
-        <img src="SVG/Logotyp without bg.svg" alt="Clipshare" width="136" height="28">
+        <img src="/SVG/Logotyp without bg.svg" alt="Clipshare" width="136" height="28">
       </a>
       <span class="instance" id="instance" hidden></span>
       <nav class="nav" id="nav" aria-label="Hlavní navigace" data-i18n-attr="aria-label:land.nav.label">
@@ -365,8 +414,8 @@
         <a href="#faq" data-i18n="land.nav.faq">Otázky</a>
       </nav>
       <div class="top-actions">
-        <button class="btn lang" id="lang" type="button"></button>
-        <a class="btn login" href="spa.html" data-i18n="land.login">Přihlásit se</a>
+        <a class="btn lang" id="lang" href="#"></a>
+        <a class="btn login" href="/spa.html" data-i18n="land.login">Přihlásit se</a>
         <button class="btn menu" id="menu" type="button" aria-expanded="false" aria-controls="nav" aria-label="Otevřít navigaci" data-i18n-attr="aria-label:land.menuOpen">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
         </button>
@@ -380,7 +429,7 @@
         <h1><span data-i18n="land.hero.title1">Klipy celé party.</span><span data-i18n="land.hero.title2">Na jednom místě.</span></h1>
         <p class="lead" data-i18n="land.hero.lead">Klipuješ dál v NVIDII, Medalu nebo SteelSeries. Clipshare klipy po hře nahraje sám a parta je najde na webu i ve VC na Discordu.</p>
         <div class="actions">
-          <a class="btn go big" id="hero-login" href="spa.html" data-i18n="land.login">Přihlásit se</a>
+          <a class="btn go big" id="hero-login" href="/spa.html" data-i18n="land.login">Přihlásit se</a>
           <a class="btn big" href="#server">
             <span data-i18n="land.hero.own">Spustit vlastní</span>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
@@ -398,12 +447,12 @@
           <div class="screen">
             <div class="layer l-game">
               <div class="flash"></div>
-              <div class="rec"><img id="rec-logo" src="landing/nvidia.png" alt=""><div><b data-i18n="land.st.saved">Klip uložen</b><span id="rec-app">NVIDIA</span></div></div>
+              <div class="rec"><img id="rec-logo" src="/landing/nvidia.png" alt=""><div><b data-i18n="land.st.saved">Klip uložen</b><span id="rec-app">NVIDIA</span></div></div>
             </div>
 
             <div class="layer l-up">
               <div class="win">
-                <div class="win-bar"><img src="SVG/Kreslicí plátno 3.svg" alt="">Clipshare<span data-i18n="land.st.gameOver">Hra skončila · 3 klipy</span></div>
+                <div class="win-bar"><img src="/SVG/Kreslicí plátno 3.svg" alt="">Clipshare<span data-i18n="land.st.gameOver">Hra skončila · 3 klipy</span></div>
                 <div class="job"><div class="th" data-slot="2"></div><div><b data-i18n="land.demo.clip">Poslední kolo, 3 proti 1</b><small class="ok-t" data-i18n="land.st.done">Nahráno</small></div><span class="size">184 → 110 MB</span></div>
                 <div class="job"><div class="th" data-scene="0" data-nomark></div><div><b data-i18n="land.lib.c2">Ten skok přes střechu</b><small data-i18n="land.st.converting">Převod do AV1</small><div class="prog"><i></i></div></div><span class="size">96 MB</span></div>
                 <div class="job"><div class="th" data-scene="2" data-nomark></div><div><b data-i18n="land.lib.c3">Ondra a granát</b><small data-i18n="land.st.queued">Ve frontě</small></div><span class="size">71 MB</span></div>
@@ -412,7 +461,7 @@
 
             <div class="layer l-lib">
               <div class="lib-bar">
-                <img src="SVG/Kreslicí plátno 3.svg" alt="">
+                <img src="/SVG/Kreslicí plátno 3.svg" alt="">
                 <div class="lib-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span data-i18n="land.st.search">Hledat klipy, lidi, hry…</span></div>
               </div>
               <div class="grid">
@@ -461,7 +510,7 @@
       </div>
 
       <div class="txt" data-step="1" id="jak">
-        <span class="tag"><img src="landing/nvidia.png" alt=""><img src="landing/medal.png" alt=""><img src="landing/steelseries.png" alt=""></span>
+        <span class="tag"><img src="/landing/nvidia.png" alt=""><img src="/landing/medal.png" alt=""><img src="/landing/steelseries.png" alt=""></span>
         <h2 data-i18n="land.s1.title">Klipneš jako vždycky.</h2>
         <p data-i18n="land.s1.text">NVIDIA, Medal nebo SteelSeries. Program i klávesa zůstávají, Clipshare si klipy najde sám.</p>
       </div>
@@ -510,7 +559,7 @@
             <div class="track" aria-hidden="true"><i id="bar-medal" style="width:50%"></i></div>
           </div>
           <div class="pay us">
-            <div><b>Clipshare</b><small id="ours-sub">Jeden účet pro všechny. Když se složíte, 0,40 $ na osobu</small></div>
+            <div><b>Clipshare</b><small id="ours-sub">&nbsp;</small></div>
             <strong id="sum-ours">2,02 $</strong>
             <div class="track" aria-hidden="true"><i id="bar-ours" style="width:2%"></i></div>
           </div>
@@ -584,7 +633,7 @@
 
     <section class="band alt pass">
       <div class="wrap">
-        <img class="pass-logo" src="SVG/Kreslicí plátno 3.svg" alt="">
+        <img class="pass-logo" src="/SVG/Kreslicí plátno 3.svg" alt="">
         <h2 data-i18n="land.pass.title">Nikdo z party to nerozjede?</h2>
         <p class="lead" data-i18n="land.pass.lead">Pošli tuhle stránku tomu, kdo u vás spravuje Discord server.</p>
         <button class="btn go big" id="share" type="button">
@@ -612,23 +661,23 @@
   <footer class="foot">
     <div class="wrap">
       <div class="foot-brand">
-        <img src="SVG/Logotyp without bg.svg" alt="Clipshare" width="126" height="26">
+        <img src="/SVG/Logotyp without bg.svg" alt="Clipshare" width="126" height="26">
         <p id="foot-tag" data-i18n="land.footer.tagline">Open-source sdílení klipů pro herní party.</p>
       </div>
       <nav aria-label="Navigace v patičce" data-i18n-attr="aria-label:land.footer.nav">
         <a href="https://github.com/petikwastaken/clipshare" rel="noopener">GitHub</a>
         <a href="https://github.com/petikwastaken/clipshare/blob/main/docs/DEPLOYMENT.md" rel="noopener" data-i18n="land.srv.guide">Návod k nasazení</a>
-        <a href="terms.html" data-i18n="land.footer.terms">Podmínky</a>
-        <a href="privacy.html" data-i18n="land.footer.privacy">Soukromí</a>
-        <a href="spa.html" data-i18n="land.open">Otevřít Clipshare</a>
+        <a href="/terms.html" data-i18n="land.footer.terms">Podmínky</a>
+        <a href="/privacy.html" data-i18n="land.footer.privacy">Soukromí</a>
+        <a href="/spa.html" data-i18n="land.open">Otevřít Clipshare</a>
       </nav>
     </div>
   </footer>
 
-  <script src="js/config.js?v=202612150910"></script>
-  <script src="js/lang/cs.js?v=202612150910"></script>
-  <script src="js/lang/en.js?v=202612150910"></script>
-  <script src="js/i18n.js?v=202612150910"></script>
-  <script src="js/landing.js?v=202612150910"></script>
+  <script src="/js/config.js?v=202612151730"></script>
+  <script src="/js/lang/cs.js?v=202612151730"></script>
+  <script src="/js/lang/en.js?v=202612151730"></script>
+  <script src="/js/i18n.js?v=202612151730"></script>
+  <script src="/js/landing.js?v=202612151730"></script>
 </body>
 </html>
