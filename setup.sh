@@ -209,5 +209,8 @@ S3_ENDPOINT=$(value S3_ENDPOINT)
 DISCORD_CLIENT_ID=$(value DISCORD_CLIENT_ID)
 DEFAULT_LANGUAGE=$(value DEFAULT_LANGUAGE)
 
+   Optional: INSTANCE_NAME, the name shown on your home page
+   (for example your Discord server name).
+
 NEXT
 [ $healthy = yes ]

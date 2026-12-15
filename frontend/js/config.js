@@ -11,6 +11,10 @@ window.CLIPSHARE_CONFIG = {
   // takže "clipshare.tech" pokryje i "www.clipshare.tech".
   domain: "clipshare.tech",
 
+  // Název instance na úvodní stránce (např. název Discord serveru party).
+  // Prázdný = stránka mluví obecně o Clipsharu.
+  instanceName: "",
+
   // Adresa backendu v produkci (bez lomítka na konci).
   apiUrl: "https://api.clipshare.tech",
 

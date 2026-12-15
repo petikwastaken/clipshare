@@ -267,6 +267,8 @@ After the build finishes, the log ends with `Success! Build completed.` The warn
 
 **Optional:** if you want to keep developing on the same repository, use a separate branch for your live site. In the project open **Settings → Build** and set that branch as the **production branch** (look for *Branch control*). Clone the server from the same branch. Pushes to other branches then do not change your live site.
 
+Optionally add `INSTANCE_NAME`, for example your Discord server's name. The home page then shows it and its sign-in button says *Sign in to …*.
+
 Without the build variables your website would talk to the original Clipshare server instead of yours.
 
 Do not edit `frontend/js/config.js`: the build fills it from those variables, so your fork stays identical to the original and updates without conflicts.
