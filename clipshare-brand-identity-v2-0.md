@@ -1,7 +1,7 @@
 # Clipshare — Brand Identity & Frontend Design System
 
 **Verze:** 2.0 (listopad 2026, paleta D4)  
-**Předchozí verze:** `backups/clipshare-brand-identity-v1-2.md`  
+**Předchozí verze:** v1.2 (v historii gitu)  
 **Stav:** zvolený výchozí brand směr pro implementaci; finální logo/typografii ověřit v reálném UI.  
 **Primární jazyk produktu:** čeština, s možností pozdější lokalizace.  
 **Primární prostředí:** desktopový web; responzivní použití na menších obrazovkách.

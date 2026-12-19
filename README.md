@@ -77,7 +77,7 @@ cd clipshare
 sudo ./setup.sh
 ```
 
-The script asks for your keys and starts the server part. The website is then deployed to Cloudflare from your fork. Allow about 20 minutes and follow the **[self-hosting guide](docs/DEPLOYMENT.md)**, which has screenshots for every step.
+The script asks for your keys and starts the server part. The website is then deployed to Cloudflare from your fork. The whole setup takes about 20 minutes. Follow the **[self-hosting guide](docs/DEPLOYMENT.md)**, which has screenshots along the way.
 
 **What it costs:** with your own server and a free domain, only storage. Backblaze B2 charges $6.95 per TB per month and the first 10 GB are free, so 300 GB of clips is about $2 a month for the whole party.
 

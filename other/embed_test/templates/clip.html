@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ page_title }}</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#111827">
+  <link rel="canonical" href="{{ share_url }}">
+
+  <meta property="og:title" content="{{ page_title }}">
+  <meta property="og:description" content="{{ description }}">
+  <meta property="og:image" content="{{ image_url }}">
+  <meta property="og:url" content="{{ share_url }}">
+
+  {% if is_public and embed_url %}
+  <meta property="og:type" content="video.other">
+  <meta property="og:video" content="{{ embed_url }}">
+  <meta property="og:video:type" content="{{ clip.content_type }}">
+  <meta property="og:video:width" content="1280">
+  <meta property="og:video:height" content="720">
+  {% else %}
+  <meta property="og:type" content="website">
+  {% endif %}
+
+  {% if component_embed_json %}
+  <script id="discord:component-embed" type="application/json">
+{{ component_embed_json|safe }}
+  </script>
+  {% endif %}
+
+  {% if redirect_url %}
+  <script>
+    window.setTimeout(function () {
+      window.location.replace({{ redirect_url|tojson }});
+    }, {{ redirect_delay_ms }});
+  </script>
+  {% endif %}
+
+  <style>
+    :root { color-scheme: dark; }
+    body { margin: 0; background: #0b1120; color: #e5e7eb; font: 16px/1.6 system-ui, sans-serif; }
+    main { max-width: 820px; margin: 0 auto; padding: 48px 20px; }
+    .card { background: #111827; border: 1px solid #1f2937; border-radius: 16px; padding: 24px; }
+    h1 { margin: 0 0 8px; font-size: clamp(28px, 5vw, 44px); line-height: 1.15; }
+    p { margin: 8px 0; color: #cbd5e1; }
+    .status { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 14px; font-weight: 700; }
+    .public { background: #064e3b; color: #a7f3d0; }
+    .private { background: #7f1d1d; color: #fecaca; }
+    a { color: #93c5fd; }
+    code { background: #1f2937; padding: 2px 6px; border-radius: 6px; }
+    video { width: 100%; margin-top: 20px; border-radius: 12px; background: #000; }
+    .meta { margin-top: 16px; padding-top: 16px; border-top: 1px solid #1f2937; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="card">
+      {% if clip %}
+        <span class="status {{ 'public' if is_public else 'private' }}">{{ 'veřejný' if is_public else 'soukromý' }}</span>
+        <h1>{{ clip.title }}</h1>
+        <p>{{ description }}</p>
+        {% if is_public %}
+          <p>Délka: {{ "%.1f"|format(clip.duration) }} s · token: <code>{{ token }}</code></p>
+          <p><a href="{{ embed_url }}">Přímý embed endpoint</a></p>
+          <video controls preload="metadata" src="{{ embed_url }}"></video>
+        {% else %}
+          <p>Tento klip je soukromý. Discord zobrazí pouze neutrální náhled bez videa.</p>
+        {% endif %}
+      {% else %}
+        <span class="status private">404</span>
+        <h1>{{ page_title }}</h1>
+        <p>{{ description }}</p>
+      {% endif %}
+
+      <div class="meta">
+        <p>Share stránka: <a href="{{ share_url }}">{{ share_url }}</a></p>
+        {% if redirect_url %}
+          <p>Prohlížeč se za {{ (redirect_delay_ms / 1000)|round(1) }} s přesměruje na <a href="{{ redirect_url }}">{{ redirect_url }}</a>.</p>
+          <p><a href="?no_redirect=1">Zobrazit bez přesměrování</a></p>
+        {% else %}
+          <p>Automatické přesměrování je vypnuté.</p>
+        {% endif %}
+      </div>
+    </div>
+  </main>
+</body>
+</html>

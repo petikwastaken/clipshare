@@ -164,6 +164,7 @@ CREATE TABLE public.clips (
     storage_key text NOT NULL,
     thumbnail_key text,
     duration double precision,
+    size_bytes bigint,
     can_be_public boolean DEFAULT true NOT NULL,
     clipped_at timestamp with time zone,
     uploaded_via text,
