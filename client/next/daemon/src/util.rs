@@ -1,0 +1,289 @@
+//! Small helpers: UTF-16 strings, paths, UTC time, logging.
+
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
+use windows_sys::Win32::System::Com::CoTaskMemFree;
+use windows_sys::Win32::UI::Shell::{FOLDERID_Videos, SHGetKnownFolderPath};
+
+/// Set when auto-upload is paused (or the app reset) while the worker runs:
+/// the running conversion is killed and the upload stops after the current piece.
+/// The clip goes back to the queue and continues from its last uploaded part.
+pub static STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn stopping() -> bool {
+    STOP.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Null-terminated UTF-16 for Win32 calls.
+pub fn w(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// Copy a string into a fixed UTF-16 buffer, truncating and null-terminating.
+pub fn copy_w(dst: &mut [u16], s: &str) {
+    let mut i = 0;
+    for c in s.encode_utf16() {
+        if i + 1 >= dst.len() {
+            break;
+        }
+        dst[i] = c;
+        i += 1;
+    }
+    if i < dst.len() {
+        dst[i] = 0;
+    }
+}
+
+pub fn from_w(buf: &[u16]) -> String {
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    String::from_utf16_lossy(&buf[..end])
+}
+
+fn env_dir(var: &str) -> PathBuf {
+    std::env::var_os(var).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// Read a JSON file. A missing file gives the default; a damaged one is kept
+/// as `<name>.bad` (so the clip queue is not silently overwritten) and logged.
+pub fn load_json<T: serde::de::DeserializeOwned + Default>(path: &std::path::Path) -> T {
+    let Ok(bytes) = fs::read(path) else { return T::default() };
+    match serde_json::from_slice(&bytes) {
+        Ok(v) => v,
+        Err(e) => {
+            log(&format!("{} is damaged ({e}), kept as .bad", path.display()));
+            let _ = fs::rename(path, path.with_extension("json.bad"));
+            T::default()
+        }
+    }
+}
+
+/// %APPDATA%\Clipshare (settings).
+pub fn config_dir() -> PathBuf {
+    let p = env_dir("APPDATA").join("Clipshare Next");
+    let _ = fs::create_dir_all(&p);
+    p
+}
+
+/// %LOCALAPPDATA%\Clipshare (queue, game list, logs).
+pub fn data_dir() -> PathBuf {
+    let p = env_dir("LOCALAPPDATA").join("Clipshare Next");
+    let _ = fs::create_dir_all(&p);
+    p
+}
+
+/// The user's Videos folder, also when it was moved to another drive.
+pub fn videos_dir() -> PathBuf {
+    unsafe {
+        let mut out: *mut u16 = std::ptr::null_mut();
+        let hr = SHGetKnownFolderPath(&FOLDERID_Videos, 0, std::ptr::null_mut(), &mut out);
+        if hr >= 0 && !out.is_null() {
+            let mut len = 0;
+            while *out.add(len) != 0 {
+                len += 1;
+            }
+            let s = String::from_utf16_lossy(std::slice::from_raw_parts(out, len));
+            CoTaskMemFree(out as *const _);
+            return PathBuf::from(s);
+        }
+        if !out.is_null() {
+            CoTaskMemFree(out as *const _);
+        }
+    }
+    env_dir("USERPROFILE").join("Videos")
+}
+
+pub fn now_unix() -> f64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+}
+
+pub fn system_time_unix(t: SystemTime) -> f64 {
+    t.duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+}
+
+/// Days since 1970-01-01 to (year, month, day). Howard Hinnant's algorithm.
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    let y = yoe as i64 + era * 400 + if m <= 2 { 1 } else { 0 };
+    (y, m, d)
+}
+
+/// ISO 8601 UTC, e.g. 2026-11-08T20:41:12Z.
+pub fn iso(unix: f64) -> String {
+    let secs = unix.floor() as i64;
+    let days = secs.div_euclid(86_400);
+    let rem = secs.rem_euclid(86_400);
+    let (y, m, d) = civil_from_days(days);
+    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, rem % 3600 / 60, rem % 60)
+}
+
+/// Short unique id for local queue entries.
+/// Secret random string (hex) from the system RNG, for the login `state`.
+pub fn random_hex(bytes: usize) -> String {
+    use windows_sys::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
+    let mut buf = vec![0u8; bytes];
+    let ok = unsafe { BCryptGenRandom(std::ptr::null_mut(), buf.as_mut_ptr(), bytes as u32, BCRYPT_USE_SYSTEM_PREFERRED_RNG) } == 0;
+    assert!(ok, "system RNG failed");
+    buf.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Content hash of a video file: FNV-1a 64 over the size, the first and the
+/// last MiB. Cheap (reads 2 MiB) and stable across Rust versions; enough to
+/// recognise the same clip after a rename or copy.
+pub fn quick_hash(path: &std::path::Path) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    const CHUNK: u64 = 1024 * 1024;
+    let mut f = fs::File::open(path).ok()?;
+    let size = f.metadata().ok()?.len();
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut eat = |bytes: &[u8]| {
+        for b in bytes {
+            h ^= *b as u64;
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+    };
+    eat(&size.to_le_bytes());
+    let mut buf = vec![0u8; CHUNK.min(size) as usize];
+    f.read_exact(&mut buf).ok()?;
+    eat(&buf);
+    if size > CHUNK {
+        let tail = CHUNK.min(size - CHUNK);
+        f.seek(SeekFrom::End(-(tail as i64))).ok()?;
+        let mut buf = vec![0u8; tail as usize];
+        f.read_exact(&mut buf).ok()?;
+        eat(&buf);
+    }
+    Some(format!("{h:016x}-{size:x}"))
+}
+
+pub fn new_id() -> String {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static N: AtomicU32 = AtomicU32::new(0);
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    format!("{:x}-{:x}-{:x}", nanos, std::process::id(), N.fetch_add(1, Ordering::Relaxed))
+}
+
+/// Append one line to %LOCALAPPDATA%\Clipshare\logs\daemon.log. The file is not kept open.
+/// English unless Windows is in Czech or Slovak (the window decides the same way).
+pub fn en() -> bool {
+    static EN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *EN.get_or_init(|| {
+        let primary = unsafe { GetUserDefaultUILanguage() } & 0x3ff;
+        primary != 0x05 && primary != 0x1b // LANG_CZECH, LANG_SLOVAK
+    })
+}
+
+/// Text in the system language: Czech, else English.
+/// UI text by key from `client/lang/cs.json` / `en.json` (the system language, see `en`).
+/// Only the used language is parsed, once, and only the daemon's own keys are kept (the files
+/// also hold the window's texts; little RAM). A missing key returns the key (a test checks they all exist).
+pub fn t(key: &'static str) -> &'static str {
+    static PACK: std::sync::OnceLock<std::collections::HashMap<String, String>> = std::sync::OnceLock::new();
+    let pack = PACK.get_or_init(|| {
+        let src = if en() { include_str!("../../lang/en.json") } else { include_str!("../../lang/cs.json") };
+        let all: std::collections::HashMap<String, serde_json::Value> = serde_json::from_str(src).unwrap_or_default();
+        all.into_iter()
+            .filter(|(k, _)| ["tray.", "login.", "clips.one", "clips.few", "clips.many"].iter().any(|p| k.starts_with(p)))
+            .filter_map(|(k, v)| v.as_str().map(|s| (k, s.to_string())))
+            .collect()
+    });
+    pack.get(key).map(|s| s.as_str()).unwrap_or(key)
+}
+
+/// `t` with `{name}` placeholders filled in.
+pub fn tf(key: &'static str, vars: &[(&str, String)]) -> String {
+    let mut s = t(key).to_string();
+    for (k, v) in vars {
+        s = s.replace(&format!("{{{k}}}"), v);
+    }
+    s
+}
+
+pub fn log(msg: &str) {
+    // Tests must not write into the user's real log.
+    if cfg!(test) {
+        return;
+    }
+    let dir = data_dir().join("logs");
+    let _ = fs::create_dir_all(&dir);
+    let path = dir.join("daemon.log");
+    if fs::metadata(&path).map(|m| m.len() > 1_000_000).unwrap_or(false) {
+        let _ = fs::rename(&path, dir.join("daemon.old.log"));
+    }
+    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&path) {
+        // One write per line: threads logging at once must not interleave.
+        let _ = f.write_all(format!("{} {}\n", iso(now_unix()), msg).as_bytes());
+    }
+    #[cfg(debug_assertions)]
+    eprintln!("{msg}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Both languages have the same keys, and every key the code uses (Rust and the window) exists
+    /// in client/lang/*.json, the one place for all texts.
+    #[test]
+    fn lang_files_are_complete() {
+        use std::collections::BTreeSet;
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let read = |p: &str| fs::read_to_string(root.join(p)).unwrap();
+        let used = |src: &str, open: &str, close: char| -> BTreeSet<String> {
+            src.match_indices(open)
+                .filter_map(|(i, _)| src[i + open.len()..].split(close).next().map(String::from))
+                .filter(|k| k.contains('.') && !k.contains(' '))
+                .collect()
+        };
+
+        let json = |p: &str| -> BTreeSet<String> {
+            serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&read(p)).unwrap().keys().cloned().collect()
+        };
+        let (cs, en) = (json("lang/cs.json"), json("lang/en.json"));
+        assert_eq!(cs, en, "lang/cs.json and en.json differ");
+        let mut rust = BTreeSet::new();
+        for f in ["daemon/src/main.rs", "daemon/src/pipeline.rs", "ui/src/main.rs"] {
+            let src = read(f);
+            rust.extend(used(&src, "t(\"", '"'));
+            rust.extend(used(&src, "tf(\"", '"'));
+        }
+        let missing: Vec<_> = rust.difference(&cs).collect();
+        assert!(missing.is_empty(), "missing in lang/*.json: {missing:?}");
+
+        let page = read("ui/web/index.html");
+        let missing: Vec<_> = used(&page, "tx('", '\'').into_iter().filter(|k| !cs.contains(k)).collect();
+        assert!(missing.is_empty(), "missing in lang/*.json (window): {missing:?}");
+        assert!(!root.join("ui/web/lang").exists(), "texts belong in client/lang/*.json only");
+    }
+
+    /// A damaged queue.json is kept as .bad, not overwritten by an empty queue.
+    #[test]
+    fn damaged_json_is_kept() {
+        let dir = std::env::temp_dir().join(format!("cs-json-{}", random_hex(4)));
+        fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("queue.json");
+        assert_eq!(load_json::<Vec<u32>>(&p), Vec::<u32>::new());
+        fs::write(&p, "{\"clips\": [").unwrap();
+        assert_eq!(load_json::<Vec<u32>>(&p), Vec::<u32>::new());
+        assert!(!p.exists());
+        assert_eq!(fs::read_to_string(dir.join("queue.json.bad")).unwrap(), "{\"clips\": [");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn iso_formats_known_dates() {
+        assert_eq!(iso(0.0), "1970-01-01T00:00:00Z");
+        assert_eq!(iso(1_778_272_872.0), "2026-05-08T20:41:12Z");
+        assert_eq!(iso(951_782_400.0), "2000-02-29T00:00:00Z");
+    }
+}

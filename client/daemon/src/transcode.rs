@@ -25,6 +25,11 @@ pub const ENCODERS: &[&str] = &["av1_nvenc", "av1_amf", "av1_qsv", "libsvtav1"];
 
 /// Originals with a lower bitrate are uploaded as they are (little to save).
 const MIN_KBPS: u32 = 5000;
+/// AV1/HEVC originals up to this bitrate are uploaded as they are. Above it they are converted
+/// too: AMD Adrenalin records AV1 at 30+ Mbit/s, which is big and stutters on slower connections.
+const MAX_MODERN_KBPS: u32 = 15_000;
+/// A result this many times over the bitrate cap means the encoder ignored it: try the next one.
+const CAP_TOLERANCE: f64 = 1.3;
 /// The result must be at most this share of the original, or the original is uploaded.
 const MAX_RATIO: f64 = 0.8;
 /// Allowed difference of output and original duration.
@@ -184,20 +189,38 @@ pub fn encoders_for(manual: Option<&str>) -> Vec<String> {
     list
 }
 
+/// Bitrate cap in kbit/s: 10 Mbit/s up to 1080p60, 12 Mbit/s for more pixels per second
+/// (120 fps, 1440p). Measured in client/docs/prevod-videa.md.
+fn cap_kbps(info: &Info) -> u32 {
+    let fps = if info.fps > 0.0 { info.fps } else { 60.0 };
+    if info.width as f64 * info.height as f64 * fps <= 1920.0 * 1080.0 * 75.0 { 10_000 } else { 12_000 }
+}
+
+/// Why the original goes up without conversion, if it does.
+fn skip_reason(src: &Info) -> Option<String> {
+    let kbps = src.kbps.unwrap_or(0);
+    if (src.codec == "av1" || src.codec == "hevc") && kbps <= MAX_MODERN_KBPS {
+        return Some(format!("is already {} with {kbps} kbit/s", src.codec));
+    }
+    src.kbps.filter(|k| *k < MIN_KBPS).map(|k| format!("has {k} kbit/s"))
+}
+
 /// Video part of the command. Quality values are the document's starting
 /// points (target VMAF ~90-93); calibrate them on real clips.
-fn video_args(encoder: &str, fps: f64) -> Vec<String> {
-    let fps = if fps > 0.0 { fps } else { 60.0 };
+fn video_args(encoder: &str, info: &Info) -> Vec<String> {
+    let fps = if info.fps > 0.0 { info.fps } else { 60.0 };
+    let cap = cap_kbps(info);
+    let (max, buf, mbr) = (format!("{cap}k"), format!("{}k", cap * 2), format!("mbr={cap}"));
     let gop = ((fps * 2.0).round() as u32).max(1).to_string(); // keyframe every 2 s
     let v: &[&str] = match encoder {
         "av1_nvenc" => &[
-            "-preset", "p6", "-tune", "hq", "-rc", "vbr", "-cq", "34", "-b:v", "0", "-maxrate", "6M", "-bufsize", "12M",
+            "-preset", "p6", "-tune", "hq", "-rc", "vbr", "-cq", "34", "-b:v", "0", "-maxrate", &max, "-bufsize", &buf,
             "-spatial-aq", "1", "-temporal-aq", "1", "-rc-lookahead", "32",
         ],
-        "av1_amf" => &["-usage", "transcoding", "-quality", "quality", "-rc", "qvbr", "-qvbr_quality_level", "28", "-maxrate", "6M", "-bufsize", "12M"],
-        "av1_qsv" => &["-preset", "slower", "-global_quality", "30", "-maxrate", "6M", "-bufsize", "12M"],
+        "av1_amf" => &["-usage", "transcoding", "-quality", "quality", "-rc", "qvbr", "-qvbr_quality_level", "28", "-maxrate", &max, "-bufsize", &buf],
+        "av1_qsv" => &["-preset", "slower", "-global_quality", "30", "-maxrate", &max, "-bufsize", &buf],
         // preset 10, 8 bit: 2.4x faster than the document's preset 8 / 10 bit for ~1.5 VMAF (docs/prevod-videa.md)
-        _ => &["-preset", "10", "-crf", "38", "-svtav1-params", "mbr=6000"],
+        _ => &["-preset", "10", "-crf", "32", "-svtav1-params", &mbr],
     };
     let mut out = vec!["-c:v".to_string(), encoder.to_string()];
     out.extend(v.iter().map(|s| s.to_string()));
@@ -217,9 +240,9 @@ pub enum Converted {
 }
 
 /// Convert a clip to AV1 (client/docs: "Postup" steps 3-6):
-/// - skip originals that are already AV1/HEVC or under 5 Mbit/s,
+/// - skip originals under 5 Mbit/s, and AV1/HEVC up to 15 Mbit/s,
 /// - check the output (ffmpeg exit 0, readable, duration within 0.5 s); when that
-///   fails, try the next encoder,
+///   fails or the bitrate is far over the cap, try the next encoder,
 /// - the output must be at most 80 % of the original, otherwise the original goes.
 /// Audio tracks are copied (game and mic stay), metadata kept, `+faststart`.
 pub fn convert(input: &Path, id: &str, encoders: &[String], progress: &dyn Fn(u8)) -> Converted {
@@ -227,12 +250,8 @@ pub fn convert(input: &Path, id: &str, encoders: &[String], progress: &dyn Fn(u8
         util::log(&format!("cannot read {}, uploading original", input.display()));
         return Converted::Original;
     };
-    if src.codec == "av1" || src.codec == "hevc" {
-        util::log(&format!("{} is already {}, uploading original", input.display(), src.codec));
-        return Converted::Original;
-    }
-    if src.kbps.is_some_and(|k| k < MIN_KBPS) {
-        util::log(&format!("{} has {} kbit/s, uploading original", input.display(), src.kbps.unwrap_or(0)));
+    if let Some(why) = skip_reason(&src) {
+        util::log(&format!("{} {why}, uploading original", input.display()));
         return Converted::Original;
     }
     if encoders.is_empty() {
@@ -240,7 +259,7 @@ pub fn convert(input: &Path, id: &str, encoders: &[String], progress: &dyn Fn(u8
     }
     let old_size = std::fs::metadata(input).map(|m| m.len()).unwrap_or(0);
     let out = work_dir().join(format!("{id}.mp4"));
-    for enc in encoders {
+    for (i, enc) in encoders.iter().enumerate() {
         let started = util::now_unix();
         progress(0);
         let child = spawn(
@@ -248,7 +267,7 @@ pub fn convert(input: &Path, id: &str, encoders: &[String], progress: &dyn Fn(u8
                 .args(["-nostats", "-progress", "pipe:1", "-y", "-i"])
                 .arg(input)
                 .args(["-map", "0:v:0", "-map", "0:a?"])
-                .args(video_args(enc, src.fps))
+                .args(video_args(enc, &src))
                 .args(["-c:a", "copy", "-map_metadata", "0", "-movflags", "+faststart"])
                 .arg(&out)
                 .stdout(Stdio::piped())
@@ -291,6 +310,12 @@ pub fn convert(input: &Path, id: &str, encoders: &[String], progress: &dyn Fn(u8
                 let _ = std::fs::remove_file(&out);
                 continue;
             }
+        }
+        // The last encoder's result is still better than a huge original.
+        if i + 1 < encoders.len() && res.kbps.is_some_and(|k| k as f64 > cap_kbps(&src) as f64 * CAP_TOLERANCE) {
+            util::log(&format!("{enc}: {} kbit/s, the cap is {}, trying the next encoder", res.kbps.unwrap_or(0), cap_kbps(&src)));
+            let _ = std::fs::remove_file(&out);
+            continue;
         }
         let new_size = std::fs::metadata(&out).map(|m| m.len()).unwrap_or(u64::MAX);
         if new_size as f64 > old_size as f64 * MAX_RATIO {
@@ -423,8 +448,35 @@ mod tests {
 
     #[test]
     fn manual_encoder_goes_first() {
-        let args = video_args("av1_nvenc", 60.0);
+        let args = video_args("av1_nvenc", &info("h264", 1080, 60.0, 50_000));
         assert_eq!(&args[..2], ["-c:v", "av1_nvenc"]);
         assert_eq!(&args[args.len() - 2..], ["-g", "120"]);
+    }
+
+    fn info(codec: &str, height: u32, fps: f64, kbps: u32) -> Info {
+        Info { codec: codec.into(), width: height * 16 / 9, height, fps, kbps: Some(kbps), duration: Some(60.0) }
+    }
+
+    /// A big AV1/HEVC recording (AMD Adrenalin: 1080p120 AV1, 32 Mbit/s) is converted, a small one is not.
+    #[test]
+    fn skips_only_small_originals() {
+        assert!(skip_reason(&info("av1", 1080, 120.0, 32_154)).is_none());
+        assert!(skip_reason(&info("hevc", 1440, 60.0, 50_000)).is_none());
+        assert!(skip_reason(&info("av1", 1080, 60.0, 15_000)).is_some());
+        assert!(skip_reason(&Info { kbps: None, ..info("hevc", 1080, 60.0, 0) }).is_some());
+        assert!(skip_reason(&info("h264", 1080, 60.0, 4_999)).is_some());
+        assert!(skip_reason(&info("h264", 1080, 60.0, 9_000)).is_none());
+    }
+
+    #[test]
+    fn cap_follows_resolution_and_fps() {
+        assert_eq!(cap_kbps(&info("h264", 1080, 60.0, 0)), 10_000);
+        assert_eq!(cap_kbps(&info("h264", 1080, 0.0, 0)), 10_000);
+        assert_eq!(cap_kbps(&info("h264", 1080, 120.0, 0)), 12_000);
+        assert_eq!(cap_kbps(&info("h264", 1440, 60.0, 0)), 12_000);
+        for e in ENCODERS {
+            let args = video_args(e, &info("av1", 1080, 120.0, 32_000)).join(" ");
+            assert!(args.contains("12000") && args.ends_with("-g 240"), "{args}");
+        }
     }
 }

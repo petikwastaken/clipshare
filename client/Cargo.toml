@@ -1,5 +1,5 @@
 [workspace]
-members = ["daemon", "ui"]
+members = ["daemon", "ui", "capture", "next/daemon", "next/ui"]
 resolver = "2"
 
 # Small binary and low memory: the daemon runs all the time.

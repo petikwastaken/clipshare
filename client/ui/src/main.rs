@@ -208,6 +208,7 @@ fn get_state(app: tauri::AppHandle) -> Value {
         ("Nvidia", "NVIDIA ShadowPlay", vec![videos.clone()]),
         ("Medal", "Medal.tv", vec![PathBuf::from(format!(r"{drive}\Medal\Clips")), videos.join(r"Medal\Clips")]),
         ("SteelSeries", "SteelSeries Moments", vec![videos.join("Clips"), videos.join("SteelSeries Moments")]),
+        ("Amd", "AMD Adrenalin", vec![videos.join("Radeon ReLive")]),
     ]
     .into_iter()
     .map(|(kind, name, folders)| {

@@ -1077,6 +1077,7 @@ impl App {
                     Some("Nvidia") => config::SourceKind::Nvidia,
                     Some("Medal") => config::SourceKind::Medal,
                     Some("SteelSeries") => config::SourceKind::SteelSeries,
+                    Some("Amd") => config::SourceKind::Amd,
                     _ => config::SourceKind::Custom,
                 };
                 if let Some(folder) = v["folder"].as_str().filter(|f| std::path::Path::new(f).is_dir()) {

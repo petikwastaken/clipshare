@@ -1,0 +1,771 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clipshare Capture: UX demo</title>
+<link rel="stylesheet" href="../../ui/web/fonts/fonts.css">
+<style>
+/* Click-through UX demo of the standalone clipping app. Nothing is recorded; game footage is drawn on canvas.
+   Brand v2: white = selected, yellow = the one main action, violet = working / playback. */
+:root {
+  --primary: #7C5CFF; --focus: #A894FF; --accent: #EFE521; --accent-soft: rgba(239,229,33,.1);
+  --bg: #0F0F10; --bar: #121213; --surface: #1A1A1C; --elevated: #232326;
+  --border: #2E2E33; --border2: #46464C; --text: #F2F2F3; --text2: #B0B0B6; --muted: #8E8E95;
+  --success: #42D9A0; --success-bg: #15352C; --warn: #FF9548; --danger: #FF647C;
+  --sans: "Onest", "Segoe UI", system-ui, sans-serif; --mono: "IBM Plex Mono", Consolas, monospace;
+  --spring: cubic-bezier(.34,1.56,.64,1); --smooth: cubic-bezier(.2,0,0,1);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { background: #08080A; color: var(--text); font: 14px/1.5 var(--sans); display: flex; flex-direction: column; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 1.5px dashed var(--focus); outline-offset: 3px; }
+h1, h2, h3, p { margin: 0; }
+::-webkit-scrollbar { width: 8px; } ::-webkit-scrollbar-track { background: transparent; } ::-webkit-scrollbar-button { display: none; } ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.16); border-radius: 8px; }
+canvas { display: block; width: 100%; height: 100%; }
+
+/* demo controls, outside the product */
+.demo { flex: none; padding: 12px 16px; display: grid; gap: 8px; }
+.steps { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.steps button { background: none; border: 0; border-radius: 8px; padding: 6px 12px; color: var(--muted); }
+.steps button:hover { color: var(--text); }
+.steps button[aria-current="step"] { background: rgba(255,255,255,.1); color: var(--text); font-weight: 600; }
+.steps .re { margin-left: auto; text-decoration: underline; text-underline-offset: 3px; }
+#note { color: var(--text2); font-size: 13px; max-width: 88ch; min-height: 39px; padding-left: 12px; }
+
+/* desktop */
+#desk { flex: 1; min-height: 0; position: relative; overflow: hidden; display: grid; place-items: center; padding: 0 16px 16px; }
+.win { width: min(960px, 100%); height: min(640px, 100%); display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; position: relative; }
+.win.in { animation: up .35s var(--smooth) backwards; }
+.tb { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 14px; background: var(--bar); font-size: 12.5px; color: var(--text2); }
+.tb svg { width: 15px; height: 15px; }
+.tb i { margin-left: auto; font: 12px var(--mono); letter-spacing: .6em; color: var(--muted); }
+.body { flex: 1; min-height: 0; overflow-y: auto; position: relative; }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--border); background: var(--elevated); font-weight: 500; white-space: nowrap; transition: transform .18s var(--spring), background .12s, border-color .12s; }
+.btn:hover { border-color: var(--border2); }
+.btn:active { transform: scale(.97); }
+.btn.cta { background: none; border: 1.5px solid var(--accent); color: var(--accent); border-radius: 99px; font-weight: 600; padding-inline: 22px; }
+.btn.cta:hover { background: var(--accent-soft); }
+.btn.ok, .btn.ok:hover { border-color: var(--success); color: var(--success); background: var(--success-bg); }
+.btn.busy { border-color: var(--border2); color: var(--text); pointer-events: none; }
+.btn.ghost { background: none; border-color: transparent; color: var(--text2); }
+.btn.ghost:hover { color: var(--text); background: var(--surface); }
+.btn.sm { min-height: 32px; padding: 4px 12px; font-size: 13px; }
+.lnk { background: none; border: 0; padding: 0; color: var(--text2); text-decoration: underline; text-underline-offset: 3px; }
+.lnk:hover { color: var(--text); }
+.spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--border2); border-top-color: var(--primary); animation: sp .8s linear infinite; }
+.key { display: inline-grid; place-items: center; min-width: 30px; padding: 1px 8px; border: 1px solid var(--border2); border-bottom-width: 3px; border-radius: 6px; background: var(--elevated); font: 500 13px var(--mono); }
+.tog { position: relative; display: inline-flex; align-items: center; gap: 10px; cursor: pointer; }
+.tog input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.tog i { flex: none; width: 38px; height: 22px; border-radius: 99px; background: var(--border2); position: relative; transition: background .15s; }
+.tog i::after { content: ""; position: absolute; inset: 3px auto auto 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .25s var(--spring); }
+.tog input:checked + i { background: var(--text); }
+.tog input:checked + i::after { transform: translateX(16px); background: var(--bg); }
+.tog input:focus-visible + i { outline: 1.5px dashed var(--focus); outline-offset: 3px; }
+
+/* first run */
+.first { min-height: 100%; display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.05fr); gap: 40px; align-items: center; padding: 32px 40px; }
+.first h1 { font-size: 30px; line-height: 1.2; letter-spacing: -.025em; text-wrap: balance; }
+.first .lead { color: var(--text2); font-size: 15px; margin-top: 10px; max-width: 40ch; }
+.bigkey { margin: 26px 0 14px; width: 132px; height: 112px; border-radius: 18px; border: 1.5px solid var(--border2); border-bottom-width: 9px; background: var(--elevated); font: 500 34px var(--mono); transition: transform .09s, border-bottom-width .09s; display: grid; place-items: center; }
+.bigkey:hover { border-color: var(--muted); }
+.bigkey.down, .bigkey:active { transform: translateY(6px); border-bottom-width: 3px; }
+.bigkey.listen { font: 500 14px var(--sans); color: var(--text2); border-style: dashed; }
+.screen { aspect-ratio: 16/9; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); position: relative; }
+.screen.flash::after { content: ""; position: absolute; inset: 0; background: #fff; animation: flash .45s ease-out forwards; }
+.cap { margin-top: 10px; font-size: 13px; color: var(--text2); }
+.opts { margin-top: 24px; display: grid; gap: 12px; justify-items: start; font-size: 13.5px; }
+.warnl { color: var(--text2); display: flex; gap: 8px; align-items: flex-start; font-size: 13px; max-width: 42ch; }
+.warnl svg { flex: none; width: 17px; height: 17px; color: var(--warn); margin-top: 1px; }
+
+/* join a crew: first run and the dialog share the same form */
+.join { display: grid; gap: 16px; justify-items: start; max-width: 460px; }
+.join.page { margin: auto; padding: 40px 24px; width: 100%; min-height: 100%; align-content: center; }
+.join h1, .join h2 { font-size: 26px; line-height: 1.22; letter-spacing: -.02em; text-wrap: balance; }
+.dlg .join h1, .dlg .join h2 { font-size: 20px; }
+.join p { color: var(--text2); } .join .acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pick { width: 100%; text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 18px; transition: border-color .12s, background .12s; }
+.pick:hover { border-color: rgba(255,255,255,.45); background: var(--elevated); } .pick b { display: block; font-size: 15px; font-weight: 600; } .pick span { color: var(--text2); font-size: 13px; }
+.picks { display: grid; gap: 10px; width: 100%; }
+.fld { width: 100%; display: grid; gap: 6px; } .fld label { font-weight: 600; }
+.fld input { width: 100%; height: 44px; border-radius: 8px; border: 1px solid var(--border2); background: var(--surface); padding: 0 12px; font: 14px var(--mono); }
+.fld .er { color: var(--danger); font-size: 13px; } .fld .he { color: var(--muted); font-size: 13px; }
+.idbox { display: flex; gap: 8px; align-items: center; width: 100%; background: var(--surface); border-radius: 10px; padding: 8px 8px 8px 14px; font: 14px var(--mono); } .idbox .btn { margin-left: auto; font-family: var(--sans); }
+
+/* account switcher */
+.sw { position: relative; }
+.sw > button { display: flex; align-items: center; gap: 10px; background: none; border: 0; border-radius: 9px; padding: 6px 10px; margin-left: -10px; font-weight: 600; font-size: 16px; } .sw > button:hover { background: var(--surface); }
+.sw svg { width: 12px; height: 12px; color: var(--muted); } .crew.md { width: 28px; height: 28px; border-radius: 8px; font-size: 14px; }
+.menu { position: absolute; left: -10px; top: calc(100% + 6px); z-index: 8; width: 280px; background: var(--elevated); border: 1px solid var(--border2); border-radius: 12px; padding: 6px; animation: up .18s var(--smooth) backwards; }
+.menu button { width: 100%; display: flex; align-items: center; gap: 12px; padding: 8px 10px; border: 0; border-radius: 8px; background: none; text-align: left; } .menu button:hover { background: rgba(255,255,255,.07); }
+.menu b { display: block; font-weight: 600; } .menu small { color: var(--muted); font-size: 12.5px; } .menu .ck { margin-left: auto; width: 16px; height: 16px; color: var(--text); }
+.menu hr { border: 0; border-top: 1px solid var(--border2); margin: 6px 4px; } .menu .pl { width: 28px; text-align: center; font-size: 20px; line-height: 1; color: var(--text2); }
+
+/* shared clip */
+.shared { width: min(1040px, 100%); max-height: 100%; overflow-y: auto; display: grid; grid-template-columns: minmax(0,1.25fr) minmax(0,1fr); gap: 28px; align-items: start; }
+.shared .scr { aspect-ratio: 16/9; border-radius: 12px; overflow: hidden; } .shared .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.shared h2 { font-size: 15px; font-weight: 600; margin-bottom: 6px; } .shared .set1 { margin-top: 22px; } .shared .set1 p { color: var(--muted); font-size: 13px; margin-top: 8px; }
+.ppl { display: grid; } .per { display: flex; gap: 12px; align-items: center; padding: 11px 0; border-bottom: 1px solid var(--border); }
+.per .av { width: 34px; height: 34px; font-size: 14px; } .per > div { flex: 1; min-width: 0; } .per b { font-weight: 600; } .per small { display: block; color: var(--muted); font-size: 12.5px; }
+.per em { font-style: normal; font-size: 13px; color: var(--text2); text-align: right; } .per em.y { color: var(--success); font-weight: 600; }
+
+/* library */
+.top { position: sticky; top: 0; z-index: 4; background: var(--bg); display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 14px 24px; }
+.top .st { flex: 1 1 220px; min-width: 0; color: var(--text2); font-size: 13px; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 24px 4px; }
+.chip { border: 1px solid transparent; background: none; border-radius: 8px; padding: 5px 12px; color: var(--text2); font-weight: 500; display: inline-flex; gap: 7px; align-items: center; min-height: 32px; }
+.chip:hover { color: var(--text); background: var(--surface); }
+.chip[aria-pressed="true"] { background: rgba(255,255,255,.1); color: var(--text); }
+.chip.box { border-color: var(--border); }
+.chip.box[aria-pressed="true"] { border-color: rgba(255,255,255,.45); }
+.crew { width: 18px; height: 18px; border-radius: 5px; display: inline-grid; place-items: center; font: 700 10px var(--sans); color: #111; flex: none; }
+.lib { padding: 10px 24px 28px; }
+.lib h2 { font-size: 16px; font-weight: 600; margin: 14px 0 12px; display: flex; gap: 10px; align-items: baseline; }
+.lib h2 span { font-weight: 400; font-size: 13px; color: var(--muted); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: 20px 16px; }
+.clip { background: none; border: 0; padding: 0; text-align: left; border-radius: 10px; }
+.th { aspect-ratio: 16/9; border-radius: 10px; overflow: hidden; position: relative; background: var(--surface); box-shadow: 0 0 0 1px rgba(255,255,255,.05); transition: box-shadow .15s; }
+.clip:hover .th { box-shadow: 0 0 0 2px var(--border2); }
+.th .d, .th .p { position: absolute; bottom: 8px; padding: 1px 6px; border-radius: 5px; background: rgba(0,0,0,.72); font: 12px var(--mono); }
+.th .d { right: 8px; } .th .p { left: 8px; font-family: var(--sans); font-weight: 500; }
+.th .u { position: absolute; inset: auto 0 0; height: 4px; background: rgba(255,255,255,.15); }
+.th .u i { display: block; height: 100%; background: var(--primary); transition: width .25s linear; }
+.clip b { display: block; font-weight: 600; margin-top: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clip small { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 12.5px; }
+.empty { padding: 56px 24px; text-align: center; color: var(--text2); }
+.empty b { display: block; color: var(--text); font-size: 16px; margin-bottom: 4px; }
+
+/* one clip */
+.one { min-height: 100%; display: flex; flex-direction: column; padding: 12px 24px 20px; gap: 12px; }
+.one .hd { display: flex; align-items: center; gap: 8px; }
+.one .ttl { flex: 1; min-width: 0; background: none; border: 1px solid transparent; border-radius: 8px; padding: 6px 10px; font-size: 16px; font-weight: 600; }
+.one .ttl:hover { border-color: var(--border); } .one .ttl:focus { background: var(--surface); border-color: var(--border2); outline: none; }
+.vid { position: relative; flex: 1 1 260px; min-height: 180px; border-radius: 10px; overflow: hidden; background: #000; }
+.vid canvas { position: absolute; inset: 0; object-fit: contain; }
+.vid .pov { position: absolute; left: 10px; bottom: 10px; display: flex; gap: 4px; background: rgba(10,10,11,.8); border-radius: 10px; padding: 4px; }
+.vid .pp { position: absolute; inset: 0; width: 100%; background: none; border: 0; }
+.vid .pp:focus-visible { outline-offset: -6px; }
+.trim { position: relative; height: 52px; }
+.trim .film { position: absolute; inset: 4px 0; border-radius: 8px; overflow: hidden; }
+.trim .off { position: absolute; top: 4px; bottom: 4px; background: rgba(15,15,16,.78); pointer-events: none; }
+.trim .sel { position: absolute; top: 2px; bottom: 2px; border: 2px solid var(--text); border-radius: 9px; pointer-events: none; }
+.trim .ph { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; border-radius: 3px; background: var(--primary); pointer-events: none; }
+.trim input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; background: none; -webkit-appearance: none; appearance: none; pointer-events: none; }
+.trim input::-webkit-slider-runnable-track { height: 52px; background: none; }
+.trim input::-webkit-slider-thumb { -webkit-appearance: none; pointer-events: auto; width: 16px; height: 52px; border-radius: 8px; background: linear-gradient(var(--bg), var(--bg)) center/2px 16px no-repeat, var(--text); cursor: ew-resize; border: 0; }
+.trim input::-moz-range-thumb { pointer-events: auto; width: 16px; height: 52px; border-radius: 8px; background: var(--text); cursor: ew-resize; border: 0; }
+.ft { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 8px; }
+.ft .tm { font: 13px var(--mono); color: var(--text2); margin-right: auto; }
+.dest { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--text2); }
+.hint { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; background: var(--surface); border-radius: 10px; padding: 10px 14px; font-size: 13px; color: var(--text2); animation: up .35s var(--smooth) backwards; }
+.hint p { flex: 1 1 300px; }
+
+/* settings */
+.set { max-width: 680px; margin: 0 auto; padding: 4px 24px 32px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; justify-content: space-between; padding: 14px 0; border-bottom: 1px solid var(--border); }
+.row > div:first-child { flex: 1 1 220px; } .row b { font-weight: 500; display: block; } .row span.s { color: var(--muted); font-size: 13px; }
+.seg { display: inline-flex; background: var(--surface); border-radius: 9px; padding: 3px; }
+.seg button { border: 0; background: none; border-radius: 7px; padding: 5px 12px; color: var(--text2); }
+.seg button[aria-pressed="true"] { background: rgba(255,255,255,.12); color: var(--text); font-weight: 500; }
+details { margin-top: 18px; } summary { cursor: pointer; color: var(--text2); } summary:hover { color: var(--text); }
+
+/* games */
+.gm { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.gm > div { flex: 1; min-width: 0; } .gm b { display: block; font-weight: 500; } .gm small { display: block; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.gm .ic { width: 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; font-weight: 700; color: #111; flex: none; } .gm.gone .ic { opacity: .45; }
+.set h2 { font-size: 15px; font-weight: 600; margin: 24px 0 2px; } .set h2 + p, .set .sub { color: var(--muted); font-size: 13px; }
+.now { background: var(--surface); border-radius: 12px; padding: 2px 16px; } .now .gm:last-child { border-bottom: 0; } .now .on { color: var(--success); }
+.find { width: 100%; height: 40px; margin: 12px 0 2px; border-radius: 8px; border: 1px solid var(--border2); background: var(--surface); padding: 0 12px; }
+.undo { display: flex; gap: 12px; align-items: center; justify-content: space-between; background: var(--elevated); border-radius: 10px; padding: 8px 8px 8px 14px; margin-top: 12px; font-size: 13.5px; }
+.why { color: var(--text2); font-size: 13.5px; } .why ul { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 8px; } .why b { color: var(--text); font-weight: 500; }
+
+/* game */
+#game { position: absolute; inset: 0 16px 16px; border-radius: 12px; overflow: hidden; }
+#game .ctl { position: absolute; right: 16px; top: 16px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+#game .ctl .btn { background: rgba(20,20,22,.88); }
+#game .heard { position: absolute; left: 50%; bottom: 16%; transform: translateX(-50%); background: rgba(10,10,11,.86); border-radius: 10px; padding: 10px 16px; font-size: 14px; text-align: center; width: max-content; max-width: 90%; }
+.heard.pop { animation: pop .3s var(--spring); }
+
+/* windows toast, chat, dialog */
+.wtoast { position: absolute; right: 28px; bottom: 28px; width: min(360px, calc(100% - 56px)); background: #2B2B2E; border: 1px solid var(--border2); border-radius: 10px; padding: 14px 16px; text-align: left; display: flex; gap: 14px; align-items: center; animation: side .4s var(--smooth) backwards; }
+.wtoast svg { width: 34px; height: 34px; flex: none; } .wtoast b { display: block; } .wtoast span span { color: var(--text2); font-size: 13px; }
+.chat { width: min(600px, 100%); background: var(--surface); border-radius: 12px; padding: 22px 24px; display: grid; gap: 18px; animation: up .35s var(--smooth) backwards; }
+.msg { display: flex; gap: 12px; } .av { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; color: #111; flex: none; }
+.msg small { color: var(--muted); margin-left: 6px; }
+.embed { margin-top: 8px; background: var(--elevated); border-radius: 10px; padding: 14px 16px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.embed > span:nth-child(2) { flex: 1 1 160px; } .embed b { display: block; } .embed span span { color: var(--text2); font-size: 13px; }
+.crew.big { width: 44px; height: 44px; border-radius: 11px; font-size: 20px; }
+.veil { position: absolute; inset: 0; z-index: 10; background: rgba(8,8,10,.72); display: grid; place-items: center; padding: 16px; overflow-y: auto; }
+.dlg { width: min(460px, 100%); background: var(--elevated); border-radius: 16px; padding: 24px; display: grid; gap: 16px; animation: up .3s var(--smooth) backwards; }
+.dlg h2 { font-size: 20px; line-height: 1.3; letter-spacing: -.015em; text-wrap: balance; } .dlg p, .dlg li { color: var(--text2); }
+.dlg ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; } .dlg .acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.dlg .opt { border: 1px solid var(--border2); border-radius: 12px; padding: 12px 14px; } .dlg .opt b { color: var(--text); display: block; }
+.srv { font: 12.5px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+
+@keyframes up { from { opacity: 0; transform: translateY(10px); } }
+@keyframes side { from { opacity: 0; transform: translateX(40px); } }
+@keyframes pop { from { opacity: 0; margin-bottom: -10px; } }
+@keyframes flash { from { opacity: .75; } to { opacity: 0; } }
+@keyframes sp { to { transform: rotate(1turn); } }
+@media (max-width: 720px) {
+  .shared { grid-template-columns: 1fr; } .first { grid-template-columns: 1fr; gap: 20px; padding: 22px 20px; } .first h1 { font-size: 24px; }
+  .first .right { order: -1; } .bigkey { margin: 16px 0 10px; width: 104px; height: 84px; font-size: 26px; }
+  .lib, .top, .chips, .one, .set { padding-left: 16px; padding-right: 16px; } .steps .re { margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+</style>
+</head>
+<body>
+<header class="demo">
+  <nav class="steps" id="steps" aria-label="Kroky dema"></nav>
+  <p id="note" aria-live="polite"></p>
+</header>
+<main id="desk"></main>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  var calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var LOGO = '<svg viewBox="0 0 85 85" aria-hidden="true"><circle cx="70.9" cy="42.5" r="14.2" fill="#efe521"/><path fill="#fff" d="M56.7,70.9c0,7.8-5.7,14.2-12.8,14.2s-12.8-6.4-12.8-14.2-7-14.2-15.6-14.2S0,50.3,0,42.5s7-14.2,15.6-14.2,15.6-6.3,15.6-14.2S36.9,0,43.9,0s12.8,6.3,12.8,14.2-5.7,14.2-12.8,14.2-12.8,6.3-12.8,14.2,5.7,14.2,12.8,14.2,12.8,6.4,12.8,14.2Z"/></svg>';
+  var TRI = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20L12 3Z"/><path d="M12 10v4m0 3v.01" stroke-linecap="round"/></svg>';
+
+  var CREWS = {
+    noc: { name: 'Noční směna', ini: 'N', col: '#8FD3C1', srv: 'api.clipshare.tech', who: 'Kuba' },
+    ned: { name: 'Nedělní liga', ini: 'L', col: '#F0A58F', srv: 'liga.example', who: 'Tereza' }
+  };
+  var STEPS = [['first', 'První spuštění'], ['game', 'Ve hře'], ['after', 'Po hře'], ['shared', 'Společný klip'], ['multi', 'Víc part']];
+  var NOTES = {
+    first: 'Nejdřív první klip, potom jediná otázka: má tvoje parta Clipshare? Zmáčkni F8 (nebo na klávesu klikni).',
+    game: 'Ve hře není žádné okno ani overlay. Zmáčkni klávesu, ozve se zvuk a klip je uložený. Text dole je jen popisek dema.',
+    after: 'Jedno oznámení po hře. Otevři klip, zkrať ho a pošli.',
+    shared: 'Jeden klipne, server pošle žádost všem ve stejném voicu a aplikace každého hráče se rozhodne podle jeho nastavení. Nech klipnout Kubu, ukonči hru a podívej se, co se s tvým pohledem stane.',
+    multi: 'Přepínání part funguje jako přepínání účtů na Instagramu: klikni na název party vlevo nahoře.'
+  };
+  // Everyone in the voice channel; `react` = their own setting for a clip started by somebody else.
+  var PEOPLE = [
+    { id: 'kuba', name: 'Kuba', col: '#8FD3C1', game: 'Valorant', react: 'same', len: 30 },
+    { id: 'misa', name: 'Míša', col: '#9DB7F5', game: 'Valorant', react: 'same', len: 60 },
+    { id: 'tereza', name: 'Tereza', col: '#F0A58F', game: 'Helldivers 2', react: 'same', len: 30 },
+    { id: 'david', name: 'David', col: '#D9C58A', game: 'Valorant', react: 'off', len: 30 }
+  ];
+
+  // `state`: now = in front, bg = only a background process, known = played here before, list = only on Discord's list, win = open window that is not on any list.
+  var GAMES = [
+    { id: 'val', name: 'Valorant', col: '#FF8A8A', state: 'now' },
+    { id: 'rbx', name: 'Roblox', col: '#D8DADF', state: 'bg' },
+    { id: 'rl', name: 'Rocket League', col: '#9DB7F5', state: 'known' },
+    { id: 'hd', name: 'Helldivers 2', col: '#EFD98A', state: 'known' },
+    { id: 'mod', name: 'Naše modovaná hra', col: '#8FD3C1', state: 'known', path: 'D:\\Hry\\mod\\hra.exe' },
+    { id: 'cs', name: 'Counter-Strike 2', col: '#F0A58F', state: 'list' },
+    { id: 'mc', name: 'Minecraft', col: '#A9D58A', state: 'list' },
+    { id: 'fn', name: 'Fortnite', col: '#B9A6F2', state: 'list' },
+    { id: 'old', name: 'Stará hra', col: '#E0B7D8', state: 'win', path: 'D:\\Hry\\stara\\game.exe' },
+    { id: 'emu', name: 'Emulátor', col: '#9AD0DA', state: 'win', path: 'C:\\Emulator\\emulator.exe' }
+  ];
+
+  var S;
+  function fresh() {
+    S = { scene: 'first', key: 'F8', len: 30, upLen: 20, gameOnly: false, snd: 'ping', snd2: 'party', own: null, quality: 1, prefer: 'clip', sound: true, mic: true, auto: true, medalRuns: false, listen: false,
+      tried: false, ob: 'key', j: null, denied: false, crews: [], active: null, menu: false, react: 'same', mine: 'auto', desk: false, confirm: 'ask', space: 1, keep: 'ask', src: 'cs', sh: null, clips: [], view: 'lib', open: null, hintOff: false, hint: false, dlg: null, toast: false, session: 0, heard: '', pov: 0, games: GAMES.map(function (g) { var c = {}; for (var k in g) c[k] = g[k]; return c; }), find: '', undo: null };
+  }
+  fresh();
+  var nid = 1;
+  function mk(o) {
+    var c = { id: nid++, game: 'Valorant', seed: nid * 7.3, title: '', time: '21:4' + (nid % 10), len: S.len, crew: null, up: null, pov: null, a: 0, b: 1, t0: 0, by: '', need: false, to: null, priv: false, state: '' };
+    for (var k in o) c[k] = o[k];
+    return c;
+  }
+  function crewTag(id, big) { var c = CREWS[id]; return '<span class="crew' + (big ? ' ' + big : '') + '" style="background:' + c.col + '">' + c.ini + '</span>'; }
+  function plural(n, a, b, c) { return n + ' ' + (n === 1 ? a : n > 1 && n < 5 ? b : c); }
+  function name(c) { return c.title || c.game + ' ' + c.time; }
+
+  /* ---- sounds after a saved clip: a few built in, or the user's own (at most 5 s). A failed save plays nothing. ---- */
+  var SOUNDS = {
+    ping: ['Pípnutí', [[660, 0], [990, .08]]], cink: ['Cink', [[1320, 0], [1760, .06]]], bubl: ['Bublinka', [[440, 0], [660, .05], [880, .1]]],
+    klap: ['Klapka', [[220, 0], [330, .05]]], party: ['Trojtón', [[392, 0], [523, .09], [392, .18]]]
+  };
+  var OWN = [[523, 0], [659, .12], [784, .24], [1047, .36], [784, .6]];
+  var ac;
+  function beep(friend) { if (S.sound) play(friend ? S.snd2 : S.snd); }
+  function play(id) {
+    try {
+      ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+      (id === 'own' ? OWN : (SOUNDS[id] || SOUNDS.ping)[1]).forEach(function (n) {
+        var o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + n[1];
+        o.type = 'triangle'; o.frequency.value = n[0]; o.connect(g); g.connect(ac.destination);
+        g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.16, t + .01); g.gain.exponentialRampToValueAtTime(.0001, t + .16);
+        o.start(t); o.stop(t + .18);
+      });
+    } catch (e) { /* no audio device */ }
+  }
+
+  /* ---- drawn "footage": shooter or car ball, deterministic for (t, seed) ---- */
+  var PAL = {
+    'Valorant': ['#2B5C73', '#E9A77C', '#28414F', '#1B2C38', '#D8E3DD'],
+    'Helldivers 2': ['#3A3347', '#D9844A', '#4A3A3C', '#2A2328', '#F3D9A8'],
+    'Rocket League': ['#101B3C', '#3F6FC4', '#1E7A52', '#176243', '#F4F7FF'],
+    'Plocha': ['#1D2A4A', '#54679C', '#222B45', '#171D30', '#DDE4F7']
+  };
+  function ridge(x, w, h, base, amp, off, col) {
+    x.fillStyle = col; x.beginPath(); x.moveTo(0, h);
+    for (var i = 0; i <= 24; i++) { var u = i / 24 * 5 + off; x.lineTo(i / 24 * w, base - (Math.sin(u) + Math.sin(u * 2.3 + 1) * .5) * amp); }
+    x.lineTo(w, h); x.fill();
+  }
+  function priv(x, w, h, t) {
+    if (t >= 8) return;
+    x.fillStyle = 'rgba(30,31,36,.97)'; x.fillRect(w * .16, h * .14, w * .68, h * .66);
+    x.textAlign = 'left'; x.fillStyle = '#fff'; x.font = '600 ' + h * .06 + 'px Onest, sans-serif'; x.fillText('Soukromá zpráva', w * .2, h * .25);
+    [[.36, .44], [.46, .3], [.56, .5], [.66, .24]].forEach(function (l, i) { x.fillStyle = '#9DB7F5'; x.beginPath(); x.arc(w * .215, h * l[0], h * .026, 0, 7); x.fill(); x.fillStyle = 'rgba(255,255,255,.4)'; x.fillRect(w * .25, h * (l[0] - .018), w * l[1], h * .036); });
+  }
+  function drawClip(cv, c, sec, seed) { draw(cv, sec + c.t0, c.game, seed === undefined ? c.seed : seed); if (c.priv) priv(cv.getContext('2d'), cv.width, cv.height, sec + c.t0); }
+  function draw(cv, t, game, seed) {
+    var r = cv.getBoundingClientRect(), fit = cv.dataset.fit, d = Math.min(devicePixelRatio || 1, 2);
+    var W = Math.max(2, Math.round(r.width * d)), H = Math.max(2, Math.round(r.height * d));
+    if (fit) { H = Math.round(Math.min(H, W * 9 / 16)); W = Math.round(H * 16 / 9); }
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    paint(cv.getContext('2d'), W, H, t, game, seed);
+  }
+  function paint(x, w, h, t, game, seed) {
+    var p = PAL[game] || PAL.Valorant, hor = h * .52, g, i;
+    g = x.createLinearGradient(0, 0, 0, hor); g.addColorStop(0, p[0]); g.addColorStop(1, p[1]); x.fillStyle = g; x.fillRect(0, 0, w, h);
+    if (game === 'Plocha') {
+      ridge(x, w, h, h * .72, h * .09, 2, p[2]); ridge(x, w, h, h * .85, h * .07, 4.4, p[3]);
+      x.fillStyle = 'rgba(18,18,19,.9)'; x.fillRect(0, h * .93, w, h * .07);
+      for (i = 0; i < 5; i++) { x.fillStyle = i === 2 ? '#EFE521' : 'rgba(255,255,255,.45)'; x.fillRect(w * (.43 + i * .03), h * .95, w * .018, h * .03); }
+      x.fillStyle = 'rgba(26,26,28,.95)'; x.fillRect(w * .14, h * .16, w * .44, h * .5);
+      x.fillStyle = 'rgba(255,255,255,.8)'; x.font = '600 ' + h * .1 + 'px Onest, sans-serif'; x.textAlign = 'left';
+      var s = Math.floor(t) % 60; x.fillText('21:46:' + (s < 10 ? '0' : '') + s, w * .18, h * .44);
+      x.beginPath(); var mx = w * (.62 + Math.sin(t * .9) * .18), my = h * (.5 + Math.cos(t * 1.3) * .18);
+      x.moveTo(mx, my); x.lineTo(mx, my + h * .07); x.lineTo(mx + w * .018, my + h * .05); x.lineTo(mx + w * .03, my + h * .05); x.fillStyle = '#fff'; x.fill();
+      return;
+    }
+    if (game === 'Rocket League') {
+      x.fillStyle = 'rgba(255,255,255,.16)'; for (i = 0; i < 60; i++) x.fillRect((i * 97.3 % 100) / 100 * w, hor * (.35 + (i * 53.7 % 60) / 110), w * .006, w * .004);
+      g = x.createLinearGradient(0, hor, 0, h); g.addColorStop(0, p[2]); g.addColorStop(1, p[3]); x.fillStyle = g; x.fillRect(0, hor, w, h);
+      x.strokeStyle = 'rgba(255,255,255,.2)'; x.lineWidth = w * .003;
+      for (i = -8; i <= 8; i++) { x.beginPath(); x.moveTo(w / 2 + i * w * .05, hor); x.lineTo(w / 2 + i * w * .3, h); x.stroke(); }
+      x.strokeStyle = '#F4A340'; x.lineWidth = w * .006; x.strokeRect(w * .38, hor - h * .15, w * .24, h * .15);
+      var k = (t * .22 + seed) % 1, bx = w * (.25 + k * .25 + Math.sin(seed) * .05), by = h * .72 - Math.sin(k * Math.PI) * h * .42, br = h * (.1 - k * .055);
+      x.fillStyle = p[4]; x.beginPath(); x.arc(bx, by, br, 0, 7); x.fill(); x.strokeStyle = 'rgba(40,60,110,.5)'; x.lineWidth = br * .12; x.beginPath(); x.arc(bx, by, br * .6, t * 3, t * 3 + 4); x.stroke();
+      var cx = w * (.5 + Math.sin(t * .8 + seed) * .12), cy = h * .86;
+      x.fillStyle = 'rgba(255,160,50,.75)'; x.beginPath(); x.ellipse(cx, cy + h * .06, w * .02, h * (.06 + Math.sin(t * 30) * .015), 0, 0, 7); x.fill();
+      x.fillStyle = '#2F6BFF'; x.beginPath(); x.moveTo(cx - w * .075, cy + h * .04); x.lineTo(cx - w * .05, cy - h * .06); x.lineTo(cx + w * .05, cy - h * .06); x.lineTo(cx + w * .075, cy + h * .04); x.fill();
+      x.fillStyle = '#0B1022'; x.fillRect(cx - w * .07, cy + h * .03, w * .025, h * .04); x.fillRect(cx + w * .045, cy + h * .03, w * .025, h * .04);
+      x.fillStyle = 'rgba(0,0,0,.5)'; x.fillRect(w * .41, h * .03, w * .18, h * .08); x.fillStyle = '#fff'; x.font = '600 ' + h * .05 + 'px Onest, sans-serif'; x.textAlign = 'center'; x.fillText('2    0:14    2', w / 2, h * .087);
+      return;
+    }
+    var pan = t * .25 + seed;
+    ridge(x, w, h, hor - h * .03, h * .07, pan * .4, p[2]);
+    g = x.createLinearGradient(0, hor, 0, h); g.addColorStop(0, p[2]); g.addColorStop(1, p[3]); x.fillStyle = g; x.fillRect(0, hor, w, h);
+    var boxes = []; for (i = 0; i < 9; i++) boxes.push({ z: 1 + ((i * 1.37 + seed * .31 - t * .55) % 8 + 8) % 8, s: ((i * 3.7 + seed) % 2 - 1) * 3.4 });
+    boxes.sort(function (a, b) { return b.z - a.z; }).forEach(function (b, n) {
+      var bw = w * .34 / b.z, bh = h * .6 / b.z, px = w / 2 + (b.s + Math.sin(pan) * .4) * w * .3 / b.z, py = hor + h * .4 / b.z;
+      x.globalAlpha = Math.min(1, (9 - b.z) / 3); x.fillStyle = n % 2 ? p[3] : '#5D6E6A'; x.fillRect(px - bw / 2, py - bh, bw, bh);
+      x.fillStyle = 'rgba(255,255,255,.13)'; x.fillRect(px - bw / 2, py - bh, bw, bh * .12); x.globalAlpha = 1;
+    });
+    var ex = w * (.5 + Math.sin(t * 1.7 + seed) * .07), hit = (t * .7 + seed) % 2 < .22;
+    x.fillStyle = hit ? '#fff' : '#E5543F'; x.beginPath(); x.arc(ex, hor - h * .045, h * .022, 0, 7); x.fill(); x.fillRect(ex - h * .027, hor - h * .02, h * .054, h * .1);
+    if (hit) { x.fillStyle = 'rgba(255,225,130,.85)'; x.beginPath(); x.arc(w * .665, h * .7, h * .07, 0, 7); x.fill(); }
+    var bob = Math.sin(t * 5) * h * .008;
+    x.fillStyle = '#17191C'; x.beginPath(); x.moveTo(w * .66, h * .7 + bob); x.lineTo(w * .7, h * .68 + bob); x.lineTo(w * .9, h); x.lineTo(w * .72, h); x.fill();
+    x.strokeStyle = '#B8FFDF'; x.lineWidth = Math.max(1, h * .005); x.beginPath(); [[-1, 0], [1, 0], [0, -1], [0, 1]].forEach(function (v) { x.moveTo(w / 2 + v[0] * h * .012, h / 2 + v[1] * h * .012); x.lineTo(w / 2 + v[0] * h * .032, h / 2 + v[1] * h * .032); }); x.stroke();
+    x.fillStyle = 'rgba(0,0,0,.45)'; x.fillRect(w * .42, h * .92, w * .16, h * .06); x.fillStyle = p[4]; x.font = '600 ' + h * .04 + 'px Onest, sans-serif'; x.textAlign = 'center'; x.fillText('87    24 / 90', w / 2, h * .963);
+  }
+
+  /* ---- views ---- */
+  function win(body) { return '<section class="win" aria-label="Okno Clipshare"><div class="tb">' + LOGO + 'Clipshare<i aria-hidden="true">–□×</i></div><div class="body">' + body + '</div>' + dialog() + '</section>'; }
+
+  function joinForm(page) {
+    var j = S.j, c = CREWS[j.crew], h, T = page ? 'h1' : 'h2';
+    if (j.step === 'addr') h = '<' + T + '>Adresa vaší party</' + T + '><p>Pošle ti ji admin party.</p>' +
+      '<div class="fld"><label for="addr">Adresa</label><input id="addr" autocomplete="off" spellcheck="false" placeholder="api.clipshare.tech" value="' + esc(j.addr) + '">' + (j.err ? '<span class="er">' + j.err + '</span>' : '<span class="he">Vlož ji tak, jak ti přišla, i bez https://</span>') + '</div>' +
+      '<div class="acts"><button class="btn cta' + (j.busy ? ' busy' : '') + '" data-act="check">' + (j.busy ? '<span class="spin"></span>Hledám server' : 'Pokračovat') + '</button><button class="btn ghost" data-act="joinback">Zpět</button></div>';
+    else if (j.step === 'login') h = crewTag(j.crew, 'big') + '<' + T + '>Našli jsme partu ' + c.name + '</' + T + '><p>Přihlas se přes Discord, ať tě ostatní poznají. Otevře se prohlížeč.</p>' +
+      '<div class="acts"><button class="btn cta' + (j.busy ? ' busy' : '') + '" data-act="login">' + (j.busy ? '<span class="spin"></span>Čekám na Discord' : 'Přihlásit přes Discord') + '</button><button class="btn ghost" data-act="joinback">Zpět</button></div><p class="srv">' + esc(j.addr) + '</p>';
+    else h = '<' + T + '>Ještě tě musí přidat admin</' + T + '><p>Pošli mu svoje Discord ID. Až tě přidá, zkus to znovu. Klipovat můžeš už teď.</p><div class="idbox">184203771925430272<button class="btn sm" data-act="copyid">' + (j.copied ? 'Zkopírováno' : 'Kopírovat') + '</button></div>' +
+      '<div class="acts"><button class="btn cta' + (j.busy ? ' busy' : '') + '" data-act="login">' + (j.busy ? '<span class="spin"></span>Čekám na Discord' : 'Zkusit znovu') + '</button><button class="btn ghost" data-act="joinskip">Teď ne</button></div>';
+    return '<div class="join' + (page ? ' page' : '') + '">' + h + '</div>';
+  }
+  function first() {
+    if (S.ob === 'ask') return win('<div class="join page"><h1>Má tvoje parta Clipshare?</h1><p>Klipy ze společného hraní se pak po hře samy nahrají na jedno místo. A když někdo klipne ve stejné hře, může se uložit i tvůj pohled.</p><div class="picks">' +
+      '<button class="pick" data-act="haveaddr"><b>Ano, chci se připojit</b><span>Přihlásíš se přes Discord</span></button><button class="pick" data-act="solo"><b>Ne, zatím klipuju sám</b><span>Všechno funguje i tak, partu můžeš připojit kdykoli</span></button></div></div>');
+    if (S.ob === 'join') return win(joinForm(true));
+    if (S.ob === 'done') return win('<div class="join page">' + (S.active ? crewTag(S.active, 'big') : '') + '<h1>' + (S.active ? 'Jsi v partě ' + CREWS[S.active].name + '. Můžeš hrát.' : 'Hotovo, můžeš hrát') + '</h1><p>Okno klidně zavři. Clipshare běží na pozadí a klip uloží klávesou <span class="key">' + S.key + '</span> kdykoli, ve hře i mimo ni.</p>' +
+      '<label class="tog"><input type="checkbox" data-tog="auto"' + (S.auto ? ' checked' : '') + '><i></i>Spouštět s Windows</label><button class="btn cta" data-go="game">Jdu hrát</button></div>');
+    var moved = S.medalRuns && S.key === 'F9';
+    return win('<div class="first"><div>' + (S.tried
+      ? '<h1>Povedlo se. Tohle je tvůj první klip.</h1><p class="lead">Ve hře to funguje úplně stejně.</p><div class="opts"><button class="btn cta" data-act="ask">Pokračovat</button></div>'
+      : '<h1>Zmáčkni ' + S.key + ' a ulož posledních ' + S.len + ' sekund</h1><p class="lead">Zkus to hned teď. Klip zůstane jen v tvém počítači.</p>' +
+        '<button class="bigkey' + (S.listen ? ' listen' : '') + '" data-act="press">' + (S.listen ? 'Zmáčkni klávesu' : S.key) + '</button>' +
+        (moved ? '<p class="warnl">' + TRI + '<span>F8 teď používá Medal, tak jsme ti dali F9. Až Medal vypneš, můžeš F8 převzít.</span></p>' : '') +
+        '<div class="opts"><button class="lnk" data-act="listen">' + (S.listen ? 'Nechat ' + S.key : 'Chci jinou klávesu') + '</button></div>') +
+      '</div><div class="right"><div class="screen" id="scr"><canvas data-live="Plocha" data-seed="1"></canvas></div><p class="cap">' +
+      (S.tried ? 'Posledních ' + S.len + ' sekund tvé obrazovky. Přehrává se uložený klip.' : 'Tvoje obrazovka. Clipshare si pořád drží jen posledních ' + S.len + ' s a jen v tvém počítači. Klip vznikne, až zmáčkneš klávesu.') + '</p></div></div>');
+  }
+
+  /* One clip request: the server sends it to everybody in the channel, each client decides on its own. */
+  var RATE = [8, 15, 30]; // Mbit/s for each quality
+  var REACT = [['same', 'Ve stejné hře'], ['any', 'V jakékoli hře'], ['off', 'Nikdy']];
+  function decide(p, by) { return p.react === 'off' ? 'off' : p.react === 'any' || p.game === by.game ? 'save' : 'other'; }
+  function shared() {
+    var me = { id: 'me', name: 'Ty', col: '#F2F2F3', game: 'Valorant', react: S.react, len: S.len }, all = [me].concat(PEOPLE), sh = S.sh, by = sh && all.filter(function (p) { return p.id === sh.by; })[0];
+    var rows = all.map(function (p) {
+      var t = '', y = false;
+      if (by && p.id === by.id) { t = 'Klipnul, uloženo ' + p.len + ' s'; y = true; if (p.id === 'tereza') t = 'Klipla, uloženo ' + p.len + ' s'; }
+      else if (by && sh.phase === 1) t = 'Přišla žádost';
+      else if (by) { var d = decide(p, by); y = d === 'save'; t = y ? 'Uloženo ' + p.len + ' s' : d === 'other' ? 'Jiná hra, neuloží se' : 'Má to vypnuté'; }
+      return '<div class="per"><span class="av" style="background:' + p.col + '">' + p.name[0] + '</span><div><b>' + p.name + '</b><small>' + p.game + ', klipy ' + p.len + ' s</small></div><em' + (y ? ' class="y"' : '') + '>' + t + '</em></div>';
+    }).join('');
+    return '<section class="shared" aria-label="Společný klip"><div><div class="scr"><canvas data-live="Valorant" data-seed="5"></canvas></div><div class="acts"><button class="btn" data-by="me">Klipnu já <span class="key">' + S.key + '</span></button><button class="btn" data-by="kuba">Klipne Kuba</button><button class="btn" data-by="tereza">Klipne Tereza (jiná hra)</button><button class="btn ghost" data-act="endgame">Ukončit hru</button></div></div>' +
+      '<div><h2>Ve voicu</h2><div class="ppl">' + rows + '</div><div class="set1"><h2>Moje nastavení: když klipne někdo jiný, ulož i můj pohled</h2><div class="seg" role="group">' + REACT.map(function (o) { return '<button data-react="' + o[0] + '" aria-pressed="' + (S.react === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div><p>Délku, kvalitu a zvuk má každý svoje.</p></div></div></section>';
+  }
+
+  function game() {
+    return '<div id="game"><canvas data-live="Valorant" data-seed="5"></canvas><div class="ctl">' +
+      '<button class="btn" data-act="press">Zmáčknout <span class="key">' + S.key + '</span></button><button class="btn" data-act="endgame">Ukončit hru</button></div>' +
+      (S.heard ? '<div class="heard">' + S.heard + '</div>' : '') + '</div>';
+  }
+
+  function card(c) {
+    var sub = (c.crew ? 'Vidí ho parta, ' + c.time : S.active ? 'Jen u tebe, ' + c.time : c.time);
+    if (c.need) sub = 'Klipnul ' + c.by + ', ' + c.time;
+    if (c.up !== null && c.up < 1) sub = 'Posílá se partě';
+    return '<button class="clip" data-open="' + c.id + '"><div class="th"><canvas data-th="' + c.id + '"></canvas>' + (c.pov && !c.need ? '<span class="p">' + plural(c.pov.length, 'pohled', 'pohledy', 'pohledů') + '</span>' : '') +
+      '<span class="d">' + dur(c.up === null ? c.len : Math.round(c.len * (c.b - c.a))) + '</span>' + (c.up !== null && c.up < 1 ? '<span class="u"><i style="width:' + c.up * 100 + '%"></i></span>' : '') + '</div><b>' + esc(name(c)) + '</b><small>' + sub + '</small></button>';
+  }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  // On the card: an unsent clip shows its whole file, a sent one what the party got.
+  function dur(sec) { return Math.floor(sec / 60) + ':' + pad(sec % 60); }
+
+  function lib() {
+    var mine = S.clips.filter(function (c) { return c.need ? c.to === S.active : !c.crew || c.crew === S.active; }), need = mine.filter(function (c) { return c.need; }), list = mine.filter(function (c) { return !c.need; }), a = S.active && CREWS[S.active];
+    var h = '<div class="top">' + (a ? '<div class="sw"><button data-act="menu" aria-haspopup="true" aria-expanded="' + S.menu + '">' + crewTag(S.active, 'md') + a.name + '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m2 4 4 4 4-4"/></svg></button>' + (S.menu ? menu() : '') + '</div>' : '') +
+      '<div class="st">Klip uložíš klávesou <span class="key">' + S.key + '</span></div>' + (a ? '<button class="btn sm ghost" data-act="web">Klipy celé party</button>' : '<button class="btn sm ghost" data-act="addcrew">Připojit partu</button>') + '<button class="btn sm ghost" data-act="settings">Nastavení</button></div><div class="lib">';
+    if (need.length) h += '<h2>Čeká na tebe <span>Spustil je někdo z party, zatím je vidíš jen ty</span></h2><div class="grid">' + need.map(card).join('') + '</div>';
+    if (!mine.length) h += '<div class="empty"><b>Zatím žádné klipy</b>Ve hře zmáčkni ' + S.key + ' a klip se objeví tady.</div>';
+    if (list.length) h += '<h2>Dnes <span>' + plural(list.length, 'klip', 'klipy', 'klipů') + '</span></h2><div class="grid">' + list.map(card).join('') + '</div>';
+    return h + '</div>';
+  }
+
+  function menu() {
+    return '<div class="menu">' + S.crews.map(function (k) { var c = CREWS[k]; return '<button data-switch="' + k + '">' + crewTag(k, 'md') + '<span><b>' + c.name + '</b><small>' + c.srv + '</small></span>' + (k === S.active ? '<svg class="ck" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-label="Vybraná"><path d="m3 8 3.5 3.5L13 5"/></svg>' : '') + '</button>'; }).join('') +
+      (S.crews.length < 2 ? '<hr><button data-act="addcrew"><span class="pl">+</span>Připojit další partu</button>' : '') + '</div>';
+  }
+
+  function one() {
+    var c = cur(), up = c.up !== null && c.up < 1, sent = c.up === 1, cta;
+    if (up) cta = '<button class="btn cta busy"><span class="spin"></span>Posílám ' + Math.round(c.up * 100) + ' %</button>';
+    else if (c.state === 'prep') cta = '<button class="btn cta busy"><span class="spin"></span>Připravuji klip</button>';
+    else if (c.state === 'ok') cta = '<button class="btn cta ok" data-act="cta">' + (sent ? 'Odkaz zkopírovaný' : 'Zkopírováno, vlož ho přes Ctrl+V') + '</button>';
+    else cta = '<button class="btn cta" id="go" data-act="cta">' + (c.need ? 'Nahrát partě' : sent ? 'Kopírovat odkaz' : S.active ? 'Poslat partě a zkopírovat odkaz' : 'Zkopírovat pro Discord') + '</button>';
+    var dest = S.active ? '<div class="dest">' + (c.crew ? crewTag(c.crew) + 'Vidí ho parta ' + CREWS[c.crew].name + (c.orig ? '. Celý původní klip máš jen ty.' : '') : c.need ? '<span id="cut"></span>' : 'Zatím ho vidíš jen ty. <span id="cut"></span>') + '</div>' : '';
+    return '<div class="one"><div class="hd"><button class="btn sm ghost" data-act="back">Zpět</button><input class="ttl" id="ttl" aria-label="Název klipu" maxlength="80" placeholder="' + esc(c.game + ' ' + c.time) + '" value="' + esc(c.title) + '"><button class="btn sm ghost" data-act="del">Smazat</button></div>' +
+      '<div class="vid"><canvas id="player" data-fit="1"></canvas><button class="pp" data-act="play" aria-label="Přehrát nebo zastavit"></button>' +
+      (c.pov && !c.need ? '<div class="pov" role="group" aria-label="Pohled">' + c.pov.map(function (n, i) { return '<button class="chip" data-pov="' + i + '" aria-pressed="' + (S.pov === i) + '">' + n + '</button>'; }).join('') + '</div>' : '') + '</div>' +
+      '<div class="trim"><div class="film"><canvas id="film"></canvas></div><span class="off" id="offa"></span><span class="off" id="offb"></span><span class="sel" id="sel"></span><span class="ph" id="ph"></span>' +
+      '<input type="range" min="0" max="1000" id="ra" aria-label="Začátek klipu" value="' + c.a * 1000 + '"><input type="range" min="0" max="1000" id="rb" aria-label="Konec klipu" value="' + c.b * 1000 + '"></div>' + dest +
+      '<div class="ft"><span class="tm" id="tm"></span>' + (c.need && !up ? '<button class="btn ghost" data-act="keepme">Nechat jen u mě</button>' : '<button class="btn ghost" data-act="folder">Ukázat soubor</button>') + cta + '</div>' +
+      (S.hint && !S.active ? '<div class="hint"><p>Aby se klip vešel do Discordu, zmenšili jsme ho na 20 MB. S partou na Clipshare pošleš odkaz v plné kvalitě.</p><button class="btn sm" data-act="addcrew">Připojit partu</button><button class="lnk" data-act="hintoff">Už neukazovat</button></div>' : '') + '</div>';
+  }
+
+  function seg(k, opts) { return '<div class="seg" role="group">' + opts.map(function (o) { return '<button data-seg="' + k + '" data-v="' + o[0] + '" aria-pressed="' + (S[k] === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div>'; }
+  function tog(k) { return '<label class="tog"><input type="checkbox" aria-label="Zapnuto" data-tog="' + k + '"' + (S[k] ? ' checked' : '') + '><i></i></label>'; }
+  function row(b, s, r) { return '<div class="row"><div><b>' + b + '</b>' + (s ? '<span class="s">' + s + '</span>' : '') + '</div>' + r + '</div>'; }
+  function settings() {
+    return '<div class="top"><button class="btn sm ghost" data-act="back">Zpět</button><div class="st"></div></div><div class="set">' +
+      row('Hry', 'Co se počítá jako hra', '<button class="btn" data-act="games">Upravit</button>') +
+      row('Klávesa pro klip', '', '<button class="btn" data-act="listen">' + (S.listen ? 'Zmáčkni klávesu' : '<span class="key">' + S.key + '</span> Změnit') + '</button>') +
+      row('Délka klipu', 'Kolik času zpětně se uloží do počítače. Nahrává se pořád, ve hře i mimo ni.', seg('len', [[15, '15 s'], [30, '30 s'], [60, '1 min'], [120, '2 min']])) +
+      row('Kvalita', ['Menší soubory, 720p', 'Podle tvé grafiky a monitoru, teď 1080p', 'Největší soubory, nejvíc detailů'][S.quality], seg('quality', [[0, 'Úsporná'], [1, 'Automatická'], [2, 'Nejlepší']])) +
+      row('Co je pro tebe důležitější', { clip: 'Klip bude mít plynulých 60 FPS', game: 'Klip bude mít jen 30 FPS a hra o něco víc. Hodí se, když ti hra jede pomalu.' }[S.prefer], seg('prefer', [['clip', 'Plynulý klip'], ['game', 'FPS ve hře']])) +
+      row('Můj mikrofon v klipu', 'Smíchá se se zvukem počítače do jedné stopy', tog('mic')) +
+      row('Zvuk po uložení klipu', S.sound ? 'Když se klip neuloží, je ticho a důvod uvidíš po hře.' : 'Klip se uloží potichu.', tog('sound')) +
+      (S.sound ? sndRow('snd', 'Můj klip', true) + (S.active && S.react !== 'off' ? sndRow('snd2', 'Když klipne někdo jiný', false) : '') : '') +
+      row('Spouštět s Windows', '', tog('auto')) +
+      (S.active ? '<h2>Posílání partě</h2>' + row('Moje klipy z hraní s partou', { auto: 'Po hře se pošlou samy', ask: 'Po hře počkají, dokud je nepotvrdíš', keep: 'Zůstanou u tebe, pošleš je ručně' }[S.mine], seg('mine', [['auto', 'Poslat po hře'], ['ask', 'Zeptat se'], ['keep', 'Nechat u mě']])) +
+        (S.mine === 'auto' ? row('Samo posílat jen klipy ze hry', S.gameOnly ? 'Klipy z plochy nebo z Discordu pošleš jen ručně.' : 'Po hraní s partou se pošlou i klipy z plochy, se vším, co na ní bylo.', tog('gameOnly')) : '') +
+        (S.mine !== 'keep' || (S.react !== 'off' && S.confirm === 'auto') ? row('Partě poslat posledních', S.upLen === 'all' ? 'Pošle se celý klip.' : 'Celý klip (' + S.len + ' s) zůstane u tebe. V editoru můžeš poslat i víc.', seg('upLen', [[10, '10 s'], [20, '20 s'], [30, '30 s'], ['all', 'Celý']].filter(function (o) { return o[0] === 'all' || o[0] < S.len; }))) : '') +
+        (S.mine === 'auto' || (S.react !== 'off' && S.confirm === 'auto') ? row('Zeptat se, když byla vidět plocha', 'Třeba když během klipu přepneš na jiné okno. Oznámení a Discord přes hru nepoznáme.', tog('desk')) : '') +
+        row('Když klipne někdo ve voicu', 'Uloží se i tvůj pohled', seg('react', REACT)) +
+        (S.react === 'off' ? '' : row('Než se takový klip pošle partě', S.confirm === 'ask' ? 'Počká, dokud ho nepotvrdíš' : 'Pošle se po hře sám, i se vším, co bylo na obrazovce', seg('confirm', [['ask', 'Zeptat se mě'], ['auto', 'Poslat hned']])) +
+          row('Místo pro tyhle klipy', 'Vejde se asi ' + plural(Math.floor(S.space * 8000 / RATE[S.quality] / S.len), 'klip', 'klipy', 'klipů') + '. Když místo dojde, smažou se nejstarší, ale jen ty starší než 3 dny. Tvoje vlastní nikdy.', seg('space', [[1, '1 GB'], [5, '5 GB'], [10, '10 GB']]))) : '') +
+      S.crews.map(function (k) { return row(CREWS[k].name, CREWS[k].srv, '<button class="btn sm" data-leave="' + k + '">Odpojit</button>'); }).join('') +
+      (S.crews.length < 2 ? row(S.crews.length ? 'Další parta' : 'Parta', 'Potřebuješ adresu od jejího admina', '<button class="btn sm" data-act="addcrew">Připojit</button>') : '') +
+      '<details' + (S.adv ? ' open' : '') + '><summary>Pokročilé</summary>' + row('Čím klipuješ', 'Společný klip umí jen Clipshare', seg('src', [['cs', 'Clipshare'], ['nv', 'NVIDIA']])) + row('Zkrácený klip od někoho jiného', 'Co s originálem po nahrání', seg('keep', [['ask', 'Zeptat se'], ['del', 'Smazat'], ['keep', 'Nechat']])) + row('Monitor', '', '<span class="s">Ten, na kterém běží hra</span>') + row('Složka', '', '<span class="srv">Videa\\Clipshare</span>') + row('Kodek', '', '<span class="s">AV1 na grafice</span>') + row('Datový tok', '', '<span class="s">' + RATE[S.quality] + ' Mbit/s</span>') + '</details></div>';
+  }
+
+  /* Sound picker: built-in sounds play on click; "Vlastní zvuk" accepts at most 5 s. */
+  function sndRow(k, label, own) {
+    var ids = Object.keys(SOUNDS).filter(function (id) { return own ? id !== 'party' : true; });
+    var opts = ids.map(function (id) { return '<button data-snd="' + k + '" data-v="' + id + '" aria-pressed="' + (S[k] === id) + '">' + SOUNDS[id][0] + '</button>'; });
+    if (S.own) opts.push('<button data-snd="' + k + '" data-v="own" aria-pressed="' + (S[k] === 'own') + '">' + esc(S.own) + '</button>');
+    return row(label, own && S.ownErr ? '<span style="color:var(--danger)">' + S.ownErr + '</span>' : 'Klikni a uslyšíš ho.', '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end"><div class="seg" role="group">' + opts.join('') + '</div>' + (own ? '<button class="btn sm" data-act="ownsnd">Vlastní zvuk…</button>' : '') + '</div>');
+  }
+  function sndDlg() {
+    return '<div class="veil"><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dt"><h2 id="dt">Vlastní zvuk</h2><p>Teď by se otevřel výběr souboru (wav, mp3, ogg, nejvýš 5 s). Vyber si zkušební:</p>' +
+      '<div class="picks"><button class="pick" data-own="ok"><b>headshot.wav</b><span>1,8 s</span></button><button class="pick" data-own="long"><b>oblibena-pisnicka.mp3</b><span>3 min 12 s</span></button></div><div class="acts"><button class="btn ghost" data-act="close">Zrušit</button></div></div></div>';
+  }
+
+  function gameRow(g, sub, btn) {
+    return '<div class="gm' + (g.off ? ' gone' : '') + '"><span class="ic" style="background:' + g.col + '" aria-hidden="true">' + g.name[0] + '</span><div><b>' + esc(g.name) + '</b><small>' + sub + '</small></div>' + btn + '</div>';
+  }
+  function gbtn(g, act, text) { return '<button class="btn sm" data-' + act + '="' + g.id + '" aria-label="' + text + ' ' + esc(g.name) + '">' + text + '</button>'; }
+  function origin(g) { return g.path ? 'Přidáno ručně, <span class="srv">' + esc(g.path) + '</span>' : 'Ze seznamu Discordu'; }
+  function gameLists() {
+    var q = S.find.trim().toLowerCase(), hit = function (g) { return g.name.toLowerCase().indexOf(q) >= 0; };
+    var mine = S.games.filter(function (g) { return !g.off && g.state !== 'win' && (q || g.state !== 'list') && hit(g); }), gone = S.games.filter(function (g) { return g.off && hit(g); });
+    var h = '<h2>' + (q ? 'Nalezené hry' : 'Moje hry') + '</h2>' + mine.map(function (g) { return gameRow(g, g.state === 'list' ? 'Ze seznamu Discordu, bude se počítat, až ji spustíš' : origin(g), gbtn(g, 'gone', 'Odebrat')); }).join('');
+    if (!mine.length && q && gone.length) h = '';
+    else if (!mine.length) h += '<p class="sub">' + (q ? 'Takovou hru neznáme. Spusť ji a dej Přidat hru.' : 'Zatím žádné. Objeví se tu, až nějakou spustíš.') + '</p>';
+    if (gone.length) h += '<h2>Odebrané</h2><p>Nepočítají se jako hry: klipy z nich se samy nepošlou a nic na ně nečeká.</p>' + gone.map(function (g) { return gameRow(g, origin(g), gbtn(g, 'backg', 'Vrátit')); }).join('');
+    return h;
+  }
+  function games() {
+    var now = S.games.filter(function (g) { return g.state === 'now' || g.state === 'bg'; }), u = S.undo && S.games.filter(function (g) { return g.id === S.undo; })[0];
+    return '<div class="top"><button class="btn sm ghost" data-act="settings">Zpět</button><div class="st"></div><button class="btn sm" data-act="addgame">Přidat hru</button></div><div class="set">' +
+      '<h2 style="margin-top:0">Právě teď</h2><div class="now" style="margin-top:8px">' + now.map(function (g) {
+        var sub = g.off ? 'Běží, ale odebral jsi ji, nepočítá se jako hra' : g.state === 'now' ? '<span class="on">Hraješ</span>' : 'Běží jen na pozadí, nepočítá se. Začne, až otevřeš její okno.';
+        return gameRow(g, sub, g.off ? '' : g.state === 'now' ? gbtn(g, 'gone', 'Odebrat') : '');
+      }).join('') + '</div>' +
+      (u ? '<div class="undo" role="status"><span>' + esc(u.name) + ' se už nepočítá jako hra. Uložené klipy ti zůstaly.</span><button class="btn sm" data-backg="' + u.id + '">Vrátit</button></div>' : '') +
+      '<input class="find" id="find" type="search" autocomplete="off" aria-label="Hledat hru" placeholder="Hledat mezi všemi hrami" value="' + esc(S.find) + '"><div id="glist">' + gameLists() + '</div>' +
+      '<details class="why"' + (S.why ? ' open' : '') + ' id="why"><summary>Jak Clipshare pozná hru?</summary><ul><li><b>Obrazovka se nahrává pořád.</b> Hra rozhoduje jen o tom, co se samo pošle partě a kdy jde o stejnou hru u společného klipu.</li><li><b>Známe hry ze seznamu Discordu.</b> Tvoje hra v něm chybí? Přidej ji ručně.</li><li><b>Hra se počítá, až se otevře její okno.</b> Program, který jen čeká na pozadí, hrou není.</li></ul></details></div>';
+  }
+  function addDlg() {
+    var w = S.games.filter(function (g) { return g.state === 'win'; });
+    return '<div class="veil"><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dt"><h2 id="dt">Která je to hra?</h2><p>Hru nejdřív spusť, pak ji vyber mezi otevřenými okny.</p><div>' +
+      (w.length ? w.map(function (g) { return gameRow(g, '<span class="srv">' + esc(g.path) + '</span>', gbtn(g, 'addg', 'Přidat')); }).join('') : '<p>Všechna otevřená okna už v seznamu jsou.</p>') +
+      '</div><div class="acts"><button class="btn" data-act="pickfile">Vybrat soubor</button><button class="btn ghost" data-act="close">Zrušit</button></div></div></div>';
+  }
+
+  function trimDlg() {
+    var c = cur(), sec = Math.max(1, Math.round((c.b - c.a) * c.len));
+    return '<div class="veil"><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dt"><h2 id="dt">Smazat odříznutou část?</h2><p>Partě se nahraje jen vybraných ' + sec + ' s. Zbylých ' + (c.len - sec) + ' s se po nahrání smaže i z tvého počítače a nepůjde vrátit.</p>' +
+      '<div class="acts"><button class="btn cta" id="trimok" data-act="trimdel">Nahrát a smazat zbytek</button><button class="btn" data-act="trimkeep">Nahrát a nechat celý klip u mě</button><button class="btn ghost" data-act="close">Zrušit</button></div></div></div>';
+  }
+  function dialog() { return S.dlg === 'snd' ? sndDlg() : S.dlg === 'trim' ? trimDlg() : S.dlg === 'game' ? addDlg() : S.dlg ? '<div class="veil"><div class="dlg" role="dialog" aria-modal="true" aria-label="Připojit partu">' + joinForm(false) + '</div></div>' : ''; }
+
+  var lastSig = '';
+  function render() {
+    $('#steps').innerHTML = STEPS.map(function (s) { return '<button data-go="' + s[0] + '"' + (S.scene === s[0] ? ' aria-current="step"' : '') + '>' + s[1] + '</button>'; }).join('') +
+      ((S.scene === 'first' && S.ob === 'join') || S.dlg === true ? '<button data-act="denied">' + (S.denied ? 'Admin mě už přidal' : 'Co když mě admin nepřidal?') + '</button>' : '') + (S.scene === 'first' && !S.tried ? '<button data-act="medalruns">' + (S.medalRuns ? 'Bez Medalu' : 'Co když běží Medal?') + '</button>' : '') + '<button class="re" data-act="reset">Začít znovu</button>';
+    $('#note').textContent = NOTES[S.scene];
+    var h, main = S.view === 'games' ? games : S.view === 'set' ? settings : S.open ? one : lib;
+    if (S.scene === 'first') h = first(); else if (S.scene === 'game') h = game();
+    else if (S.scene === 'shared') h = shared();
+    else if (S.toast) h = '<div id="game"><canvas data-live="Plocha" data-seed="1"></canvas></div><button class="wtoast" data-act="toast">' + LOGO + '<span><b>' + plural(S.session, 'nový klip', 'nové klipy', 'nových klipů') + ' ze hry Valorant</b><span>' + (S.clips.some(function (c) { return c.need; }) ? 'Některé čekají na tvoje potvrzení' : 'Klikni a podívej se') + '</span></span></button>';
+    else h = win(main());
+    var body = $('.body'), top = body ? body.scrollTop : 0, sig = [S.scene, S.ob, S.j && S.j.step, S.active, S.view, S.open, S.toast, !!S.dlg].join();
+    $('#desk').innerHTML = h;
+    if (sig !== lastSig) { var w = $('.win'); if (w && !S.dlg) w.classList.add('in'); } else if ($('.body')) $('.body').scrollTop = top;
+    lastSig = sig;
+    paintAll();
+  }
+  function cur() { return S.clips.filter(function (c) { return c.id === S.open; })[0]; }
+
+  function paintAll() {
+    $$('canvas[data-th]').forEach(function (cv) { var c = S.clips.filter(function (x) { return x.id === +cv.dataset.th; })[0]; drawClip(cv, c, c.len * .8); });
+    $$('canvas[data-live]').forEach(function (cv) { draw(cv, clock, cv.dataset.live, +cv.dataset.seed); });
+    var f = $('#film');
+    if (f) {
+      var c = cur(), r = f.getBoundingClientRect(), n = Math.max(4, Math.round(r.width / (r.height * 16 / 9))); f.width = r.width * 2; f.height = r.height * 2;
+      var x = f.getContext('2d'), fw = f.width / n;
+      for (var i = 0; i < n; i++) { x.save(); x.beginPath(); x.rect(i * fw, 0, fw, f.height); x.clip(); x.translate(i * fw, 0); paint(x, fw, f.height, i / n * c.len + c.t0, c.game, c.seed); if (c.priv) priv(x, fw, f.height, i / n * c.len + c.t0); x.restore(); }
+      trimUi(); drawClip($('#player'), c, P.t * c.len, c.seed + S.pov * 1.9);
+    }
+  }
+  function trimUi() {
+    var c = cur(); if (!c || !$('#sel')) return;
+    $('#offa').style.cssText = 'left:0;width:' + c.a * 100 + '%'; $('#offb').style.cssText = 'right:0;width:' + (1 - c.b) * 100 + '%';
+    $('#sel').style.cssText = 'left:' + c.a * 100 + '%;right:' + (1 - c.b) * 100 + '%'; $('#ph').style.left = P.t * 100 + '%';
+    var cutn = $('#cut'), part = c.b - c.a < .999, sec = Math.max(1, Math.round((c.b - c.a) * c.len));
+    if (cutn) cutn.textContent = part ? 'Nahraje se jen vybraných ' + sec + ' s. ' + (!c.need || S.keep === 'keep' ? 'Originál zůstane u tebe.' : S.keep === 'del' ? 'Zbytek se pak smaže i z tvého počítače.' : '') : c.need ? 'Klipnul ' + c.by + '. Zkontroluj svůj pohled, a co nechceš ukázat, odřízni.' : '';
+    if (c.need && $('#go')) $('#go').textContent = part ? 'Nahrát jen ' + sec + ' s' : 'Nahrát partě';
+    $('#tm').textContent = 'Délka ' + Math.max(1, Math.round((c.b - c.a) * c.len)) + ' s';
+  }
+
+  /* ---- playback loop ---- */
+  var P = { t: 0, on: false }, clock = 2, last = 0;
+  function tick(now) {
+    var dt = Math.min(.1, (now - last) / 1000 || 0); last = now;
+    if (!calm) clock += dt;
+    if (!calm) $$('canvas[data-live]').forEach(function (cv) { draw(cv, clock, cv.dataset.live, +cv.dataset.seed); });
+    var pl = $('#player'), c = pl && cur();
+    if (c) {
+      if (P.on) { P.t += dt / c.len; if (P.t >= c.b || P.t < c.a) P.t = c.a; }
+      if (P.on) { drawClip(pl, c, P.t * c.len, c.seed + S.pov * 1.9); $('#ph').style.left = P.t * 100 + '%'; }
+    }
+    var hov = !calm && $('.clip:hover canvas'); if (hov) { var k = S.clips.filter(function (x) { return x.id === +hov.dataset.th; })[0]; if (k) draw(hov, clock, k.game, k.seed); }
+    requestAnimationFrame(tick);
+  }
+
+  /* ---- actions ---- */
+  function seedClips() {
+    if (S.clips.length) return;
+    S.clips.unshift(mk({ title: '', time: '21:46' }), mk({ title: '', time: '21:31' }), mk({ title: '', time: '21:12' }));
+  }
+  function go(s) {
+    var from = S.scene; S.scene = s; S.dlg = null; S.menu = false; S.sh = null; if (s === 'first') { S.tried = false; S.ob = 'key'; } S.open = null; S.view = 'lib'; S.toast = false; S.heard = ''; S.listen = false;
+    if (s === 'game') { S.session = 0; S.heard = 'Hraješ. Zmáčkni ' + S.key + '.'; }
+    if (s === 'after' && from !== 'after') { seedClips(); S.session = S.session || 3; S.toast = true; }
+    if (s === 'shared') { S.session = 0; if (!S.crews.length) { S.crews = ['noc']; S.active = 'noc'; } }
+    if (s === 'multi') {
+      S.crews = ['noc', 'ned']; S.active = 'noc'; seedClips();
+      if (!S.clips.some(function (c) { return c.crew === 'ned'; })) S.clips.unshift(
+        mk({ title: 'Gól ve čtrnácté vteřině', game: 'Rocket League', crew: 'ned', up: 1, pov: ['Ty', 'Tereza'], time: '22:40' }),
+        mk({ title: '', game: 'Rocket League', crew: 'ned', up: 1, time: '22:31' }),
+        mk({ title: 'Ace na B', crew: 'noc', up: 1, pov: ['Ty', 'Kuba', 'Míša'], time: '22:04' }));
+    }
+    render();
+  }
+  function setHeard(t) { S.heard = t; render(); var h = $('.heard'); if (h) h.classList.add('pop'); }
+  function press() {
+    if (S.scene === 'shared') return clipBy('me');
+    if (S.scene === 'first' && !S.tried && !S.listen) {
+      beep(); var k = $('.bigkey'); if (k) k.classList.add('down'); $('#scr').classList.add('flash');
+      setTimeout(function () { S.tried = true; render(); }, 480);
+    } else if (S.scene === 'game') {
+      beep(); S.session++;
+      S.clips.unshift(mk({ time: '22:' + pad(10 + S.session) }));
+      setHeard('Ozval se zvuk. Posledních ' + S.len + ' s je uložených.');
+    }
+  }
+  function clipBy(id) {
+    var by = id === 'me' ? { id: 'me', game: 'Valorant' } : PEOPLE.filter(function (p) { return p.id === id; })[0], run = S.sh = { by: id, phase: 1 };
+    var mine = id === 'me' || decide({ react: S.react, game: 'Valorant' }, by) === 'save';
+    if (id === 'me') beep(); render();
+    setTimeout(function () {
+      if (S.sh !== run) return;
+      run.phase = 2; if (mine && id !== 'me') beep(true);
+      if (mine) {
+        var auto = id === 'me' || S.confirm === 'auto', c = mk({ time: '22:' + pad(10 + S.session + 1), crew: auto ? S.active : null, up: auto ? 0 : null, need: !auto, to: S.active, by: id === 'me' ? '' : by.name, priv: id !== 'me', pov: ['Ty'].concat(PEOPLE.filter(function (p) { return p.id === id || decide(p, by) === 'save'; }).map(function (p) { return p.name; })) });
+        S.session++; lastPart(c); c.pre = true; S.clips.unshift(c);
+      }
+      render();
+    }, 650);
+  }
+  /* Auto-upload sends only the last N seconds; the whole clip stays on this PC. */
+  function lastPart(c) { if (S.upLen !== 'all') c.a = Math.max(0, 1 - S.upLen / c.len); }
+  function joined() {
+    var k = S.j.crew; if (S.crews.indexOf(k) < 0) S.crews.push(k); S.active = k; S.j = null;
+    if (S.scene === 'first') S.ob = 'done'; else { S.dlg = null; S.view = 'lib'; S.open = null; }
+    render();
+  }
+  function newJoin() { S.j = { step: 'addr', crew: S.crews.indexOf('noc') < 0 ? 'noc' : 'ned', addr: '', err: '', busy: false }; }
+  function upload(c, then) {
+    c.up = c.up || 0;
+    var iv = setInterval(function () { c.up = Math.min(1, c.up + .09); if (c.up === 1) { clearInterval(iv); if (then) then(); } if (S.scene !== 'game' && !S.toast && S.scene !== 'shared') softRender(); }, 180);
+  }
+  /* Only the selected part goes up. `keep` = the uncut original of a clip started by somebody else stays on this PC. */
+  function send(c, keep) {
+    var asked = c.need, full = c.len;
+    if (c.b - c.a < .999) { c.len = Math.max(1, Math.round((c.b - c.a) * full)); c.t0 += c.a * full; c.a = 0; c.b = 1; P.t = 0; c.orig = asked && keep; }
+    c.need = false; c.crew = S.active; upload(c, function () { if (!asked) copied(c); }); render();
+  }
+  function softRender() { if (S.dlg) return; if (document.activeElement && document.activeElement.id === 'ttl') return; render(); }
+  function copied(c) { c.state = 'ok'; render(); setTimeout(function () { c.state = ''; softRender(); }, 3500); }
+
+  var ACT = {
+    press: press,
+    listen: function () { S.listen = !S.listen; render(); },
+    medalruns: function () { S.medalRuns = !S.medalRuns; S.key = S.medalRuns ? 'F9' : 'F8'; render(); },
+    reset: function () { fresh(); render(); },
+    endgame: function () {
+      var n = S.session; S.scene = 'after'; S.toast = n > 0; S.open = null; S.view = 'lib'; S.heard = '';
+      S.clips.forEach(function (c) { if (c.up !== null && c.up < 1) upload(c); }); render();
+    },
+    toast: function () { S.toast = false; render(); },
+    settings: function () { S.view = 'set'; S.undo = null; S.find = ''; render(); },
+    games: function () { S.view = 'games'; render(); },
+    addgame: function () { S.dlg = 'game'; render(); var b = $('.dlg button'); if (b) b.focus(); },
+    ownsnd: function () { S.dlg = 'snd'; render(); var b = $('.dlg .pick'); if (b) b.focus(); },
+    pickfile: function () { $('#note').textContent = 'Teď by se otevřel výběr souboru .exe.'; },
+    back: function () { S.view = 'lib'; S.open = null; S.listen = false; S.hint = false; P.on = false; render(); },
+    play: function () { P.on = !P.on; },
+    del: function () { S.clips = S.clips.filter(function (c) { return c.id !== S.open; }); ACT.back(); },
+    folder: function () { $('#note').textContent = 'V aplikaci by se teď otevřela složka Videa\\Clipshare s vybraným souborem.'; },
+    keepme: function () { cur().need = false; ACT.back(); },
+    hintoff: function () { S.hint = false; S.hintOff = true; render(); },
+    web: function () { $('#note').textContent = 'Teď by se otevřelo okno s webem party, rovnou přihlášené. Aplikace sama ukazuje jen tvoje klipy z tohohle počítače.'; },
+    menu: function () { S.menu = !S.menu; render(); },
+    ask: function () { S.ob = 'ask'; render(); },
+    solo: function () { S.ob = 'done'; render(); },
+    haveaddr: function () { S.ob = 'join'; newJoin(); render(); $('#addr').focus(); },
+    addcrew: function () { S.menu = false; S.dlg = true; newJoin(); render(); $('#addr').focus(); },
+    joinskip: function () { S.j = null; if (S.dlg) S.dlg = null; else S.ob = 'done'; render(); },
+    joinback: function () { if (S.j.step === 'login') { S.j.step = 'addr'; S.j.busy = false; } else { S.j = null; if (S.dlg) S.dlg = null; else S.ob = 'ask'; } render(); },
+    close: function () { var f = S.dlg === 'trim'; S.dlg = null; S.j = null; render(); if (f) $('#go').focus(); },
+    trimdel: function () { S.dlg = null; send(cur(), false); },
+    trimkeep: function () { S.dlg = null; send(cur(), true); },
+    denied: function () { S.denied = !S.denied; render(); },
+    copyid: function () { S.j.copied = true; render(); },
+    check: function () {
+      var j = S.j; j.err = ''; j.addr = j.addr.trim();
+      if (!j.addr) { j.err = 'Vlož adresu, kterou ti poslal admin.'; render(); return $('#addr').focus(); }
+      j.busy = true; render();
+      setTimeout(function () { if (S.j !== j) return; j.busy = false; if (/^(https:\/\/)?[^\s\/]+\.[^\s\/]{2,}\/?$/.test(j.addr)) j.step = 'login'; else j.err = 'Na téhle adrese Clipshare neběží. Zkontroluj překlepy, nebo se zeptej admina.'; render(); }, 900);
+    },
+    login: function () {
+      var j = S.j; j.busy = true; render();
+      setTimeout(function () { if (S.j !== j) return; j.busy = false; if (S.denied) { j.step = 'denied'; render(); } else joined(); }, 1200);
+    },
+    cta: function () {
+      var c = cur();
+      if (c.up === 1) return copied(c);
+      if (S.active) {
+        if (c.need && c.b - c.a < .999 && S.keep === 'ask') { S.dlg = 'trim'; P.on = false; render(); return $('#trimok').focus(); }
+        return send(c, S.keep === 'keep');
+      }
+      c.state = 'prep'; render(); setTimeout(function () { if (!S.hintOff) S.hint = true; copied(c); }, 900);
+    }
+  };
+
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest('button'); if (S.menu && !e.target.closest('.sw')) { S.menu = false; if (!t) return render(); } if (!t) return; var d = t.dataset;
+    if (d.gone || d.backg || d.addg) {
+      var g = S.games.filter(function (x) { return x.id === (d.gone || d.backg || d.addg); })[0];
+      g.off = !!d.gone; S.undo = d.gone ? g.id : null; if (d.addg) { g.state = 'known'; S.dlg = null; }
+      render(); var f = $('.undo button') || $('#find'); if (f) f.focus();
+    }
+    else if (d.snd) { S[d.snd] = d.v; S.ownErr = ''; play(d.v); render(); }
+    else if (d.own) { S.dlg = null; if (d.own === 'ok') { S.own = 'headshot.wav'; S.snd = 'own'; S.ownErr = ''; play('own'); } else S.ownErr = 'Zvuk může mít nejvýš 5 s, tenhle má 3 min 12 s. Zkrať ho a zkus to znovu.'; render(); }
+    else if (d.go) go(d.go); else if (d.act) ACT[d.act](); else if (d.open) { S.open = +d.open; S.pov = 0; S.hint = false; var oc = cur(); if (S.active && !oc.pre && oc.up === null) { oc.pre = true; lastPart(oc); } P.t = oc.a; P.on = !calm; render(); }
+    else if (d.by) clipBy(d.by); else if (d.react) { S.react = d.react; S.sh = null; render(); }
+    else if (d.switch) { S.active = d.switch; S.menu = false; render(); } else if (d.seg) { S[d.seg] = isNaN(d.v) ? d.v : +d.v; if (S.upLen !== 'all' && S.upLen >= S.len) S.upLen = 'all'; render(); }
+    else if (d.pov) { S.pov = +d.pov; render(); }
+    else if (d.leave) { S.crews = S.crews.filter(function (k) { return k !== d.leave; }); if (S.active === d.leave) S.active = S.crews[0] || null; S.clips.forEach(function (c) { if (c.crew === d.leave) { c.crew = null; c.up = null; } if (c.to === d.leave) c.need = false; }); render(); }
+  });
+  document.addEventListener('toggle', function (e) { if (e.target.id === 'why') S.why = e.target.open; else if (e.target.tagName === 'DETAILS') S.adv = e.target.open; }, true);
+  document.addEventListener('change', function (e) {
+    var k = e.target.dataset.tog; if (!k) return; S[k] = e.target.checked; if (k === 'sound' || k === 'gameOnly') render();
+  });
+  document.addEventListener('input', function (e) {
+    if (e.target.id === 'addr') { S.j.addr = e.target.value; return; }
+    if (e.target.id === 'find') { S.find = e.target.value; $('#glist').innerHTML = gameLists(); return; }
+    var c = S.open && cur(); if (!c) return;
+    if (e.target.id === 'ttl') c.title = e.target.value;
+    if (e.target.id === 'ra') { c.a = Math.min(e.target.value / 1000, c.b - .05); e.target.value = c.a * 1000; P.t = c.a; }
+    if (e.target.id === 'rb') { c.b = Math.max(e.target.value / 1000, c.a + .05); e.target.value = c.b * 1000; P.t = c.b - .001; }
+    if (e.target.id === 'ra' || e.target.id === 'rb') { P.on = false; trimUi(); drawClip($('#player'), c, P.t * c.len); }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (S.listen && !/^(Shift|Control|Alt|Meta|Tab)/.test(e.key)) { e.preventDefault(); S.listen = false; if (e.key !== 'Escape') S.key = (e.altKey ? 'Alt+' : e.ctrlKey ? 'Ctrl+' : '') + (e.key.length === 1 ? e.key.toUpperCase() : e.key); return render(); }
+    if (e.key === S.key && !e.repeat && (S.scene === 'first' || S.scene === 'game' || S.scene === 'shared')) { e.preventDefault(); return press(); }
+    if (e.key === 'Enter' && e.target.id === 'addr') return ACT.check();
+    if (e.key === 'Escape') { if (S.menu) ACT.menu(); else if (S.dlg) ACT.close(); else if (S.view === 'games') ACT.settings(); else if (S.open || S.view === 'set') ACT.back(); }
+  });
+  addEventListener('resize', paintAll);
+  if (document.fonts) document.fonts.ready.then(paintAll);
+  render(); requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

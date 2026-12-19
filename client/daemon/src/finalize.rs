@@ -83,8 +83,8 @@ fn check(hwnd: usize, p: &mut Pending) -> bool {
         match read {
             Ok(Some(duration)) if duration > 0.0 => {
                 // The time in the name (saved = end of the clip) survives copying; the modified time is the fallback.
-                let end_unix = crate::names::clip_time(&p.path)
-                    .unwrap_or_else(|| meta.modified().map(util::system_time_unix).unwrap_or_else(|_| util::now_unix()));
+                let modified = meta.modified().ok().map(util::system_time_unix);
+                let end_unix = crate::names::clip_time(&p.path, modified).or(modified).unwrap_or_else(util::now_unix);
                 msg::post(
                     hwnd,
                     msg::WM_CLIP_FINAL,

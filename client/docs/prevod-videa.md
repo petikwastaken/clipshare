@@ -157,9 +157,12 @@ Dokument vznikl mimo tuhle práci. Kde se liší od toho, na čem jsme se domluv
 - **Jen AV1.** HEVC enkodéry (`hevc_nvenc`, `hevc_amf`, `hevc_qsv`) se nepoužívají. Bez AV1 na grafice převádí `libsvtav1` na procesoru.
 - **Převod až po hře.** Během hry se nic nepřevádí ani nenahrává (ani hardwarově), ffmpeg běží s `IDLE_PRIORITY_CLASS`.
 - **Přihlášení** je přes Discord s klíčem desktop relace na 14 dní (`docs/backend-zmeny.md`), ne otevřená otázka.
-- **Zdroje klipů:** ShadowPlay, Medal i SteelSeries, ne jen ShadowPlay. Hotový soubor pozná podle pravidla 4 v `client/CLAUDE.md` (2 s beze změny + atom `moov`).
+- **Zdroje klipů:** ShadowPlay, Medal, SteelSeries i AMD Adrenalin, ne jen ShadowPlay. Hotový soubor pozná podle pravidla 4 v `client/CLAUDE.md` (2 s beze změny + atom `moov`).
 - **Náhled:** animovaný GIF jako na webu (`daemon/src/gif.rs`).
 - **Rozbor videa** dělá `ffmpeg -i` (výpis streamů), `ffprobe` se nepřibaluje.
+- **AV1 a HEVC nad 15 Mbit/s se převádějí taky** (od 0.1.1). AMD Adrenalin umí nahrávat rovnou v AV1 s 30+ Mbit/s a klient takový klip dřív nahrál celý.
+- **Strop datového toku** je 10 Mbit/s do 1080p60 a 12 Mbit/s pro víc (120 fps, 1440p), ne 6 Mbit/s. `libsvtav1` má CRF 32. Hodnoty kvality u grafických enkodérů zůstávají z dokumentu, změřené nejsou.
+- **Pojistka stropu:** když má výsledek přes 1,3× strop, zkusí se další enkodér (grafika → procesor).
 - **Enkodér:** všechny fungující se zjistí jednou a uloží do `%LOCALAPPDATA%\Clipshare\encoders.json`. Znovu se zjistí na „Znovu zjistit“ v nastavení, nebo když selžou všechny (třeba po výměně ovladače).
 - **Zatím neuděláno:** VMAF kontrola (volitelná, ve výchozím stavu vypnutá), paralelní upload částí s opakováním, limit rychlosti uploadu, výchozí titulek a procenta převodu v trayi.
 
@@ -194,6 +197,19 @@ Brzdí převod do 10 bitů a preset 8. Dekódování originálu na grafici (`-hw
 | preset 10, 10 bit, mbr 3000 | 2,0 Mbit/s | 82,1 | 13 s |
 | preset 10, 10 bit, mbr 2000 | 1,4 Mbit/s | 74,6 | 13 s |
 | preset 10, 8 bit, 720p | – | – | 5,7 s |
+
+### Strop a CRF (16. 12. 2026, SVT-AV1 4.3, preset 10, 8 bit)
+
+Nahrazuje závěr výše, že strop 6 Mbit/s kvalitu neomezuje: u 120 fps a Rocket League ji omezoval hodně.
+
+| Klip | CRF 38, 6000 (dřív) | CRF 32, 8000 | CRF 32, 10000 | CRF 32, 12000 |
+| --- | --- | --- | --- | --- |
+| World of Tanks, 1080p120, AV1 32 Mbit/s (Adrenalin), 60 s | 5,7 Mbit/s, VMAF 83,0 | – | – | **11,6 Mbit/s, VMAF 93,8** |
+| Rocket League, 1728×1080, 60 fps, H.264 20 Mbit/s, 20 s | 4,5 Mbit/s, VMAF 85,3 | 6,0 Mbit/s, VMAF 89,1 | **8,1 Mbit/s, VMAF 91,5** | 10,2 Mbit/s, VMAF 93,0 |
+| REPO, 1728×1080, 60 fps, H.264 10 Mbit/s, 20 s | 1,4 Mbit/s, VMAF 93,1 | 2,2 Mbit/s, VMAF 94,3 | – | 2,3 Mbit/s, VMAF 94,3 |
+| RUST, 1728×1080, 60 fps, H.264 9 Mbit/s, 20 s | 0,6 Mbit/s, VMAF 96,2 | 0,9 Mbit/s, VMAF 96,7 | – | 0,9 Mbit/s, VMAF 96,7 |
+
+Tučně je nastavení klienta. Převod trvá stejně dlouho jako dřív (60 s klip 1080p120 za 57 s).
 
 ### SVT-AV1 4.3 (vlastní ffmpeg z `ffmpeg/build.sh`)
 

@@ -28,7 +28,7 @@ pub struct GameProc {
 /// browsers and players (a clip saved while watching YouTube uploads right away).
 const NOT_GAMES: &[&str] = &[
     "explorer.exe", "clipshare.exe", "clipshare-ui.exe", "medal.exe", "nvidia overlay.exe",
-    "nvidia app.exe", "steelseriesgg.exe", "steelseriesggclient.exe", "discord.exe",
+    "nvidia app.exe", "radeonsoftware.exe", "amdrsserv.exe", "steelseriesgg.exe", "steelseriesggclient.exe", "discord.exe",
     "shellexperiencehost.exe", "searchhost.exe", "startmenuexperiencehost.exe", "applicationframehost.exe",
     "chrome.exe", "msedge.exe", "firefox.exe", "opera.exe", "opera_gx.exe", "brave.exe", "vivaldi.exe",
     "vlc.exe", "mpc-hc64.exe", "spotify.exe", "obs64.exe", "steamwebhelper.exe", "steam.exe",

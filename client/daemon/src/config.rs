@@ -12,6 +12,7 @@ pub enum SourceKind {
     Nvidia,
     Medal,
     SteelSeries,
+    Amd,
     Custom,
 }
 
