@@ -89,16 +89,16 @@ def report_activity():
     """
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
-        return jsonify({"error": "Očekávám JSON objekt."}), 400
+        return jsonify({"error": "invalid_json"}), 400
 
     # 1. Kontrola seznamu lidí
     users = data.get("users")
     if not isinstance(users, list) or len(users) > MAX_USERS:
-        return jsonify({"error": "Pole users musí být seznam."}), 400
+        return jsonify({"error": "invalid_users"}), 400
 
     cleaned_users = [clean_voice_user(user) for user in users]
     if None in cleaned_users:
-        return jsonify({"error": "Neplatný záznam v users."}), 400
+        return jsonify({"error": "invalid_users"}), 400
 
     # 2. Uložení (Jsonb = psycopg pošle slovník jako PostgreSQL jsonb)
     with config.pool.connection() as c:
@@ -120,12 +120,12 @@ def members_update():
     """
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
-        return jsonify({"error": "Očekávám JSON objekt."}), 400
+        return jsonify({"error": "invalid_json"}), 400
 
     # 1. Kontrola seznamu členů
     members = data.get("members")
     if not isinstance(members, list) or len(members) > MAX_MEMBERS:
-        return jsonify({"error": "Pole members musí být seznam."}), 400
+        return jsonify({"error": "invalid_members"}), 400
 
     rows = []
     for member in members:
@@ -138,7 +138,7 @@ def members_update():
             or not member["avatar_url"].startswith(AVATAR_URL_PREFIX)
             or len(member["avatar_url"]) > 500
         ):
-            return jsonify({"error": "Neplatný záznam v members."}), 400
+            return jsonify({"error": "invalid_members"}), 400
         rows.append((member["discord_uid"], member["username"], member["nickname"], member["avatar_url"]))
 
     # 2. Přepsání tabulky v jedné transakci (`with … as c` na konci potvrdí

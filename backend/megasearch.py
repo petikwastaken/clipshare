@@ -464,7 +464,7 @@ def clips_search():
     try:
         p = _parse_params()
     except BadRequest as e:
-        return jsonify({"error": str(e)}), 400
+        return jsonify({"error": "invalid_param", "detail": str(e)}), 400
 
     sql, params, facet_sql = _build_query(p)
     facets = {}

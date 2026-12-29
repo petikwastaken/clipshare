@@ -210,11 +210,11 @@ Všechny časy jsou v UTC. Datumy ve filtrech `/api/clips/search` (`clipped_from
 
 ### 3.6 Chybový formát
 
-Většina chyb je JSON:
+Chyba je JSON s kódem v `error`. Frontend kód překládá přes `js/lang/` (`api.err.<kód>`), případně má endpoint vlastní texty (`up.err.code.*`, `thumb.err.code.*`, `autotag.error.*`):
 
 ```json
 {
-  "error": "Lidsky čitelná chyba."
+  "error": "tag_exists"
 }
 ```
 
@@ -227,6 +227,48 @@ Výjimka je auth middleware, který vrací:
 ```
 
 a zároveň smaže cookie `relace`.
+
+Obecné kódy (kódy uploadu, náhledů, auto-taggingu a momentů jsou u jejich endpointů):
+
+| Kód | HTTP | Význam |
+|---|---|---|
+| `admin_only` | `403` | Smí to jen admin. |
+| `cannot_ban_admin` | `403` | Admina nejde zabanovat. |
+| `clip_changed` | `409` | Klip mezitím zmizel nebo změnil vlastníka. |
+| `clip_not_found` | `404` | Klip neexistuje. |
+| `delete_incomplete` | `500` | Soubory klipu jsou smazané, záznam v DB ne. |
+| `internal_error` | `500` | Jiná chyba serveru. Podrobnosti jsou jen v logu backendu. |
+| `invalid_category` | `400` | Chybí nebo je neplatná kategorie tagu. |
+| `invalid_color` | `400` | Chybí barva tagu nebo není ve formátu `#RRGGBB`. |
+| `invalid_discord_uid` | `400` | `discord_uid` chybí nebo není číselné Discord ID. |
+| `invalid_external_id` | `400` | Chybí nebo je neplatné `external_id`. |
+| `invalid_json` | `400` | Bot: tělo není JSON objekt. |
+| `invalid_label` | `400` | Chybí název tagu. |
+| `invalid_link_id` | `400` | Chybí nebo je neplatné `id` propojení. |
+| `invalid_link_kind` | `400` | Neznámý `kind` propojení. |
+| `invalid_members` | `400` | Bot: neplatné `members`. |
+| `invalid_param` | `400` | Neplatný parametr `/api/clips/search`. Pole `detail` říká který (text pro vývojáře). |
+| `invalid_public_id` | `400` | ID klipu chybí nebo není UUID. |
+| `invalid_tag_id` | `400` | Chybí nebo je neplatné ID tagu. |
+| `invalid_users` | `400` | Bot: neplatné `users`. |
+| `label_too_long` | `400` | Název tagu má přes 32 znaků. |
+| `link_conflict` | `409` | Stejnou věc ve stejnou chvíli propojil někdo jiný. |
+| `link_not_found` | `404` | Propojení neexistuje. |
+| `link_taken` | `409` | Věc už patří jinému tagu, je v poli `tag`. |
+| `member_not_on_server` | `400` | Člověk není na Discord serveru. |
+| `no_changes` | `400` | Žádné povolené pole k úpravě. |
+| `not_owner` | `403` | Klip patří někomu jinému. |
+| `same_tag` | `400` | `from` a `to` musí být dva různé tagy. |
+| `share_not_found` | `404` | Share odkaz neexistuje. |
+| `storage_error` | `500 / 502` | Úložiště odmítlo požadavek nebo neodpovídá. |
+| `tag_exists` | `409` | Tag s tímto názvem už existuje. |
+| `tag_not_found` | `404 / 400` | Tag neexistuje. U `POST /api/clip/tags` je to `400` a chybějící ID jsou v poli `tag_ids`. |
+| `unauthenticated` | `401` | Nepřihlášený. |
+| `user_exists` | `409` | Uživatel už existuje. |
+| `user_not_found` | `404` | Uživatel neexistuje. |
+| `wrong_tag_category` | `400` | Propojení k tagu nepasuje, potřebná kategorie je v poli `category`. |
+
+Nový kód vždy přidej i do `js/lang/cs.js` a `en.js`.
 
 ### 3.7 Endpointy s redirectem, HTML nebo speciální odpovědí
 
@@ -1582,7 +1624,7 @@ Propojí tag s člověkem nebo hrou.
 | `400` | Neplatné `tag_id`, `kind` nebo `external_id`; tag má jinou kategorii, než druh propojení vyžaduje; člověk není v `discord_members`. |
 | `401` | Nepřihlášený. |
 | `404` | Tag neexistuje. |
-| `409` | Věc už patří jinému tagu (bez `force`). Odpověď obsahuje i ten tag, aby se FE mohl zeptat „Přesunout z tagu X?“: `{"error": "…", "tag": {"id": 5, "label": "Pepa"}}`. Taky když stejnou věc ve stejnou chvíli propojil někdo jiný (bez `tag`). |
+| `409` | Věc už patří jinému tagu (bez `force`). Odpověď obsahuje i ten tag, aby se FE mohl zeptat „Přesunout z tagu X?“: `{"error": "link_taken", "tag": {"id": 5, "label": "Pepa"}}`. Taky když stejnou věc ve stejnou chvíli propojil někdo jiný (bez `tag`). |
 | `500` | Propojení se nepodařilo uložit. |
 
 #### `DELETE /api/tag/link?id=<id>`
@@ -1834,7 +1876,7 @@ Veřejný stream přes share token.
 
 Chování:
 
-- Token neexistuje → `404` JSON `{"error": "Odkaz neexistuje."}`.
+- Token neexistuje → `404` JSON `{"error": "share_not_found"}`.
 - Klip je soukromý → `404` JSON.
 - Klip je veřejný → `302` redirect na presigned S3 URL.
 - Presigned URL platí `EMBED_PRESIGN_TTL` sekund, default `604800` (7 dní).
@@ -1857,7 +1899,7 @@ Chování:
 
 | Stav | Response |
 |---|---|
-| Token neexistuje | `404` JSON `{"error": "Odkaz neexistuje."}` |
+| Token neexistuje | `404` JSON `{"error": "share_not_found"}` |
 | Soukromý klip | `302` na `PRIVATE_PLACEHOLDER_URL` |
 | Veřejný bez thumbnailu | `302` na `DEFAULT_THUMBNAIL_URL` |
 | Veřejný s thumbnailu | `302` na presigned S3 URL |
@@ -2556,7 +2598,7 @@ Discord bot (složka `bot/`) sleduje hlasové kanály jednoho serveru a posílá
 | `POST` | `/bot/members` | Body `{"members": [{"discord_uid", "username", "nickname", "avatar_url"}]}` (celý seznam, přepíše tabulku). `avatar_url` musí začínat `https://cdn.discordapp.com/`. Odpověď `200 {"ok": true, "members": 42}`. |
 | `GET` | `/bot/stats` | Odpověď `200 {"clips": 248}` (počet všech klipů, i soukromých). |
 
-Chyby: `400` (neplatný JSON nebo záznam, česká hláška v `error`), `401` (viz 20.1).
+Chyby: `400` (`invalid_json`, `invalid_users`, `invalid_members`), `401` (viz 20.1).
 
 ### 20.3 `POST /api/autotag`
 

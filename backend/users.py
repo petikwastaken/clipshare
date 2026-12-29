@@ -63,7 +63,7 @@ def get_user_by_uid(discord_uid):
         ).fetchone()
 
     if user is None:
-        return jsonify({"error": "Uživatel neexistuje."}), 404
+        return jsonify({"error": "user_not_found"}), 404
 
     return jsonify({
         "id": user["discord_uid"],
@@ -89,10 +89,10 @@ def create_user():
             (token_hash,),
         ).fetchone()
     if session is None:
-        return jsonify({"error": "Session nebyla nalezena."}), 401
+        return jsonify({"error": "unauthenticated"}), 401
 
     if str(session["discord_uid"]) != config.ADMIN_UID:
-        return jsonify({"error": "Tuto akci může provést jen admin."}), 403
+        return jsonify({"error": "admin_only"}), 403
 
     data = request.get_json(silent=True) or {}
     discord_uid = data.get("discord_uid")
@@ -102,12 +102,12 @@ def create_user():
         discord_uid = str(discord_uid)
 
     if not isinstance(discord_uid, str) or not discord_uid.strip():
-        return jsonify({"error": "Chybí povinný parametr: discord_uid"}), 400
+        return jsonify({"error": "invalid_discord_uid"}), 400
 
     discord_uid = discord_uid.strip()
 
     if not discord_uid.isdigit() or len(discord_uid) > 32:
-        return jsonify({"error": "discord_uid musí být číselné Discord ID."}), 400
+        return jsonify({"error": "invalid_discord_uid"}), 400
 
     # 3. Jméno a avatar zatím neznáme, doplní je /callback při prvním přihlášení.
 #    Do té doby je username NULL (= pozvaný člen).
@@ -122,7 +122,7 @@ def create_user():
                 RETURNING discord_uid, username, global_name, avatar_hash
             """, (discord_uid,)).fetchone()
         if user is None:
-            return jsonify({"error": "Uživatel už existuje."}), 409
+            return jsonify({"error": "user_exists"}), 409
         return jsonify({
             "message": "Uživatel byl přidán.",
             "user": {
@@ -134,10 +134,10 @@ def create_user():
         }), 201
 
     except UniqueViolation:
-        return jsonify({"error": "Uživatel už existuje."}), 409
+        return jsonify({"error": "user_exists"}), 409
 
     except Exception:
-        return jsonify({"error": "Uživatele se nepodařilo přidat."}), 500
+        return jsonify({"error": "internal_error"}), 500
 
 @bp.route("/api/user/logouteverywhere", methods=["POST"])
 @login_required
@@ -154,7 +154,7 @@ def logout_everywhere():
         ).fetchone()
 
         if session is None:
-            return jsonify({"error": "Session nebyla nalezena."}), 401
+            return jsonify({"error": "unauthenticated"}), 401
 
         discord_uid = str(session["discord_uid"])
 
@@ -221,10 +221,10 @@ def ban_user():
         ).fetchone()
 
     if session is None:
-        return jsonify({"error": "Session nebyla nalezena."}), 401
+        return jsonify({"error": "unauthenticated"}), 401
 
     if str(session["discord_uid"]) != config.ADMIN_UID:
-        return jsonify({"error": "Tuto akci může provést jen admin."}), 403
+        return jsonify({"error": "admin_only"}), 403
 
     # 2. Načteme a zvalidujeme cílové Discord UID.
     data = request.get_json(silent=True) or {}
@@ -234,16 +234,16 @@ def ban_user():
         discord_uid = str(discord_uid)
 
     if not isinstance(discord_uid, str) or not discord_uid.strip():
-        return jsonify({"error": "Chybí povinný parametr: discord_uid"}), 400
+        return jsonify({"error": "invalid_discord_uid"}), 400
 
     discord_uid = discord_uid.strip()
 
     if not discord_uid.isdigit() or len(discord_uid) > 32:
-        return jsonify({"error": "discord_uid musí být číselné Discord ID."}), 400
+        return jsonify({"error": "invalid_discord_uid"}), 400
 
     # 3. Admina samotného zabanovat nelze.
     if discord_uid == config.ADMIN_UID:
-        return jsonify({"error": "Admina nelze zabanovat."}), 403
+        return jsonify({"error": "cannot_ban_admin"}), 403
 
     # 4. Ban a smazání sessions provedeme v jedné transakci.
     with config.pool.connection() as c:
@@ -253,7 +253,7 @@ def ban_user():
         ).fetchone()
 
         if target is None:
-            return jsonify({"error": "Uživatel neexistuje."}), 404
+            return jsonify({"error": "user_not_found"}), 404
 
         # Pokud už je banovaný, jen pro jistotu smažeme případné sessions.
         if target["banned_at"] is not None:

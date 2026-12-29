@@ -87,6 +87,18 @@ class ApiError extends Error {
   constructor(message, status, data) { super(message); this.status = status; this.data = data; }
 }
 
+// Chyba z backendu ({"error": "<kód>"}) → přeložený text (klíč `api.err.<kód>`).
+// Kód bez překladu → obecná hláška se statusem. Starší backend posílá místo kódu
+// českou větu, ta se ukáže tak, jak je.
+function apiErrorText(error, status) {
+  if (typeof error === "string" && error) {
+    const key = `api.err.${error}`;
+    if (I18N.strings[key] ?? I18N.fbStrings[key]) return tx(key);
+    if (!/^[a-z0-9_]+$/.test(error)) return error;
+  }
+  return tx("api.httpError", { status });
+}
+
 async function api(path, options = {}) {
   let res;
   try {
@@ -112,7 +124,7 @@ async function api(path, options = {}) {
     throw new ApiError(tx("api.unauthorized"), 401, data);
   }
   if (!res.ok) {
-    throw new ApiError(data?.error || tx("api.httpError", { status: res.status }), res.status, data);
+    throw new ApiError(apiErrorText(data?.error, res.status), res.status, data);
   }
   return data;
 }

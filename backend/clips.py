@@ -17,7 +17,7 @@ def stream_clip():
     try:
         public_clip_id = str(UUID(request.args.get("c", "")))
     except (ValueError, TypeError, AttributeError):
-        return jsonify({"error": "Parametr 'c' je povinný"}), 400
+        return jsonify({"error": "invalid_public_id"}), 400
 
     with config.pool.connection() as c:
         clip = c.execute(
@@ -26,7 +26,7 @@ def stream_clip():
         ).fetchone()
 
         if not clip:
-            return jsonify({"error": "Klip s timto public_id neexistuje"}), 404
+            return jsonify({"error": "clip_not_found"}), 404
 
     try:
         url = config.s3_client.generate_presigned_url(
@@ -42,7 +42,7 @@ def stream_clip():
         )
     except (BotoCoreError, ClientError):
         current_app.logger.exception("Nepodařilo se vygenerovat stream URL.")
-        return jsonify({"error": "Stream není dostupný."}), 500
+        return jsonify({"error": "storage_error"}), 500
 
     return jsonify({
         "stream_url": url,
@@ -59,7 +59,7 @@ def edit_clip():
     public_id = data.get("public_id")
 
     if not public_id:
-        return jsonify({"error": "Parametr 'public_id' je povinný"}), 400
+        return jsonify({"error": "invalid_public_id"}), 400
 
     allowed_fields = ["title", "description", "can_be_public", "start_time", "end_time", "clipped_at"]
 
@@ -73,7 +73,7 @@ def edit_clip():
             values.append(data[field])
 
     if not updates:
-        return jsonify({"error": "Nebyla poskytnuta žádná data k úpravě"}), 400
+        return jsonify({"error": "no_changes"}), 400
 
     # Stav spravuje backend, nastavíme ho natvrdo na 'ready'
     updates.append("status = %s")
@@ -86,10 +86,10 @@ def edit_clip():
         with config.pool.connection() as c:
             cursor = c.execute(query, values)
             if cursor.rowcount == 0:
-                return jsonify({"error": "Klip s tímto public_id neexistuje"}), 404
+                return jsonify({"error": "clip_not_found"}), 404
         return jsonify({"message": "Klip byl úspěšně aktualizován"}), 200
     except Exception:
-        return jsonify({"error": "Nepodařilo se aktualizovat klip"}), 500
+        return jsonify({"error": "internal_error"}), 500
 
 
 @bp.route("/api/clip/info", methods=["GET"])
@@ -99,7 +99,7 @@ def clip_info():
     try:
         public_id = UUID(request.args.get("c", ""))
     except (ValueError, TypeError, AttributeError):
-        return jsonify({"error": "Neplatné nebo chybějící public_id."}), 400
+        return jsonify({"error": "invalid_public_id"}), 400
 
     # 2. Načtení informací o klipu
     with config.pool.connection() as c:
@@ -125,7 +125,7 @@ def clip_info():
 
         # 3. Pokud klip neexistuje
         if clip is None:
-            return jsonify({"error": "Klip nebyl nalezen."}), 404
+            return jsonify({"error": "clip_not_found"}), 404
 
         # 4. Načtení tagů klipu
         clip["tags"] = c.execute("""
@@ -164,7 +164,7 @@ def clip_delete():
     try:
         public_id = str(UUID(request.args.get("c", "")))
     except (ValueError, TypeError, AttributeError):
-        return jsonify({"error": "Neplatné nebo chybějící public_id."}), 400
+        return jsonify({"error": "invalid_public_id"}), 400
 
     # 2. Získání discord_uid přihlášeného uživatele z cookie relace
     client_token = request.cookies.get("relace")
@@ -176,7 +176,7 @@ def clip_delete():
         ).fetchone()
 
     if session_row is None:
-        return jsonify({"error": "Session nebyla nalezena."}), 401
+        return jsonify({"error": "unauthenticated"}), 401
 
     discord_uid = str(session_row["discord_uid"])
 
@@ -189,11 +189,11 @@ def clip_delete():
         """, (public_id,)).fetchone()
 
     if clip is None:
-        return jsonify({"error": "Klip nebyl nalezen."}), 404
+        return jsonify({"error": "clip_not_found"}), 404
 
     # 4. Kontrola, jestli klip patří přihlášenému uživateli
     if str(clip["owner_discord_uid"]) != discord_uid:
-        return jsonify({"error": "Nemáš oprávnění tento klip smazat."}), 403
+        return jsonify({"error": "not_owner"}), 403
 
     # 4b. Klip v multi-POV smazat nejde, FE ho musí nejdřív z momentu odebrat.
     #     Kontrola musí být PŘED mazáním souborů z R2.
@@ -221,7 +221,7 @@ def clip_delete():
     except ClientError:
         current_app.logger.exception("Nepodařilo se smazat klip z R2.")
         return jsonify({
-            "error": "Nepodařilo se smazat soubory z úložiště.",
+            "error": "storage_error",
         }), 502
 
     # 6. Smazání vazeb a záznamu z databáze
@@ -245,15 +245,12 @@ def clip_delete():
     except Exception:
         current_app.logger.exception("Nepodařilo se smazat klip z databáze.")
         return jsonify({
-            "error": (
-                "Soubory byly odstraněny z úložiště, "
-                "ale databázový záznam se nepodařilo smazat."
-            ),
+            "error": "delete_incomplete",
         }), 500
 
     if deleted is None:
         return jsonify({
-            "error": "Klip už neexistuje nebo změnil vlastníka.",
+            "error": "clip_changed",
         }), 409
 
     return jsonify({

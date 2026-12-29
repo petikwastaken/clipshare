@@ -30,7 +30,7 @@ def clip_share():
     try:
         public_id = UUID(data.get("public_id", ""))
     except (ValueError, TypeError, AttributeError):
-        return jsonify({"error": "Neplatné nebo chybějící public_id."}), 400
+        return jsonify({"error": "invalid_public_id"}), 400
 
     token = None
 
@@ -44,7 +44,7 @@ def clip_share():
         """, (public_id,)).fetchone()
 
         if clip is None:
-            return jsonify({"error": "Klip nebyl nalezen."}), 404
+            return jsonify({"error": "clip_not_found"}), 404
 
         # 3. Zkusíme najít existující share link
         existing_token = c.execute("""
@@ -74,7 +74,7 @@ def clip_share():
                     token = None
 
     if token is None:
-        return jsonify({"error": "Nepodařilo se vytvořit share odkaz."}), 500
+        return jsonify({"error": "internal_error"}), 500
 
     return jsonify({
         "public_id": str(public_id),
@@ -90,7 +90,7 @@ def clip_share_delete():
     try:
         public_id = str(UUID(request.args.get("c", "")))
     except (ValueError, TypeError, AttributeError):
-        return jsonify({"error": "Neplatné nebo chybějící public_id."}), 400
+        return jsonify({"error": "invalid_public_id"}), 400
 
     client_token = request.cookies.get("relace")
     session_hash = hashlib.sha256(client_token.encode("utf-8")).hexdigest()
@@ -103,7 +103,7 @@ def clip_share_delete():
             ).fetchone()
 
             if session_row is None:
-                return jsonify({"error": "Session nebyla nalezena."}), 401
+                return jsonify({"error": "unauthenticated"}), 401
 
             discord_uid = str(session_row["discord_uid"])
 
@@ -118,11 +118,11 @@ def clip_share_delete():
             ).fetchone()
 
             if clip is None:
-                return jsonify({"error": "Klip nebyl nalezen."}), 404
+                return jsonify({"error": "clip_not_found"}), 404
 
             if str(clip["owner_discord_uid"]) != discord_uid:
                 return jsonify({
-                    "error": "Nemáš oprávnění zrušit share odkaz tohoto klipu."
+                    "error": "not_owner"
                 }), 403
 
             deleted = c.execute(
@@ -137,7 +137,7 @@ def clip_share_delete():
     except Exception:
         current_app.logger.exception("Nepodařilo se zrušit share odkaz.")
         return jsonify({
-            "error": "Share odkaz se nepodařilo zrušit."
+            "error": "internal_error"
         }), 500
 
     if not deleted:
@@ -204,7 +204,7 @@ def share_info(token):
     # Když token v databázi není, vrátíme 404.
     # Nechceme vracet prázdný JSON ani chybu 500.
     if clip is None:
-        response = jsonify({"error": "Odkaz neexistuje."})
+        response = jsonify({"error": "share_not_found"})
         response.status_code = 404
         response.headers["Cache-Control"] = "no-store"
         return response
@@ -427,7 +427,7 @@ def share_stream(token):
         ).fetchone()
 
     if clip is None or not clip["can_be_public"]:
-        return jsonify({"error": "Odkaz neexistuje."}), 404
+        return jsonify({"error": "share_not_found"}), 404
 
     try:
         url = config.s3_client.generate_presigned_url(
@@ -442,7 +442,7 @@ def share_stream(token):
         )
     except (BotoCoreError, ClientError):
         current_app.logger.exception("Nepodařilo se vygenerovat stream URL.")
-        return jsonify({"error": "Stream není dostupný."}), 500
+        return jsonify({"error": "storage_error"}), 500
 
     response = redirect(url, code=302)
     response.headers["Cache-Control"] = "no-store, max-age=0"
@@ -463,7 +463,7 @@ def share_thumbnail(token):
         ).fetchone()
 
     if clip is None:
-        return jsonify({"error": "Odkaz neexistuje."}), 404
+        return jsonify({"error": "share_not_found"}), 404
 
     if not clip["can_be_public"]:
         return redirect(config.PRIVATE_PLACEHOLDER_URL, code=302)

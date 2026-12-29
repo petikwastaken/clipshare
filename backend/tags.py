@@ -47,16 +47,16 @@ def tag_create():
 
     # 1. Kontrola povinných údajů
     if not isinstance(label, str) or not label.strip():
-        return jsonify({"error": "Chybí povinný parametr: label"}), 400
+        return jsonify({"error": "invalid_label"}), 400
 
     if not isinstance(category, str) or not category.strip():
-        return jsonify({"error": "Chybí povinný parametr: category"}), 400
+        return jsonify({"error": "invalid_category"}), 400
 
     if not isinstance(text_color, str) or not text_color.strip():
-        return jsonify({"error": "Chybí povinný parametr: text_color"}), 400
+        return jsonify({"error": "invalid_color"}), 400
 
     if not isinstance(background_color, str) or not background_color.strip():
-        return jsonify({"error": "Chybí povinný parametr: background_color"}), 400
+        return jsonify({"error": "invalid_color"}), 400
 
     label = label.strip()
     category = category.strip().lower()
@@ -65,11 +65,11 @@ def tag_create():
 
     # 2. Kontrola délky a povolené kategorie
     if len(label) > 32:
-        return jsonify({"error": "Label může mít maximálně 32 znaků."}), 400
+        return jsonify({"error": "label_too_long"}), 400
 
     if category not in config.ALLOWED_TAG_CATEGORIES:
         return jsonify({
-            "error": f"Kategorie musí být jedna z: {config.ALLOWED_TAG_CATEGORIES} "
+            "error": "invalid_category"
         }), 400
 
     # 3. Kontrola barev
@@ -83,7 +83,7 @@ def tag_create():
             or any(ch not in "0123456789abcdef" for ch in color_value[1:])
         ):
             return jsonify({
-                "error": f"{color_name} musí být ve formátu #RRGGBB."
+                "error": "invalid_color"
             }), 400
 
     # 4. Vložení do databáze
@@ -99,13 +99,13 @@ def tag_create():
 
     except UniqueViolation:
         return jsonify({
-            "error": "Tag s tímto názvem už existuje."
+            "error": "tag_exists"
         }), 409
 
     except Exception:
         current_app.logger.exception("Nepodařilo se vytvořit tag.")
         return jsonify({
-            "error": "Tag se nepodařilo vytvořit."
+            "error": "internal_error"
         }), 500
 
 
@@ -117,7 +117,7 @@ def tag_get():
 
     if not tag_id:
         return jsonify({
-            "error": "Chybí nebo je neplatný parametr: t"
+            "error": "invalid_tag_id"
         }), 400
 
     with config.pool.connection() as c:
@@ -128,7 +128,7 @@ def tag_get():
         """, (tag_id,)).fetchone()
 
     if tag is None:
-        return jsonify({"error": "Tag nebyl nalezen."}), 404
+        return jsonify({"error": "tag_not_found"}), 404
 
     return jsonify(tag), 200
 
@@ -141,7 +141,7 @@ def tag_update():
 
     if not tag_id:
         return jsonify({
-            "error": "Chybí nebo je neplatný parametr: t"
+            "error": "invalid_tag_id"
         }), 400
 
     data = request.json or {}
@@ -153,16 +153,16 @@ def tag_update():
 
     # 1. Kontrola povinných údajů
     if not isinstance(label, str) or not label.strip():
-        return jsonify({"error": "Chybí povinný parametr: label"}), 400
+        return jsonify({"error": "invalid_label"}), 400
 
     if not isinstance(category, str) or not category.strip():
-        return jsonify({"error": "Chybí povinný parametr: category"}), 400
+        return jsonify({"error": "invalid_category"}), 400
 
     if not isinstance(text_color, str) or not text_color.strip():
-        return jsonify({"error": "Chybí povinný parametr: text_color"}), 400
+        return jsonify({"error": "invalid_color"}), 400
 
     if not isinstance(background_color, str) or not background_color.strip():
-        return jsonify({"error": "Chybí povinný parametr: background_color"}), 400
+        return jsonify({"error": "invalid_color"}), 400
 
     label = label.strip()
     category = category.strip().lower()
@@ -171,11 +171,11 @@ def tag_update():
 
     # 2. Kontrola délky a povolené kategorie
     if len(label) > 32:
-        return jsonify({"error": "Label může mít maximálně 32 znaků."}), 400
+        return jsonify({"error": "label_too_long"}), 400
 
     if category not in config.ALLOWED_TAG_CATEGORIES:
         return jsonify({
-            "error": f"Kategorie musí být jedna z: {config.ALLOWED_TAG_CATEGORIES}"
+            "error": "invalid_category"
         }), 400
 
     # 3. Kontrola barev
@@ -189,7 +189,7 @@ def tag_update():
             or any(ch not in "0123456789abcdef" for ch in color_value[1:])
         ):
             return jsonify({
-                "error": f"{color_name} musí být ve formátu #RRGGBB."
+                "error": "invalid_color"
             }), 400
 
     # 4. Úprava v databázi
@@ -218,19 +218,19 @@ def tag_update():
             )
 
         if tag is None:
-            return jsonify({"error": "Tag nebyl nalezen."}), 404
+            return jsonify({"error": "tag_not_found"}), 404
 
         return jsonify(tag), 200
 
     except UniqueViolation:
         return jsonify({
-            "error": "Tag s tímto názvem už existuje."
+            "error": "tag_exists"
         }), 409
 
     except Exception:
         current_app.logger.exception("Nepodařilo se upravit tag.")
         return jsonify({
-            "error": "Tag se nepodařilo upravit."
+            "error": "internal_error"
         }), 500
 
 
@@ -242,7 +242,7 @@ def tag_delete():
 
     if not tag_id:
         return jsonify({
-            "error": "Chybí nebo je neplatný parametr: t"
+            "error": "invalid_tag_id"
         }), 400
 
     try:
@@ -263,11 +263,11 @@ def tag_delete():
     except Exception:
         current_app.logger.exception("Nepodařilo se smazat tag.")
         return jsonify({
-            "error": "Tag se nepodařilo smazat."
+            "error": "internal_error"
         }), 500
 
     if deleted is None:
-        return jsonify({"error": "Tag nebyl nalezen."}), 404
+        return jsonify({"error": "tag_not_found"}), 404
 
     return jsonify({
         "message": "Tag byl smazán.",
@@ -284,15 +284,15 @@ def clip_tags_set():
     tag_ids = data.get("tag_ids")
 
     if not public_id:
-        return jsonify({"error": "Chybí povinný parametr: public_id"}), 400
+        return jsonify({"error": "invalid_public_id"}), 400
 
     try:
         public_id = str(UUID(public_id))
     except (ValueError, TypeError, AttributeError):
-        return jsonify({"error": "Neplatné nebo chybějící public_id."}), 400
+        return jsonify({"error": "invalid_public_id"}), 400
 
     if not isinstance(tag_ids, list):
-        return jsonify({"error": "Parametr 'tag_ids' musí být pole."}), 400
+        return jsonify({"error": "invalid_tag_id"}), 400
 
     # Převedeme ID na čísla a odstraníme duplicity
     clean_tag_ids = []
@@ -301,7 +301,7 @@ def clip_tags_set():
             tag_id = int(tag_id)
         except (TypeError, ValueError):
             return jsonify({
-                "error": "Všechny hodnoty v 'tag_ids' musí být čísla."
+                "error": "invalid_tag_id"
             }), 400
 
         if tag_id not in clean_tag_ids:
@@ -315,7 +315,7 @@ def clip_tags_set():
             ).fetchone()
 
             if clip is None:
-                return jsonify({"error": "Klip nebyl nalezen."}), 404
+                return jsonify({"error": "clip_not_found"}), 404
 
             # Ověříme, že všechny tagy existují
             if clean_tag_ids:
@@ -331,7 +331,8 @@ def clip_tags_set():
 
                 if missing:
                     return jsonify({
-                        "error": f"Tagy neexistují: {', '.join(str(tag_id) for tag_id in missing)}"
+                        "error": "tag_not_found",
+                        "tag_ids": missing,
                     }), 400
 
             with c.transaction():
@@ -357,7 +358,7 @@ def clip_tags_set():
     except Exception:
         current_app.logger.exception("Nepodařilo se uložit tagy klipu.")
         return jsonify({
-            "error": "Tagy klipu se nepodařilo uložit."
+            "error": "internal_error"
         }), 500
 
 # ==============================================================================
@@ -432,16 +433,16 @@ def tag_link_create():
 
     # 1. Kontrola vstupu
     if not isinstance(tag_id, int):
-        return jsonify({"error": "Chybí nebo je neplatný parametr: tag_id"}), 400
+        return jsonify({"error": "invalid_tag_id"}), 400
 
     if kind not in config.TAG_LINK_KINDS:
         return jsonify({
-            "error": f"kind musí být jeden z: {list(config.TAG_LINK_KINDS)}"
+            "error": "invalid_link_kind"
         }), 400
 
     external_id = clean_external_id(kind, data.get("external_id"))
     if external_id is None:
-        return jsonify({"error": "Chybí nebo je neplatný parametr: external_id"}), 400
+        return jsonify({"error": "invalid_external_id"}), 400
 
     try:
         with config.pool.connection() as c:
@@ -454,12 +455,13 @@ def tag_link_create():
                 ).fetchone()
 
                 if tag is None:
-                    return jsonify({"error": "Tag nebyl nalezen."}), 404
+                    return jsonify({"error": "tag_not_found"}), 404
 
                 required_category = config.TAG_LINK_KINDS[kind]["category"]
                 if tag["category"] != required_category:
                     return jsonify({
-                        "error": f"Tohle propojení jde jen u tagů kategorie {required_category}."
+                        "error": "wrong_tag_category",
+                        "category": required_category,
                     }), 400
 
                 # 3. Člověk musí být na Discord serveru (podle seznamu od bota).
@@ -470,7 +472,7 @@ def tag_link_create():
                     ).fetchone()
 
                     if member is None:
-                        return jsonify({"error": "Tenhle člověk není na Discord serveru."}), 400
+                        return jsonify({"error": "member_not_on_server"}), 400
 
                 # 4. Patří už ta věc nějakému tagu?
                 existing = c.execute("""
@@ -491,7 +493,7 @@ def tag_link_create():
 
                 if existing and not force:
                     return jsonify({
-                        "error": "Tohle už je propojené s jiným tagem.",
+                        "error": "link_taken",
                         "tag": {"id": existing["tag_id"], "label": existing["label"]},
                     }), 409
 
@@ -523,12 +525,12 @@ def tag_link_create():
     except UniqueViolation:
         # Stejnou věc ve stejnou chvíli propojil někdo jiný.
         return jsonify({
-            "error": "Tohle mezitím propojil někdo jiný. Zkus to znovu."
+            "error": "link_conflict"
         }), 409
 
     except Exception:
         current_app.logger.exception("Nepodařilo se propojit tag.")
-        return jsonify({"error": "Tag se nepodařilo propojit."}), 500
+        return jsonify({"error": "internal_error"}), 500
 
 
 @bp.route("/api/tag/link", methods=["DELETE"])
@@ -538,7 +540,7 @@ def tag_link_delete():
     link_id = request.args.get("id", type=int)
 
     if not link_id:
-        return jsonify({"error": "Chybí nebo je neplatný parametr: id"}), 400
+        return jsonify({"error": "invalid_link_id"}), 400
 
     with config.pool.connection() as c:
         deleted = c.execute(
@@ -547,7 +549,7 @@ def tag_link_delete():
         ).fetchone()
 
     if deleted is None:
-        return jsonify({"error": "Propojení nebylo nalezeno."}), 404
+        return jsonify({"error": "link_not_found"}), 404
 
     return jsonify({"message": "Propojení bylo zrušeno.", "id": link_id}), 200
 
@@ -571,7 +573,7 @@ def tag_migrate_preview():
     target_id = request.args.get("to", type=int)
 
     if not source_id or not target_id or source_id == target_id:
-        return jsonify({"error": "Zadej dva různé tagy: from a to."}), 400
+        return jsonify({"error": "same_tag"}), 400
 
     with config.pool.connection() as c:
         found = c.execute(
@@ -580,7 +582,7 @@ def tag_migrate_preview():
         ).fetchone()
 
         if found["n"] != 2:
-            return jsonify({"error": "Tag nebyl nalezen."}), 404
+            return jsonify({"error": "tag_not_found"}), 404
 
         counts = c.execute("""
             SELECT
@@ -612,7 +614,7 @@ def tag_migrate():
 
     # 1. Kontrola vstupu
     if not isinstance(source_id, int) or not isinstance(target_id, int) or source_id == target_id:
-        return jsonify({"error": "Zadej dva různé tagy: from a to."}), 400
+        return jsonify({"error": "same_tag"}), 400
 
     try:
         with config.pool.connection() as c:
@@ -622,7 +624,7 @@ def tag_migrate():
                 target = c.execute("SELECT id, category FROM tags WHERE id = %s", (target_id,)).fetchone()
 
                 if source is None or target is None:
-                    return jsonify({"error": "Tag nebyl nalezen."}), 404
+                    return jsonify({"error": "tag_not_found"}), 404
 
                 # 3. Klipům se zdrojovým tagem přidáme cílový. Klip, který cílový
                 #    tag už má, se přeskočí (ON CONFLICT), takže se nic nezdvojí.
@@ -673,4 +675,4 @@ def tag_migrate():
 
     except Exception:
         current_app.logger.exception("Nepodařilo se přesunout klipy mezi tagy.")
-        return jsonify({"error": "Klipy se nepodařilo přesunout."}), 500
+        return jsonify({"error": "internal_error"}), 500
