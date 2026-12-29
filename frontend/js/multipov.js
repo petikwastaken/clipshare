@@ -15,7 +15,7 @@
 "use strict";
 
 const MP_SPEEDS = [0.25, 0.5, 1, 1.5, 2];
-const MP_MIN_OVERLAP = 1;          // s – stejné jako MOMENT_MIN_OVERLAP_SEC v backendu
+const MP_MAX_GAP = 20;             // s – stejné jako MOMENT_MAX_GAP_SEC v backendu
 const MP_MAX_CLIPS = 12;           // stejné jako MOMENT_MAX_CLIPS v backendu
 const MP_FAR = 3600;               // s – odhad dál než hodina = špatné datum, klip se dá k ostatním
 const MP_SYNC_RANGE = 75;          // s – jak daleko od současného posunu hledá srovnání podle zvuku
@@ -28,6 +28,9 @@ const mpClamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const mpFrom = (v) => v.offset + (Number(v.clip.start_time) || 0);
 const mpTo = (v) => v.offset + mpEnd(v.clip);
 const mpCovers = (v, t) => t >= mpFrom(v) - 1e-6 && t <= mpTo(v) + 1e-6;
+// Mezera mezi dvěma klipy v sekundách (záporná = překrývají se).
+const mpGap = (a, b) => Math.max(mpFrom(a), mpFrom(b)) - Math.min(mpTo(a), mpTo(b));
+const mpNear = (a, b) => mpGap(a, b) <= MP_MAX_GAP + 1e-6;
 const mpName = (v) => displayName(v.clip.owner);
 const mpTitle = (c) => c.title?.trim() || c.filename || tx("clip.untitled");
 
@@ -171,6 +174,17 @@ function mpAudioAt(t, views, marks) {
   let best = null;
   for (const v of views) if (mpCovers(v, t) && (!best || mpFrom(v) < mpFrom(best))) best = v;
   return best ? best.id : null;
+}
+
+// Úseky osy, kde nenahrává žádný klip: [{ a, b }].
+function mpGaps(views) {
+  const out = [];
+  let end = null;
+  for (const v of [...views].sort((x, y) => mpFrom(x) - mpFrom(y))) {
+    if (end != null && mpFrom(v) - end > 0.05) out.push({ a: end, b: mpFrom(v) });
+    end = Math.max(end ?? -Infinity, mpTo(v));
+  }
+  return out;
 }
 
 // Celý střih jako úseky [{ a, b, id }].
@@ -345,6 +359,9 @@ function createMpPlayback({ views, audible, marks, onFrame, isActive }) {
         else master = null;
       }
       if (pb.t > sp.e) { pb.t = sp.s; pb.manual = null; }
+      // Mezera, kde nikdo nenahrává: rovnou na začátek dalšího klipu.
+      const gap = mpGaps(views()).find((g) => pb.t > g.a && pb.t < g.b);
+      if (gap) pb.t = gap.b;
     }
     pb.t = mpClamp(pb.t, sp.s, sp.e);
     pb.releaseManual();
@@ -937,7 +954,9 @@ function mpRenderAxis() {
     const seg = el("span", { class: "mp-seg", style: `left:${(sg.a - sp.s) / sp.len * 100}%;width:${w * 100}%;--c:${v.color}`, title: `${name}: ${mpTitle(v.clip)}` });
     if (w * W > name.length * 7 + 14) seg.append(el("span", { text: name }));
     return seg;
-  }), el("span", { class: "mp-playhead", id: "mp-view-head" }));
+  }), ...mpGaps(mpv.views).map((g) => el("span", {
+    class: "mp-gap", style: `left:${(g.a - sp.s) / sp.len * 100}%;width:${(g.b - g.a) / sp.len * 100}%`, title: tx("mp.gap", { s: Math.max(1, Math.round(g.b - g.a)) }),
+  })), el("span", { class: "mp-playhead", id: "mp-view-head" }));
   mpViewFrameHead();
 }
 function mpViewFrameHead() {
@@ -1075,15 +1094,14 @@ function mpEstimateOffsets(views, self) {
     v.offset = Math.round(v.offset * 10) / 10;
     v.estimated = true;
   }
-  // Nový klip, který by se podle času klipnutí s ničím nepřekrýval (špatný
-  // čas klipnutí), se postaví na začátek už propojených klipů. Srovnání
+  // Nový klip, který by byl podle času klipnutí od ostatních moc daleko
+  // (špatný čas klipnutí), se postaví na začátek už propojených klipů. Srovnání
   // podle zvuku ho pak doladí a při uložení se nabídne oprava času.
   const anchors = known.length ? known : [self];
   for (const v of views) {
     if (!v.estimated || anchors.includes(v)) continue;
     v.estimated = false;
-    const overlaps = anchors.some((a) => Math.min(mpTo(v), mpTo(a)) - Math.max(mpFrom(v), mpFrom(a)) >= MP_MIN_OVERLAP);
-    if (!overlaps) v.offset = Math.round((mpFrom(anchors[0]) - (Number(v.clip.start_time) || 0)) * 10) / 10;
+    if (!anchors.some((a) => mpNear(v, a))) v.offset = Math.round((mpFrom(anchors[0]) - (Number(v.clip.start_time) || 0)) * 10) / 10;
   }
 }
 
@@ -1272,10 +1290,11 @@ function mpXToTime(clientX, node, sp) {
 function mpAlignErrors() {
   const inc = mpe.views.filter((v) => v.include);
   const errs = new Map();
-  for (const v of inc) {
-    const overlaps = inc.some((w) => w !== v && Math.min(mpTo(v), mpTo(w)) - Math.max(mpFrom(v), mpFrom(w)) >= MP_MIN_OVERLAP);
-    if (!overlaps && inc.length > 1) errs.set(v.id, tx("mp.err.noOverlap", { name: mpName(v) }));
-  }
+  // Od klipu, ze kterého je editor otevřený, se musí jít dostat ke každému
+  // dalšímu přes mezery nejvýš MP_MAX_GAP.
+  const reached = inc.includes(mpe.self) ? [mpe.self] : inc.slice(0, 1);
+  for (const v of reached) for (const w of inc) if (!reached.includes(w) && mpNear(v, w)) reached.push(w);
+  for (const v of inc) if (!reached.includes(v)) errs.set(v.id, tx("mp.err.gap", { name: mpName(v), n: MP_MAX_GAP }));
   if (inc.length > MP_MAX_CLIPS) errs.set("max", tx("mp.err.tooMany", { n: MP_MAX_CLIPS }));
   return errs;
 }
@@ -1748,7 +1767,11 @@ function mpAutoAlign(auto = false) {
   if (!ref || inc.length < 2) return;
   // Srovnávají se jen nové klipy. Když žádné nejsou, znovu se srovnají všechny.
   const fresh = inc.filter((v) => !v.member && v !== ref);
-  const toAlign = fresh.length ? fresh : inc.filter((v) => v !== ref);
+  let toAlign = fresh.length ? fresh : inc.filter((v) => v !== ref);
+  // Klip, který se s pevným bodem podle času nepřekrývá, samo nehýbe: nemají
+  // společný zvuk a náhodná shoda by je dala přes sebe. Tlačítkem to jde.
+  if (auto) toAlign = toAlign.filter((v) => mpGap(v, ref) <= 0);
+  if (!toAlign.length) return;
   mpPushUndo();
   let moved = 0, missed = 0;
   for (const v of toAlign) {
@@ -2102,7 +2125,7 @@ async function mpSave() {
       } catch { /* toast už je */ }
       return;
     }
-    const msg = { no_overlap: tx("mp.err.noOverlapSave"), too_many_clips: tx("mp.err.tooMany", { n: MP_MAX_CLIPS }), clip_not_found: tx("mp.err.clipGone"), moment_not_found: tx("mp.err.momentGone") }[err.data?.error];
+    const msg = { gap_too_long: tx("mp.err.gapSave", { n: MP_MAX_GAP }), no_overlap: tx("mp.err.noOverlapSave"), too_many_clips: tx("mp.err.tooMany", { n: MP_MAX_CLIPS }), clip_not_found: tx("mp.err.clipGone"), moment_not_found: tx("mp.err.momentGone") }[err.data?.error];
     toast(msg || tx("mp.err.save", { msg: err.message }), "error");
     return;
   }
@@ -2172,8 +2195,8 @@ async function mpUnlinkClip(moment, clipId) {
       audio_marks: (moment.audio_marks || []).filter((m) => ids.has(m.c)).map((m) => ({ t: m.t - zero, c: m.c })),
     }) });
   } catch (err) {
-    // Mazaný klip spojoval ostatní (bez něj se nepřekrývají) → zrušit celý moment.
-    if (err.data?.error !== "no_overlap") throw err;
+    // Mazaný klip spojoval ostatní (bez něj je mezi nimi moc velká mezera) → zrušit celý moment.
+    if (!["gap_too_long", "no_overlap"].includes(err.data?.error)) throw err; // no_overlap = starší backend
     await api(`/api/moment?id=${moment.id}`, { method: "DELETE" });
     mpUpdateCards(moment.clips.map((c) => c.public_id), null);
     return;

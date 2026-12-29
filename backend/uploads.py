@@ -260,11 +260,11 @@ def complete_upload():
                 INSERT INTO clips (
                     owner_discord_uid, title, description, storage_key, thumbnail_key,
                     duration, can_be_public, clipped_at, uploaded_via, start_time,
-                    end_time, filename, status
+                    end_time, filename, status, size_bytes
                 ) VALUES (
                     %(owner_discord_uid)s, %(title)s, %(description)s, %(storage_key)s, %(thumbnail_key)s,
                     %(duration)s, %(can_be_public)s, %(clipped_at)s, %(uploaded_via)s, %(start_time)s,
-                    %(end_time)s, %(filename)s, %(status)s
+                    %(end_time)s, %(filename)s, %(status)s, %(size_bytes)s
                 )
                 RETURNING public_id;
                 """,
@@ -282,6 +282,7 @@ def complete_upload():
                     "end_time": duration,
                     "filename": filename,
                     "status": "uploaded",
+                    "size_bytes": head["ContentLength"],  # skutečná velikost podle úložiště
                 },
             ).fetchone()
     except Exception:

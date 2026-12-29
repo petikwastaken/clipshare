@@ -118,7 +118,8 @@ def clip_info():
                 start_time,
                 end_time,
                 filename,
-                status
+                status,
+                size_bytes
             FROM clips
             WHERE public_id = %s
         """, (public_id,)).fetchone()

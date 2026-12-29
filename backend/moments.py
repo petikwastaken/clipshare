@@ -318,11 +318,11 @@ def read_moment_body():
 
 
 def load_and_check_clips(c, clips):
-    """Doplní ke klipům interní ID a zkontroluje, že se časově překrývají.
+    """Doplní ke klipům interní ID a zkontroluje, že na sebe časově navazují.
 
-    Překryv se počítá z posunů od frontendu (ne z clipped_at) a z ořezu
-    klipu: každý klip se musí s aspoň jedním dalším překrývat
-    o config.MOMENT_MIN_OVERLAP_SEC sekund.
+    Počítá se z posunů od frontendu (ne z clipped_at) a z ořezu klipu:
+    klipy se můžou překrývat, nebo mezi nimi může být mezera nejvýš
+    config.MOMENT_MAX_GAP_SEC sekund.
     Vrací None (vše v pořádku) nebo (chyba, status, navíc).
     """
     public_ids = [clip["public_id"] for clip in clips]
@@ -345,14 +345,14 @@ def load_and_check_clips(c, clips):
         clip["from"] = clip["offset"] + (row["start_time"] or 0)
         clip["to"] = clip["offset"] + end_time
 
-    for clip in clips:
-        overlaps = any(
-            min(clip["to"], other["to"]) - max(clip["from"], other["from"]) >= config.MOMENT_MIN_OVERLAP_SEC
-            for other in clips
-            if other is not clip
-        )
-        if not overlaps:
-            return "no_overlap", 400, {"clip": clip["public_id"]}
+    # Klipy popořadě podle začátku. `covered_to` = kam až sahají ty předchozí.
+    ordered = sorted(clips, key=lambda clip: clip["from"])
+    covered_to = ordered[0]["to"]
+    for clip in ordered[1:]:
+        gap = clip["from"] - covered_to
+        if gap > config.MOMENT_MAX_GAP_SEC + 0.01:  # 0.01 = zaokrouhlení posunů
+            return "gap_too_long", 400, {"clip": clip["public_id"], "max": config.MOMENT_MAX_GAP_SEC}
+        covered_to = max(covered_to, clip["to"])
     return None
 
 

@@ -500,11 +500,15 @@ async function openTrim() {
   if (!clip) return;
   editTrim.clear();
   editTrim.setStatus(tx("player.loading"));
+  $("edit-size-row").hidden = true;
   const seq = (openTrim.seq = (openTrim.seq || 0) + 1);
   try {
     const id = encodeURIComponent(clip.public_id);
     const [info, stream] = await Promise.all([api(`/api/clip/info?c=${id}`), api(`/api/clip/stream?c=${id}`)]);
     if (seq !== openTrim.seq || !editDialog.open || ed.clip !== clip) return;
+    // Velikost videa v Pokročilých (starší backend ji neposílá → řádek se neukáže).
+    $("edit-size-row").hidden = info.size_bytes === undefined;
+    $("edit-size").textContent = info.size_bytes ? formatBytes(info.size_bytes) : tx("edit.sizeUnknown");
     editTrim.load({
       src: stream.stream_url,
       start: stream.start_time ?? info.start_time,

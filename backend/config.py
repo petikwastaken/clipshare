@@ -235,9 +235,9 @@ AUTOTAG_TAG_COLORS = {
 # Moc nesmyslných kandidátů → sniž. Chybí skutečné kandidáty → zvyš.
 MOMENT_CANDIDATE_WINDOW_SEC = 60
 
-# Při uložení momentu se musí každý klip s aspoň jedním dalším překrývat
-# aspoň o tolik sekund (podle posunů z editoru a ořezu klipů).
-MOMENT_MIN_OVERLAP_SEC = 1
+# Klipy v momentu se nemusí překrývat, ale mezi nimi smí být mezera nejvýš
+# tolik sekund (podle posunů z editoru a ořezu klipů).
+MOMENT_MAX_GAP_SEC = 20
 
 # Nejvíc klipů v jednom momentu (víc videí naráz prohlížeč stejně neutáhne).
 MOMENT_MAX_CLIPS = 12

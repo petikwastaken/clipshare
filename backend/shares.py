@@ -21,6 +21,9 @@ from auth_helpers import login_required
 
 bp = Blueprint("shares", __name__)
 
+# Větší video se do náhledu pro Discord nedává (jeho limit je 50 MB a 10 s).
+EMBED_VIDEO_MAX_BYTES = 40 * 1024 * 1024
+
 
 @bp.route("/api/clip/share", methods=["POST"])
 @login_required
@@ -277,7 +280,8 @@ def share_page(token):
                 c.description,
                 c.duration,
                 c.clipped_at,
-                c.can_be_public
+                c.can_be_public,
+                c.size_bytes
             FROM share_links sl
             JOIN clips c ON c.id = sl.clip_id
             WHERE sl.token = %s
@@ -328,8 +332,11 @@ def share_page(token):
 
     # 8. URL pro video a thumbnail.
     # Pro embed vracíme backendové endpointy. S3 presigned URL se vygeneruje až v nich.
+    # Discord při náhledu stahuje celé video a velké mu shodí celý náhled.
+    # U velkého klipu proto pošleme jen obrázek (GIF). NULL = velikost neznáme.
+    too_big = clip["size_bytes"] is not None and clip["size_bytes"] > EMBED_VIDEO_MAX_BYTES
     if is_public:
-        stream_url = f"{config.PUBLIC_BASE_URL}/s/{token}/stream"
+        stream_url = None if too_big else f"{config.PUBLIC_BASE_URL}/s/{token}/stream"
         thumbnail_url = f"{config.PUBLIC_BASE_URL}/s/{token}/thumbnail"
     else:
         stream_url = None
@@ -342,7 +349,7 @@ def share_page(token):
             f"{clip['description'] or ''}\n\n"
             f"`Klipnuto {clipped_at_text}`"
         )
-        media_url = stream_url
+        media_url = stream_url or thumbnail_url
         accent_color = config.EMBED_ACCENT_COLOR_PUBLIC
     else:
         content = (

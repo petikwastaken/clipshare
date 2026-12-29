@@ -930,6 +930,7 @@ GET /api/clip/info?c=1b82b6c8-2f3e-4b55-834a-1874c80d7cbd
   "end_time": 11.017,
   "filename": "clip.mp4",
   "status": "ready",
+  "size_bytes": 24117248,
   "tags": [
     {
       "id": 3,
@@ -956,6 +957,7 @@ Poznámky:
 - Nevrací `thumbnail_url`, `storage_key` ani interní `id`.
 - Pro thumbnail použij `GET /api/clip/thumbnail?c=<public_id>` nebo `thumbnail_url` z `/api/clips/search`.
 - `clipped_at` a `uploaded_at` jsou v tomto endpointu ve Flask default formátu, ne ISO.
+- `size_bytes` je velikost videa v bajtech, nebo `null`, když není známá.
 - Vrací i `moment` (multi-POV, ve kterém klip je, nebo `null`) a `candidates` (klipy, které by do něj mohly patřit). Tvar viz [21.2](#212-moment-a-kandidáti-v-get-apiclipinfo).
 
 ### 7.3 `GET /api/clip/stream?c=<public_id>`
@@ -2405,7 +2407,7 @@ curl -sS \
 |---|---|
 | `users` | Discord uživatelé. `discord_uid` primary key, `username`, `global_name`, `avatar_hash`, `created_at`, `updated_at`, `avatar_url`. |
 | `sessions` | Aktivní session. `id`, `discord_uid`, `token_hash`, `created_at`, `expires_at`, `last_used_at`, `ip_address`, `user_agent`. |
-| `clips` | Klipy. `id`, `public_id`, `owner_discord_uid`, `title`, `description`, `storage_key`, `thumbnail_key`, `duration`, `can_be_public`, `clipped_at`, `uploaded_at`, `uploaded_via`, `start_time`, `end_time`, `filename`, `status`. |
+| `clips` | Klipy. `id`, `public_id`, `owner_discord_uid`, `title`, `description`, `storage_key`, `thumbnail_key`, `duration`, `can_be_public`, `clipped_at`, `uploaded_at`, `uploaded_via`, `start_time`, `end_time`, `filename`, `status`, `size_bytes` (velikost videa v bajtech, `NULL` = neznámá). |
 | `tags` | Tagy. `id`, `label`, `category`, `text_color`, `background_color`. |
 | `clips_tags` | Vazba klip–tag. `clip_id`, `tag_id`. |
 | `share_links` | Share tokeny. `id`, `clip_id`, `token`, `created_at`. |
@@ -2718,7 +2720,7 @@ Založí moment / přepíše celý moment (bez verzí a kontroly souběhu, posle
 ```
 
 - Aspoň 2 klipy, nejvýš `MOMENT_MAX_CLIPS` (12). `volume` je nepovinné (výchozí 100), `audio_marks` taky (výchozí `[]`).
-- Každý klip se musí s aspoň jedním dalším překrývat aspoň o `MOMENT_MIN_OVERLAP_SEC` (1 s). Počítá se z `offset` a ořezu (`start_time`–`end_time`), ne z `clipped_at`.
+- Klipy se nemusí překrývat, ale mezi nimi smí být mezera nejvýš `MOMENT_MAX_GAP_SEC` (20 s). Přehrávač ji přeskočí. Počítá se z `offset` a ořezu (`start_time`–`end_time`), ne z `clipped_at`.
 - `PUT` odebere klipy, které v těle nejsou. Zrušení momentu = `DELETE`, ne `PUT` s jedním klipem.
 
 **Úspěch:** `POST` → `201 {"id": 7}`, `PUT` → `200 {"id": 7}`.
@@ -2734,7 +2736,7 @@ Založí moment / přepíše celý moment (bez verzí a kontroly souběhu, posle
 | `400` | `invalid_offset` | `offset` není číslo (`"clip"`). |
 | `400` | `invalid_volume` | `volume` není celé číslo 0–100 (`"clip"`). |
 | `400` | `invalid_audio_marks` | Špatný tvar značek nebo značka na klip mimo moment. |
-| `400` | `no_overlap` | Klip `"clip"` se s ostatními nepřekrývá. |
+| `400` | `gap_too_long` | Před klipem `"clip"` je mezera delší než `max` sekund (`"max": 20`). |
 | `400` | `clip_not_ready` | Klip nemá délku. |
 | `400` | `invalid_moment_id` | `PUT`: `id` není číslo. |
 | `404` | `clip_not_found` | Klip `"clip"` neexistuje. |
@@ -2763,7 +2765,7 @@ Zruší moment, klipy zůstanou. **Úspěch:** `200 {"id": 7}`. **Chyby:** `400 
 
 `DELETE /api/clip/delete` klip v momentu odmítne (`409 clip_in_moment`) ještě před mazáním souborů. FE ho nejdřív z momentu odebere:
 
-1. zůstanou aspoň 2 klipy → `PUT /api/moment` bez něj (posuny od nuly, bez jeho značek); když se zbylé klipy nepřekrývají (`no_overlap`) → `DELETE /api/moment`,
+1. zůstanou aspoň 2 klipy → `PUT /api/moment` bez něj (posuny od nuly, bez jeho značek); když je mezi zbylými klipy moc velká mezera (`gap_too_long`) → `DELETE /api/moment`,
 2. zůstal by 1 klip → `DELETE /api/moment`,
 3. potom `DELETE /api/clip/delete`.
 
@@ -2772,7 +2774,7 @@ Zruší moment, klipy zůstanou. **Úspěch:** `200 {"id": 7}`. **Chyby:** `400 
 | Konstanta | Výchozí | Význam |
 |---|---|---|
 | `MOMENT_CANDIDATE_WINDOW_SEC` | `60` | Rezerva při hledání kandidátů (s, na každou stranu). |
-| `MOMENT_MIN_OVERLAP_SEC` | `1` | Minimální překryv klipů při uložení. |
+| `MOMENT_MAX_GAP_SEC` | `20` | Nejdelší mezera mezi klipy při uložení. |
 | `MOMENT_MAX_CLIPS` | `12` | Nejvíc klipů v momentu. |
 
 Na FE je v `frontend/js/config.js` `multiPovDateFixSec` (2 s): o kolik se musí čas klipnutí lišit od času ze srovnání, aby editor nabídl jeho opravu (přes `POST /api/clip/edit` s `clipped_at`).
