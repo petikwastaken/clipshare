@@ -1,6 +1,6 @@
 // Clipshare: landing.js (only index.html, after config.js, lang/*.js and i18n.js)
 // Clip story: the window on the right changes based on which step the text is at while scrolling.
-// The drawn scenes stand in for real recordings (see MEDIA), then there's the instance
+// The drawn scenes only show until the real recording loads (see VIDEO), then there's the instance
 // name from config.js, language, menu and copying.
 "use strict";
 
@@ -9,13 +9,14 @@
   const $ = (id) => document.getElementById(id);
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  // ── Real recordings ───────────────────────────────────────────────────────────
-  // The window plays these instead of the drawing: short, no sound, looped. Empty or not loaded = drawing.
-  // All three videos: same length and starting at the same moment of the game.
-  const MEDIA = {
-    clip: "landing/clip.mp4", // the main clip that goes through the whole story (from the game to multi-POV)
-    pov2: "landing/pov2.mp4", // two more views of the same moment (step 5)
-    pov3: "landing/pov3.mp4",
+  // ── Real recording ────────────────────────────────────────────────────────────
+  // One silent looped video with all three views next to each other, so they can't get out of sync.
+  // Each window draws its own part of it. Empty or not loaded = the drawing stays.
+  const VIDEO = "landing/multipov.mp4";
+  const VIEWS = { // [x, y, width, height] in the video
+    clip: [0, 0, 880, 550], // the main clip that goes through the whole story (from the game to multi-POV)
+    pov2: [880, 0, 440, 275], // two more views of the same moment (step 5)
+    pov3: [880, 275, 440, 275],
   };
 
   // Made up names in the demos by language (1 Karel, 2 Míša, 3 Ondra, 4 Tom)
@@ -79,25 +80,12 @@
     });
   });
 
-  // Recordings instead of the drawing where we have them
-  document.querySelectorAll("[data-media]").forEach((el) => {
-    const src = MEDIA[el.dataset.media];
-    if (!src) return;
-    const ill = el.querySelector(".ill");
-    const v = document.createElement("video");
-    v.muted = v.loop = v.playsInline = true;
-    v.preload = "auto";
-    // The drawing (and the drawn HUD) only disappears when the recording has really loaded
-    v.addEventListener("loadeddata", () => { ill.remove(); el.querySelector(".hud")?.remove(); }, { once: true });
-    v.addEventListener("error", () => v.remove(), { once: true });
-    v.src = `/${src}`; // from the root, the page runs on /en/ too
-    ill.after(v);
-  });
+  const version = new URL(document.currentScript.src).search; // same ?v= as this script, so new pictures get past the cache
   document.querySelectorAll("[data-thumb]").forEach((el) => {
     const img = new Image();
     img.alt = "";
     img.onload = () => el.replaceChildren(img); // until then (or without the file) the drawing stays
-    img.src = `/landing/${el.dataset.thumb}.webp`;
+    img.src = `/landing/${el.dataset.thumb}.webp${version}`;
   });
 
   // ── Story: step based on the text in the middle of the screen ─────────────────
@@ -132,40 +120,49 @@
     stage.dataset.step = String(n);
     placeClip();
     dots.forEach((d, i) => d.classList.toggle("on", i < n));
-    // The other views only play in step 5, the main clip always
-    if (n === 5) syncPov();
-    else povs.forEach((v) => v.pause());
   }
-  const mainVideo = hclip.querySelector("video");
-  const povs = [...stage.querySelectorAll(".l-pov video")];
-  // The side views keep the time of the main clip (even after the loop restarts)
-  function syncPov() {
-    if (reduced || stage.dataset.step !== "5") return;
-    for (const v of povs) {
-      if (mainVideo && Math.abs(v.currentTime - mainVideo.currentTime) > 0.15) v.currentTime = mainVideo.currentTime;
-      if (v.paused) v.play().catch(() => {});
-    }
-  }
-  if (mainVideo && !reduced) {
-    mainVideo.addEventListener("timeupdate", syncPov);
-    mainVideo.play().catch(() => {});
-  }
-  // The bars under the video (steps 4 and 5) show its real position
-  if (mainVideo) {
+
+  // Recording instead of the drawing, once it has really loaded
+  if (VIDEO) {
+    const video = document.createElement("video");
+    video.muted = video.loop = video.playsInline = true;
+    video.preload = "auto";
     const bars = stage.querySelectorAll(".hbar i, .tl i");
     const clock = (t) => `0:${String(Math.floor(t)).padStart(2, "0")}`;
-    const showTime = () => {
-      if (Number(stage.dataset.step) >= 4 && mainVideo.duration) {
-        for (const b of bars) b.style.width = `${(mainVideo.currentTime / mainVideo.duration) * 100}%`;
-        $("tl-now").textContent = clock(mainVideo.currentTime);
+    const views = [];
+    let last = -1;
+    const draw = () => {
+      if (video.currentTime !== last) {
+        last = video.currentTime;
+        const n = Number(stage.dataset.step);
+        for (const { g, view, main } of views) {
+          if (main || n === 5) g.drawImage(video, ...view, 0, 0, view[2], view[3]);
+        }
+        for (const b of bars) b.style.width = `${(last / video.duration) * 100}%`;
+        $("tl-now").textContent = clock(last);
       }
-      requestAnimationFrame(showTime);
+      requestAnimationFrame(draw);
     };
-    mainVideo.addEventListener("loadeddata", () => {
+    video.addEventListener("loadeddata", () => {
+      document.querySelectorAll("[data-media]").forEach((el) => {
+        const view = VIEWS[el.dataset.media];
+        const c = document.createElement("canvas");
+        c.width = view[2];
+        c.height = view[3];
+        const g = c.getContext("2d");
+        g.drawImage(video, ...view, 0, 0, view[2], view[3]);
+        el.querySelector(".ill").replaceWith(c);
+        el.querySelector(".hud")?.remove();
+        views.push({ g, view, main: el === hclip });
+      });
       for (const b of bars) b.style.animation = "none";
-      $("tl-len").textContent = clock(mainVideo.duration);
-      showTime();
+      $("tl-len").textContent = clock(video.duration);
+      draw();
+      if (!reduced) video.play().catch(() => {});
     }, { once: true });
+    video.addEventListener("error", () => video.remove(), { once: true });
+    video.src = `/${VIDEO}`; // from the root, the page runs on /en/ too
+    hclip.prepend(video); // invisible, but in the page: otherwise some phones don't play it
   }
 
   if ("IntersectionObserver" in window) {
@@ -178,15 +175,15 @@
     steps.forEach((el) => story.observe(el));
   }
 
-  // Notification of the recording program: rotates NVIDIA, Medal, SteelSeries
-  const APPS = [["nvidia", "NVIDIA"], ["medal", "Medal"], ["steelseries", "SteelSeries"]];
+  // Notification of the recording program: rotates Clipshare, NVIDIA, Medal, SteelSeries
+  const APPS = [["brand/mark.svg", "Clipshare"], ["landing/nvidia.png", "NVIDIA"], ["landing/medal.png", "Medal"], ["landing/steelseries.png", "SteelSeries"]];
   let app = 0;
   if (!reduced) {
     const flashEl = stage.querySelector(".flash");
     setInterval(() => {
       if (stage.dataset.step !== "1" || document.hidden) return;
       app = (app + 1) % APPS.length;
-      $("rec-logo").src = `/landing/${APPS[app][0]}.png`;
+      $("rec-logo").src = `/${APPS[app][0]}`;
       $("rec-app").textContent = APPS[app][1];
       flashEl.animate([{ opacity: 0.45 }, { opacity: 0 }], { duration: 600, easing: "ease-out" });
     }, 2200);

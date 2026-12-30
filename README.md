@@ -4,11 +4,11 @@
 
 <h3>Self-hosted game clips for your whole party</h3>
 
-<a href="https://clipshare.tech/en/">Website</a> · <a href="docs/DEPLOYMENT.md">Self-hosting guide</a> · <a href="docs/DEVELOPMENT.md">Development</a> · <a href="API.md">API reference (Czech)</a>
+<a href="https://clipshare.tech/en/">Website</a> · <a href="docs/DEPLOYMENT.md">Self-hosting guide</a> · <a href="docs/DEVELOPMENT.md">Development</a> · <a href="API.md">API reference (Czech)</a> · <a href="README.cs.md">Česky</a>
 
 </div>
 
-Keep clipping with NVIDIA, Medal or SteelSeries. Clipshare picks the clips up, converts them to AV1, uploads them after the game and tags them with who was in voice and what you played. Everyone finds them in one library, on the web or inside Discord.
+Clip with Clipshare itself, or keep using NVIDIA, Medal or SteelSeries. Clipshare picks the clips up, converts them to AV1, uploads them after the game and tags them with who was in voice and what you played. Everyone finds them in one library, on the web or inside Discord.
 
 You run it on your own hardware and your videos stay in your own storage.
 
@@ -16,6 +16,7 @@ You run it on your own hardware and your videos stay in your own storage.
 
 | | |
 |---|---|
+| **Built-in recording** | The Windows client can save the last moments of your screen with one key. If you already use NVIDIA, Medal or SteelSeries, it takes their clips instead. |
 | **Automatic uploads** | A Windows client watches your clip folder. It stays off the network while you play and uploads after the game, if you were in voice with your party. |
 | **Smaller files** | Clips are converted to AV1 on the GPU when it supports it, otherwise on the CPU. Resolution and frame rate stay the same. |
 | **Tags itself** | An optional Discord bot reports who is in voice and what they are playing, so you can search by friend or game. |
@@ -53,7 +54,7 @@ flowchart LR
 
 - **Video does not pass through your server.** Clients upload multipart directly to S3 with presigned URLs and playback streams from S3 too, so an old laptop or a Raspberry Pi is enough.
 - **No open ports.** The API is reachable only through Cloudflare Tunnel. You do not need a public IP or your own TLS certificates.
-- **The client is idle when you are.** It uses file system and process events instead of polling, and 2 to 4 MB of private memory at rest.
+- **The client is idle when you are.** It uses file system and process events instead of polling, and 2 to 4 MB of private memory when it is not recording.
 
 ### Stack
 
