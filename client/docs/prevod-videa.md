@@ -152,18 +152,18 @@ Závěry pro klienta: VP9 a převod do H.264 nemají smysl. AV1 na VMAF \~90 neb
 
 ## Odchylky v klientovi
 
-Dokument vznikl mimo tuhle práci. Kde se liší od toho, na čem jsme se domluvili, platí dohoda (a `client/CLAUDE.md`):
+Dokument vznikl mimo tuhle práci. Kde se liší od toho, na čem jsme se domluvili, platí dohoda (a pravidla klienta):
 
 - **Jen AV1.** HEVC enkodéry (`hevc_nvenc`, `hevc_amf`, `hevc_qsv`) se nepoužívají. Bez AV1 na grafice převádí `libsvtav1` na procesoru.
 - **Převod až po hře.** Během hry se nic nepřevádí ani nenahrává (ani hardwarově), ffmpeg běží s `IDLE_PRIORITY_CLASS`.
 - **Přihlášení** je přes Discord s klíčem desktop relace na 14 dní (`docs/backend-zmeny.md`), ne otevřená otázka.
-- **Zdroje klipů:** ShadowPlay, Medal, SteelSeries i AMD Adrenalin, ne jen ShadowPlay. Hotový soubor pozná podle pravidla 4 v `client/CLAUDE.md` (2 s beze změny + atom `moov`).
-- **Náhled:** animovaný GIF jako na webu (`daemon/src/gif.rs`).
+- **Zdroje klipů:** ShadowPlay, Medal, SteelSeries i AMD Adrenalin, ne jen ShadowPlay. Hotový soubor pozná podle pravidla 4 v pravidlech klienta (2 s beze změny + atom `moov`).
+- **Náhled:** animovaný GIF jako na webu (`next/daemon/src/gif.rs`).
 - **Rozbor videa** dělá `ffmpeg -i` (výpis streamů), `ffprobe` se nepřibaluje.
 - **AV1 a HEVC nad 15 Mbit/s se převádějí taky** (od 0.1.1). AMD Adrenalin umí nahrávat rovnou v AV1 s 30+ Mbit/s a klient takový klip dřív nahrál celý.
 - **Strop datového toku** je 10 Mbit/s do 1080p60 a 12 Mbit/s pro víc (120 fps, 1440p), ne 6 Mbit/s. `libsvtav1` má CRF 32. Hodnoty kvality u grafických enkodérů zůstávají z dokumentu, změřené nejsou.
 - **Pojistka stropu:** když má výsledek přes 1,3× strop, zkusí se další enkodér (grafika → procesor).
-- **Enkodér:** všechny fungující se zjistí jednou a uloží do `%LOCALAPPDATA%\Clipshare\encoders.json`. Znovu se zjistí na „Znovu zjistit“ v nastavení, nebo když selžou všechny (třeba po výměně ovladače).
+- **Enkodér:** všechny fungující se zjistí jednou a uloží do `%LOCALAPPDATA%\Clipshare Next\encoders.json`. Znovu se zjistí na „Znovu zjistit“ v nastavení, nebo když selžou všechny (třeba po výměně ovladače).
 - **Zatím neuděláno:** VMAF kontrola (volitelná, ve výchozím stavu vypnutá), paralelní upload částí s opakováním, limit rychlosti uploadu, výchozí titulek a procenta převodu v trayi.
 
 ## Naměřeno na klientovi (4. 12. 2026)

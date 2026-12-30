@@ -18,10 +18,18 @@ pub const WM_SHOW_UI: u32 = WM_APP + 8;
 pub const WM_WATCH_LOST: u32 = WM_APP + 9;
 /// A line from the own recorder: `(run, recorder::Event)`.
 pub const WM_RECORDER: u32 = WM_APP + 10;
+/// A clip file was deleted or moved out of the watched folder: `PathBuf`.
+pub const WM_CLIP_GONE: u32 = WM_APP + 11;
+/// A file or a folder with clips was renamed: `(old PathBuf, new PathBuf)`.
+pub const WM_CLIP_MOVED: u32 = WM_APP + 12;
+/// A command of the window (its JSON as `String`) that came while the daemon was busy.
+pub const WM_UI_COMMAND: u32 = WM_APP + 13;
 
 pub enum Final {
     Ready { path: PathBuf, duration: f64, size: u64, end_unix: f64 },
     Gone { path: PathBuf },
+    /// Nobody writes to it any more, and still it is no video that can be read.
+    Broken { path: PathBuf },
 }
 
 pub enum Worker {
@@ -30,15 +38,18 @@ pub enum Worker {
     /// Upload batch finished: (game name, uploaded count).
     /// `stopped`: ended by a pause or "Zastavit", more uploads may follow.
     Finished { summary: Vec<(String, usize)>, stopped: bool },
-    Retry { secs: u32 },
-    Unauthorized,
+    /// The batch ended too, but something has to be tried again.
+    Retry { secs: u32, summary: Vec<(String, usize)> },
+    /// The sign-in to this party is over; the batch goes on with the others.
+    Unauthorized { api: String },
 }
 
 pub enum Pair {
     /// Open this login URL in the browser.
     Open { url: String },
-    Token { token: String, discord_uid: Option<String>, name: Option<String> },
-    Failed { reason: String },
+    /// `party`: what the server calls itself, when it says so.
+    Token { api: String, token: String, discord_uid: Option<String>, name: Option<String>, party: Option<String> },
+    Failed { api: String, reason: String },
 }
 
 /// Post a message with a boxed payload. `hwnd` is the window handle as usize so it can cross threads.

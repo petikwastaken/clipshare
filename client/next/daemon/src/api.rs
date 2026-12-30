@@ -72,6 +72,16 @@ pub struct Tag {
     pub label: String,
     #[serde(default)]
     pub category: Option<String>,
+    /// Only `/api/tags` sends them (API.md 10.7).
+    #[serde(default)]
+    pub links: Vec<crate::config::TagLink>,
+}
+
+impl Tag {
+    /// The same thing as an own tag: the same name, or linked with the same game.
+    pub fn is(&self, own: &crate::config::LocalTag) -> bool {
+        self.label.trim().to_lowercase() == own.label.trim().to_lowercase() || self.links.iter().any(|l| own.links.contains(l))
+    }
 }
 
 #[derive(Deserialize)]
@@ -169,6 +179,17 @@ impl Api {
         uid.map(|u| Me { discord_uid: u.to_string(), name }).ok_or_else(|| ApiError::Parse("no discord_uid in /api/me".into()))
     }
 
+    /// Name of the party from `/health`. The backend does not send it yet (docs/recorder.md part 11), then `None`.
+    pub fn party_name(&self) -> Option<String> {
+        let v: serde_json::Value = self.req("GET", "/health").call().ok()?.into_json().ok()?;
+        v["name"].as_str().map(|n| n.trim().chars().take(40).collect::<String>()).filter(|n| !n.is_empty())
+    }
+
+    /// All tags of the party.
+    pub fn tags(&self) -> Result<Vec<Tag>, ApiError> {
+        self.req("GET", "/api/tags").call().map_err(map_err)?.into_json().map_err(|e| ApiError::Parse(e.to_string()))
+    }
+
     // ---------- auto-tagging (API.md 20.3) ----------
 
     /// Tags for a clip from the bot's voice reports. Empty = the author was not
@@ -208,7 +229,8 @@ impl Api {
             .ok_or_else(|| ApiError::Parse("R2 did not return ETag".into()))
     }
 
-    pub fn complete(&self, upload_id: &str, key: &str, etags: &[String]) -> Result<String, ApiError> {
+    /// `public`: the backend does not read it yet (docs/backend-zmeny.md part 7), then the edit right after it decides.
+    pub fn complete(&self, upload_id: &str, key: &str, etags: &[String], public: bool) -> Result<String, ApiError> {
         let parts: Vec<Part> = etags
             .iter()
             .enumerate()
@@ -216,7 +238,7 @@ impl Api {
             .collect();
         let r: Complete = self.post(
             "/api/upload/complete",
-            &serde_json::json!({ "uploadId": upload_id, "key": key, "parts": parts }),
+            &serde_json::json!({ "uploadId": upload_id, "key": key, "parts": parts, "can_be_public": public }),
         )?;
         Ok(r.clip_id)
     }

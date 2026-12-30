@@ -21,7 +21,7 @@ const MAX_ATTEMPTS: u32 = 5;
 /// `/api/autotag` caps the range at one hour.
 const MAX_AUTOTAG_RANGE: f64 = 3600.0;
 
-/// What to do with one clip, given its auto-tags (docs/recorder.md part 15, stricter than client/CLAUDE.md rule 7).
+/// What to do with one clip, given its auto-tags (docs/recorder.md part 15, stricter than client rule 7).
 /// It uploads by itself only when the author was in voice with somebody else and shared something with them:
 /// not deafened for at least a moment, or the same game as somebody in the channel.
 /// The backend always includes the author when they were in voice, so an empty list means "not in voice"
@@ -41,73 +41,173 @@ pub fn decide(tags: Option<&[Tag]>, voice: Option<Voice>) -> Decision {
     }
 }
 
-pub fn spawn_uploads(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: String) {
+/// A party the user is signed in to.
+#[derive(Clone)]
+pub struct Account {
+    pub api: String,
+    pub token: String,
+    pub uid: Option<String>,
+}
+
+/// One party during a run. `out`: it refused the sign-in or does not answer, so the rest of the run goes without it.
+struct Server {
+    account: Account,
+    api: Api,
+    out: bool,
+}
+
+impl Server {
+    /// Who was in voice with the author between the two times.
+    fn voice(&mut self, start: f64, end: f64) -> Result<(Vec<Tag>, Option<Voice>), ApiError> {
+        let uid = match &self.account.uid {
+            Some(u) => u.clone(),
+            None => {
+                let u = self.api.me()?.discord_uid;
+                self.account.uid = Some(u.clone());
+                u
+            }
+        };
+        self.api.autotag(&uid, &util::iso(start), &util::iso(end))
+    }
+}
+
+pub fn spawn_uploads(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, accounts: Vec<Account>) {
     let _ = thread::Builder::new()
         .name("upload".into())
         .spawn(move || {
             util::STOP.store(false, std::sync::atomic::Ordering::Relaxed);
-            run(hwnd, queue, cfg, token);
+            run(hwnd, queue, cfg, accounts);
             // The game has ended, so the network is free: keep Discord's game list fresh.
             crate::games::refresh_if_old();
         });
 }
 
-fn run(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: String) {
-    let api = Api::new(&cfg.api_base, Some(token));
+/// What a party said about a clip: its place among the servers, the tags and who was there.
+type Found = (usize, Vec<Tag>, Option<Voice>);
+
+/// A server that has not answered is not worth waiting for when the clip is older than this and another one has.
+const WAIT_FOR_SERVER: f64 = 3600.0;
+
+/// Which party a clip belongs to: the one whose bot saw the author in voice. Somebody can be in voice only at one place
+/// at a time, so two answers mean they moved during the clip; then the one where they were at its end gets it.
+/// No party = in voice nowhere. The second value is false when no server could tell (an older one).
+fn route(hwnd: usize, servers: &mut [Server], clip: &Clip, home: &str) -> Result<(Option<Found>, bool), ApiError> {
+    let start = clip.end_unix - clip.duration.clamp(1.0, MAX_AUTOTAG_RANGE);
+    let (mut found, mut answered, mut failed): (Vec<Found>, bool, Option<ApiError>) = (Vec::new(), false, None);
+    for (i, s) in servers.iter_mut().enumerate() {
+        if s.out || clip.api.as_ref().is_some_and(|a| *a != s.account.api) {
+            continue;
+        }
+        match s.voice(start, clip.end_unix) {
+            Ok((tags, voice)) => {
+                answered = true;
+                if !tags.is_empty() {
+                    found.push((i, tags, voice));
+                }
+            }
+            Err(ApiError::Unauthorized) => {
+                s.out = true;
+                msg::post(hwnd, msg::WM_WORKER, Worker::Unauthorized { api: s.account.api.clone() });
+            }
+            // Older server or bad request: never guess, keep the clip for manual upload.
+            Err(e) if !e.is_temporary() => util::log(&format!("autotag failed at {}: {e}", s.account.api)),
+            Err(e) => failed = Some(e),
+        }
+    }
+    if let Some(e) = failed.filter(|_| !answered || util::now_unix() - clip.end_unix < WAIT_FOR_SERVER) {
+        return Err(e);
+    }
+    let at_end: Vec<bool> = match found.len() {
+        0 | 1 => vec![true; found.len()],
+        _ => found.iter().map(|f| servers[f.0].voice(clip.end_unix - 2.0, clip.end_unix).is_ok_and(|(t, _)| !t.is_empty())).collect(),
+    };
+    let homes: Vec<bool> = found.iter().map(|f| servers[f.0].account.api == home).collect();
+    Ok((best(&found, &at_end, &homes).map(|i| found.swap_remove(i)), answered))
+}
+
+/// There at the end of the clip, then with somebody, then the main party, then the first one.
+fn best(found: &[Found], at_end: &[bool], home: &[bool]) -> Option<usize> {
+    (0..found.len()).max_by_key(|&i| (at_end[i], decide(Some(&found[i].1), found[i].2) == Decision::Upload, home[i], std::cmp::Reverse(i)))
+}
+
+fn run(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, accounts: Vec<Account>) {
+    let mut servers: Vec<Server> = accounts.into_iter().map(|a| Server { api: Api::new(&a.api, Some(a.token.clone())), account: a, out: false }).collect();
     // Auto-upload paused: only the clips the user asked for ("Nahrát", "Nahrát hned").
     let only_now = cfg.is_paused();
     let wanted = |c: &Clip| !only_now || c.upload_now;
+    let mut later = false;
+    // Clips whose upload failed in this run; the rest goes on.
+    let mut failed: Vec<String> = Vec::new();
 
-    // 1. Auto-tags for clips that have no decision yet.
+    // 1. The party and the auto-tags for clips that have no decision or no party yet. Also during the game: one small
+    // request does not make it lag, and a clip that stays here goes to the library right away.
     let need: Vec<Clip> = {
         let q = queue.lock().unwrap();
-        q.clips.iter().filter(|c| c.state == State::Ready && c.decision.is_none() && wanted(c)).cloned().collect()
+        // (A clip whose party is signed out waits for the sign-in.)
+        let reachable = |c: &Clip| c.api.as_ref().map_or(true, |a| servers.iter().any(|s| *a == s.account.api));
+        let open = |c: &Clip| c.state == State::Ready && (c.decision.is_none() || c.api.is_none()) || c.state == State::WaitingGame && c.decision.is_none();
+        q.clips.iter().filter(|c| open(c) && wanted(c) && reachable(c)).cloned().collect()
     };
-    if !need.is_empty() {
-        let uid = match cfg.discord_uid.clone().map(Ok).unwrap_or_else(|| api.me().map(|m| m.discord_uid)) {
-            Ok(u) => u,
-            Err(ApiError::Unauthorized) => return msg::post(hwnd, msg::WM_WORKER, Worker::Unauthorized),
+    for c in &need {
+        if util::stopping() {
+            break;
+        }
+        let (found, answered) = match route(hwnd, &mut servers, c, &cfg.api_base) {
+            Ok(r) => r,
             Err(e) => {
-                util::log(&format!("/api/me failed, retry later: {e}"));
-                return msg::post(hwnd, msg::WM_WORKER, Worker::Retry { secs: 60 });
+                util::log(&format!("autotag failed, retry later: {e}"));
+                later = true;
+                if c.upload_now {
+                    let mut q = queue.lock().unwrap();
+                    if let Some(clip) = q.get_mut(&c.id) {
+                        clip.attempts = clip.attempts.max(1);
+                        clip.error = Some(error_kind(&e).into());
+                    }
+                    q.save();
+                }
+                continue;
             }
         };
-        for c in &need {
-            let start = c.end_unix - c.duration.min(MAX_AUTOTAG_RANGE).max(1.0);
-            let (tags, voice) = match api.autotag(&uid, &util::iso(start), &util::iso(c.end_unix)) {
-                Ok((t, v)) => (Some(t), v),
-                Err(ApiError::Unauthorized) => return msg::post(hwnd, msg::WM_WORKER, Worker::Unauthorized),
-                Err(e) if e.is_temporary() => {
-                    util::log(&format!("autotag failed, retry later: {e}"));
-                    return msg::post(hwnd, msg::WM_WORKER, Worker::Retry { secs: 60 });
-                }
-                // Older server or bad request: never guess, keep the clip for manual upload.
-                Err(e) => {
-                    util::log(&format!("autotag failed: {e}"));
-                    (None, None)
-                }
-            };
-            let decision = if c.upload_now {
-                Decision::Upload
-            } else if c.no_game && cfg.recording.game_only {
-                Decision::ManualNoGame
-            } else {
-                decide(tags.as_deref(), voice)
-            };
-            util::log(&format!("clip {}: {decision:?} ({voice:?})", c.path.display()));
-            let mut q = queue.lock().unwrap();
-            if let Some(clip) = q.get_mut(&c.id) {
-                clip.decision = Some(decision);
-                if let Some(t) = &tags {
-                    clip.tag_ids = t.iter().map(|t| t.id).collect();
-                    clip.game_name = t.iter().find(|t| t.category.as_deref() == Some("games")).map(|t| t.label.clone());
-                }
-                if decision != Decision::Upload {
-                    clip.state = State::Manual;
+        // Every sign-in is over: the clip waits for the next one.
+        if servers.iter().all(|s| s.out) {
+            break;
+        }
+        let (party, tags, voice) = match found {
+            Some((i, t, v)) => (Some(servers[i].account.api.clone()), t, v),
+            None => (None, Vec::new(), None),
+        };
+        let decision = if c.upload_now || c.decision == Some(Decision::Upload) {
+            Decision::Upload
+        } else if c.no_game && cfg.recording.game_only {
+            Decision::ManualNoGame
+        } else {
+            decide(answered.then_some(&tags[..]), voice)
+        };
+        // In voice nowhere: with one party there is nothing to choose, else it is decided when the user sends it.
+        let signed: Vec<&Server> = servers.iter().filter(|s| !s.out).collect();
+        let default = signed.iter().find(|s| s.account.api == cfg.api_base).or(signed.first()).map(|s| s.account.api.clone());
+        let party = party.or_else(|| c.api.clone()).or(default.filter(|_| decision == Decision::Upload || signed.len() == 1));
+        util::log(&format!("clip {}: {decision:?} ({voice:?}) for {}", c.path.display(), party.as_deref().unwrap_or("no party yet")));
+        let mut q = queue.lock().unwrap();
+        // While the server was answering the user may have removed the clip, stopped it, or sent it by hand.
+        if let Some(clip) = q.get_mut(&c.id).filter(|c| matches!(c.state, State::Ready | State::WaitingGame)) {
+            let decision = if clip.upload_now { Decision::Upload } else { decision };
+            clip.decision = Some(decision);
+            // The user may have picked another party meanwhile.
+            if clip.api.is_none() || clip.api == party {
+                clip.api = party;
+                clip.tag_ids = tags.iter().map(|t| t.id).collect();
+                if let Some(t) = tags.iter().find(|t| t.category.as_deref() == Some("games")) {
+                    clip.game_name = Some(t.label.clone());
+                    // The bot knows the game: the tag this app gave the clip by itself is not needed.
+                    clip.drop_own_game(|id| cfg.local_tags.iter().any(|l| l.id == id && !l.links.is_empty()));
                 }
             }
-            q.save();
+            if decision != Decision::Upload {
+                clip.state = State::Manual;
+            }
         }
+        q.save();
     }
 
     // 2. Encode and upload, one clip at a time.
@@ -117,6 +217,8 @@ fn run(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: String) {
         if util::stopping() {
             break;
         }
+        // A game has started meanwhile: only what the user sends by hand goes, the daemon lets the rest wait for its end.
+        let playing = crate::game::other_running(&cfg, 0).is_some();
         let next = {
             let mut q = queue.lock().unwrap();
             // Upload order: the one dragged highest in the window first, else the oldest in the queue.
@@ -124,7 +226,8 @@ fn run(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: String) {
                 .clips
                 .iter()
                 .enumerate()
-                .filter(|(_, c)| c.state == State::Ready && c.decision == Some(Decision::Upload) && wanted(c))
+                .filter(|(_, c)| c.state == State::Ready && c.decision == Some(Decision::Upload) && wanted(c) && (!playing || c.upload_now) && !failed.contains(&c.id))
+                .filter(|(_, c)| servers.iter().any(|s| !s.out && c.api.as_ref() == Some(&s.account.api)))
                 .min_by_key(|(i, c)| c.order_key(*i))
                 .map(|(i, _)| i);
             let next = pick
@@ -156,13 +259,14 @@ fn run(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: String) {
         msg::post(hwnd, msg::WM_WORKER, Worker::Progress);
 
         // Encode once; a started upload keeps the file it started with. A cut clip whose trim changed in the
-        // editor since is cut again.
+        // editor since is cut again, and so is one that was mixed again.
         let range = wanted_range(&clip);
-        if clip.upload.is_none() && clip.encoded.is_some() && clip.encoded_range != range {
+        if clip.upload.is_none() && clip.encoded.is_some() && (clip.encoded_range != range || clip.encoded_sound != clip.sound) {
             if let Some(old) = clip.encoded.take().filter(|e| *e != clip.path) {
                 let _ = std::fs::remove_file(old);
             }
         }
+        let mut unreadable = false;
         if clip.encoded.is_none() && clip.upload.is_none() {
             let file = if cfg.convert {
                 let list = encoders.get_or_insert_with(|| transcode::encoders_for(cfg.encoder.as_deref()));
@@ -175,7 +279,7 @@ fn run(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: String) {
                     drop(q);
                     msg::post(hwnd, msg::WM_WORKER, Worker::Progress);
                 };
-                match transcode::convert(&clip.path, &clip.id, list, range, &progress) {
+                match transcode::convert(&clip.path, &clip.id, list, range, clip.sound.as_ref(), &progress) {
                     transcode::Converted::File(f) => f,
                     transcode::Converted::Original => clip.path.clone(),
                     transcode::Converted::Stopped => {
@@ -202,27 +306,34 @@ fn run(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: String) {
             } else {
                 clip.path.clone()
             };
-            // Not converted: the part goes out with the streams copied; if even that fails, the whole clip
-            // with the trim done on the server.
-            let (file, cut) = match range {
-                Some(r) if file == clip.path => match transcode::cut_copy(&clip.path, &clip.id, r) {
-                    Some(f) => (f, Some(r)),
-                    None => (file, None),
-                },
-                Some(r) => (file, Some(r)),
-                None => (file, None),
+            // Not converted: the part goes out with the picture copied; if even that fails, the whole clip with the trim
+            // done on the server. But not one with more sound tracks: those are only for this PC.
+            let tracks = file == clip.path && transcode::has_tracks(&clip.path);
+            let (file, cut) = if file == clip.path && (range.is_some() || tracks) {
+                match transcode::cut_copy(&clip.path, &clip.id, range, clip.sound.as_ref()) {
+                    Some(f) => (f, range),
+                    None => {
+                        unreadable = tracks;
+                        (file, None)
+                    }
+                }
+            } else {
+                (file, range)
             };
             let size = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(clip.size);
             let mut q = queue.lock().unwrap();
             let mut cancelled = true;
             if let Some(c) = q.get_mut(&clip.id) {
                 // The converted file is kept either way (a later upload uses it).
-                c.encoded = Some(file.clone());
+                c.encoded = (!unreadable).then(|| file.clone());
                 c.encoded_range = cut;
+                c.encoded_sound = clip.sound.clone();
+                c.orig_size = (file != clip.path).then(|| std::fs::metadata(&clip.path).map_or(clip.size, |m| m.len()));
                 c.size = size;
                 c.convert_pct = None;
                 // Stopped ("Zastavit") or paused while ffmpeg was finishing: keep that state.
-                if c.state == State::Converting {
+                // (Without a conversion it is Uploading from the start.)
+                if matches!(c.state, State::Converting | State::Uploading) {
                     c.state = State::Uploading;
                     cancelled = false;
                 }
@@ -239,7 +350,13 @@ fn run(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: String) {
             clip.size = size;
         }
 
-        match upload_one(&api, &queue, &clip, &cfg) {
+        let Some(server) = servers.iter_mut().find(|s| clip.api.as_ref() == Some(&s.account.api)) else { break };
+        let sent = if unreadable {
+            Err(ApiError::Parse("read clip: ffmpeg failed".into()))
+        } else {
+            upload_one(&server.api, &queue, &clip, &cfg)
+        };
+        match sent {
             Ok(public_id) => {
                 let mut q = queue.lock().unwrap();
                 if let Some(c) = q.get_mut(&clip.id) {
@@ -284,11 +401,11 @@ fn run(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: String) {
             }
             Err(e) => {
                 let unauthorized = matches!(e, ApiError::Unauthorized);
+                let outage = matches!(error_kind(&e), "network" | "server");
                 let mut q = queue.lock().unwrap();
                 if let Some(c) = q.get_mut(&clip.id) {
                     // No internet or server down is not the clip's fault: keep retrying (with backoff)
                     // and never mark it failed. Counted once, so the window warns once, not every try.
-                    let outage = matches!(error_kind(&e), "network" | "server");
                     c.attempts = if outage { c.attempts.max(1) } else { c.attempts + 1 };
                     c.state = if c.attempts >= MAX_ATTEMPTS && !unauthorized && !outage { State::Failed } else { State::Ready };
                     c.error = Some(error_kind(&e).into());
@@ -297,15 +414,22 @@ fn run(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, token: String) {
                 q.save();
                 drop(q);
                 util::log(&format!("upload failed {}: {e}", clip.path.display()));
+                // The server is the problem: nothing else goes there now, the other parties go on.
+                server.out |= unauthorized || outage;
+                later |= !unauthorized;
+                failed.push(clip.id.clone());
                 if unauthorized {
-                    return msg::post(hwnd, msg::WM_WORKER, Worker::Unauthorized);
+                    msg::post(hwnd, msg::WM_WORKER, Worker::Unauthorized { api: server.account.api.clone() });
                 }
-                return msg::post(hwnd, msg::WM_WORKER, Worker::Retry { secs: 120 });
+                msg::post(hwnd, msg::WM_WORKER, Worker::Progress);
             }
         }
     }
     let keep: Vec<PathBuf> = queue.lock().unwrap().clips.iter().filter_map(|c| c.encoded.clone()).collect();
     transcode::cleanup(&keep);
+    if later && !util::stopping() {
+        return msg::post(hwnd, msg::WM_WORKER, Worker::Retry { secs: 60, summary });
+    }
     // Stopped (pause, "Zastavit"): the summary waits for the end of the next run.
     msg::post(hwnd, msg::WM_WORKER, Worker::Finished { summary, stopped: util::stopping() });
 }
@@ -321,10 +445,25 @@ fn error_kind(e: &ApiError) -> &'static str {
     }
 }
 
-/// The part of a recorder clip to send, when it is not the whole clip.
+/// The part to send, when it is not the whole clip.
 fn wanted_range(clip: &Clip) -> Option<(f64, f64)> {
-    let (s, e) = clip.trim.filter(|_| clip.cut)?;
+    let (s, e) = clip.part?;
     (s > 0.05 || e < clip.duration - 0.05).then_some((s, e))
+}
+
+/// When the sent video ends (`clipped_at`, API.md 21: the server counts its beginning from it). Of a clip cut before the
+/// upload that is sooner than the moment it was saved.
+fn sent_end(clip: &Clip) -> f64 {
+    let cut_off = clip.encoded_range.map_or(0.0, |(_, e)| (clip.duration - e).max(0.0));
+    clip.clipped_override.unwrap_or(clip.end_unix) - cut_off
+}
+
+/// The best part as the uploaded file has it: it starts at `offset` and is `length` long.
+fn best_part(clip: &Clip, (length, offset): (f64, f64)) -> (f64, f64) {
+    match clip.trim {
+        Some((s, e)) if e - offset > 0.5 && s - offset < length - 0.5 => ((s - offset).max(0.0), (e - offset).min(length)),
+        _ => (0.0, length),
+    }
 }
 
 /// Length and offset of what was uploaded: a cut file starts at the trim start.
@@ -391,7 +530,9 @@ fn upload_one(api: &Api, queue: &Arc<Mutex<Queue>>, clip: &Clip, cfg: &Config) -
     }
     drop(buf);
 
-    let public_id = api.complete(&progress.upload_id, &progress.key, &progress.etags)?;
+    // The user may have changed it during the upload.
+    let public = queue.lock().unwrap().get_mut(&clip.id).map_or(clip.can_be_public, |c| c.can_be_public).unwrap_or(cfg.default_public);
+    let public_id = api.complete(&progress.upload_id, &progress.key, &progress.etags, public)?;
     // Persist right away: from here on the clip exists on the server. Re-read the
     // entry so edits the user made in the UI during the upload are included.
     let clip = {
@@ -408,19 +549,28 @@ fn upload_one(api: &Api, queue: &Arc<Mutex<Queue>>, clip: &Clip, cfg: &Config) -
 
 /// After `complete`: title, visibility, trim, tags and the thumbnail.
 fn finish(api: &Api, clip: &Clip, cfg: &Config, source: &std::path::Path, public_id: String) -> Result<String, ApiError> {
-    let (start, end) = if clip.encoded_range.is_some() { (0.0, uploaded(clip).0) } else { clip.trim.unwrap_or((0.0, clip.duration)) };
+    let (start, end) = best_part(clip, uploaded(clip));
     api.edit(&Edit {
         public_id: &public_id,
         title: clip.title.as_deref(),
         description: clip.description.as_deref(),
-        clipped_at: util::iso(clip.clipped_override.unwrap_or(clip.end_unix)),
+        clipped_at: util::iso(sent_end(clip)),
         can_be_public: clip.can_be_public.unwrap_or(cfg.default_public),
         start_time: start,
         end_time: end,
     })?;
-    let tags = clip.user_tags.as_ref().unwrap_or(&clip.tag_ids);
+    let tags = match clip.user_tags.iter().flatten().any(|t| *t < 0) {
+        true => {
+            let there = api.tags()?;
+            clip.party_tags(|own| {
+                let own = cfg.local_tags.iter().find(|t| t.id == own)?;
+                there.iter().find(|t| t.is(own)).map(|t| t.id)
+            })
+        }
+        false => clip.party_tags(|_| None),
+    };
     if !tags.is_empty() {
-        api.set_tags(&public_id, tags)?;
+        api.set_tags(&public_id, &tags)?;
     }
     // Thumbnail is a nice-to-have: a failure does not fail the upload.
     if let Some((img, ext)) = thumbnail_for(clip, source) {
@@ -486,7 +636,7 @@ const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
 /// trade it for a desktop token.
 pub fn spawn_login(hwnd: usize, api_base: String) {
     let _ = thread::Builder::new().name("login".into()).spawn(move || {
-        let fail = |reason: &str| msg::post(hwnd, msg::WM_PAIR, Pair::Failed { reason: reason.to_string() });
+        let fail = |reason: &str| msg::post(hwnd, msg::WM_PAIR, Pair::Failed { api: api_base.clone(), reason: reason.to_string() });
         let listener = match TcpListener::bind("127.0.0.1:0") {
             Ok(l) => l,
             Err(e) => return fail(&format!("{} ({e}).", util::t("login.cannotOpenLocalPort"))),
@@ -526,11 +676,13 @@ pub fn spawn_login(hwnd: usize, api_base: String) {
         drop(listener);
 
         let api = Api::new(&api_base, Some(token.clone()));
-        match api.me() {
-            Ok(me) => msg::post(hwnd, msg::WM_PAIR, Pair::Token { token, discord_uid: Some(me.discord_uid), name: me.name }),
-            Err(ApiError::Unauthorized) => fail(util::t("login.serverRejectedKeyTry")),
-            Err(_) => msg::post(hwnd, msg::WM_PAIR, Pair::Token { token, discord_uid: None, name: None }),
-        }
+        let (discord_uid, name) = match api.me() {
+            Ok(me) => (Some(me.discord_uid), me.name),
+            Err(ApiError::Unauthorized) => return fail(util::t("login.serverRejectedKeyTry")),
+            Err(_) => (None, None),
+        };
+        let party = api.party_name();
+        msg::post(hwnd, msg::WM_PAIR, Pair::Token { api: api_base, token, discord_uid, name, party });
     });
 }
 
@@ -577,7 +729,7 @@ mod tests {
     use super::*;
 
     fn tag(category: &str) -> Tag {
-        Tag { id: 1, label: "x".into(), category: Some(category.into()) }
+        Tag { id: 1, label: "x".into(), category: Some(category.into()), links: Vec::new() }
     }
 
     #[test]
@@ -605,18 +757,43 @@ mod tests {
     }
 
     #[test]
-    fn recorder_clips_send_only_the_trim() {
+    fn only_the_part_goes_and_the_best_part_is_marked_in_it() {
         let mut c = Clip::new("C:\\v\\Clipshare 2026.12.16 - 21.25.34.349.mp4".into());
         c.duration = 60.0;
-        c.trim = Some((40.0, 60.0));
-        assert_eq!(wanted_range(&c), None, "not from the recorder: trimmed on the server");
-        c.cut = true;
+        c.trim = Some((45.0, 50.0));
+        assert_eq!(wanted_range(&c), None, "the best part alone cuts nothing");
+        assert_eq!(best_part(&c, uploaded(&c)), (45.0, 50.0));
+        c.part = Some((40.0, 60.0));
         assert_eq!(wanted_range(&c), Some((40.0, 60.0)));
-        c.trim = Some((0.0, 60.0));
-        assert_eq!(wanted_range(&c), None, "the whole clip needs no cut");
-        assert_eq!(uploaded(&c), (60.0, 0.0));
         c.encoded_range = Some((40.0, 60.0));
         assert_eq!(uploaded(&c), (20.0, 40.0));
+        c.end_unix = 1000.0;
+        assert_eq!(sent_end(&c), 1000.0, "cut only at the beginning: it ends when it was saved");
+        c.encoded_range = Some((10.0, 45.0));
+        assert_eq!(sent_end(&c), 985.0, "the last 15 s were not sent");
+        c.clipped_override = Some(500.0);
+        assert_eq!(sent_end(&c), 485.0, "also with the time set by hand");
+        (c.encoded_range, c.clipped_override) = (None, None);
+        assert_eq!(sent_end(&c), 1000.0, "the whole clip");
+        c.encoded_range = Some((40.0, 60.0));
+        assert_eq!(best_part(&c, uploaded(&c)), (5.0, 10.0), "in the uploaded file it starts 40 s earlier");
+        c.trim = Some((10.0, 20.0));
+        assert_eq!(best_part(&c, uploaded(&c)), (0.0, 20.0), "outside of what was sent: the whole of it");
+        c.part = Some((0.0, 60.0));
+        assert_eq!(wanted_range(&c), None, "the whole clip needs no cut");
+    }
+
+    /// A clip that started in voice of one party and ended in another one.
+    #[test]
+    fn the_party_at_the_end_of_the_clip_gets_it() {
+        let alone = |i| (i, vec![tag("members")], None);
+        let two = |i| (i, vec![tag("members"), tag("members")], None);
+        assert_eq!(best(&[], &[], &[]), None);
+        assert_eq!(best(&[two(0), alone(1)], &[false, true], &[true, false]), Some(1), "the later one");
+        // Nobody or everybody says "at the end" (two parties on one Discord server).
+        assert_eq!(best(&[alone(0), two(1)], &[true, true], &[true, false]), Some(1), "with somebody");
+        assert_eq!(best(&[two(0), two(1)], &[false, false], &[false, true]), Some(1), "the main one");
+        assert_eq!(best(&[two(0), two(1)], &[true, true], &[false, false]), Some(0));
     }
 
     #[test]

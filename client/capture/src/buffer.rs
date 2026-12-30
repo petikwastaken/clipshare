@@ -20,12 +20,31 @@ pub const AUDIO_FRAME: i64 = 1024;
 /// Windows deletes the file when its last handle closes, so nothing is left behind after a crash either.
 const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
 
+/// Sound tracks of a clip. The first one is the finished mix every player plays. The others have each kind of sound
+/// alone at full volume, for mixing them again in the editor.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Track {
+    Mix,
+    Game,
+    Voice,
+    Other,
+    Microphone,
+}
+
+impl Track {
+    pub const ALL: [Track; 5] = [Track::Mix, Track::Game, Track::Voice, Track::Other, Track::Microphone];
+}
+
+/// One AAC packet of silence (48 kHz stereo). It is stored once in each segment, so a silent track costs nothing.
+const SILENCE: [u8; 9] = [0x21, 0x00, 0x49, 0x90, 0x02, 0x19, 0x00, 0x23, 0x80];
+
 #[derive(Clone)]
 pub struct Sample {
     pub file: Arc<File>,
     pub offset: u64,
     pub size: u32,
     pub pts: i64,
+    /// Video: can be decoded alone. Sound: there is something to hear.
     pub key: bool,
 }
 
@@ -34,7 +53,8 @@ struct Segment {
     len: u64,
     start: i64,
     video: Vec<Sample>,
-    audio: Vec<Sample>,
+    audio: [Vec<Sample>; Track::ALL.len()],
+    silence: Option<Sample>,
 }
 
 impl Segment {
@@ -53,16 +73,24 @@ impl Segment {
 pub struct Clip {
     pub format: VideoFormat,
     pub video: Vec<Sample>,
-    pub audio: Vec<Sample>,
+    /// The mix first; then only tracks that have something to hear.
+    pub audio: Vec<Sound>,
     pub start: i64,
     pub end: i64,
+}
+
+pub struct Sound {
+    pub track: Track,
+    /// How loud it is in the mix, in percent.
+    pub volume: u32,
+    pub samples: Vec<Sample>,
 }
 
 #[derive(Default)]
 struct Inner {
     segments: VecDeque<Segment>,
     format: Option<VideoFormat>,
-    audio_end: i64,
+    audio_ends: [i64; Track::ALL.len()],
     counter: u64,
 }
 
@@ -111,7 +139,7 @@ impl Buffer {
                 .truncate(true)
                 .custom_flags(FILE_FLAG_DELETE_ON_CLOSE)
                 .open(path)?;
-            b.segments.push_back(Segment { file: Arc::new(file), len: 0, start: pts, video: vec![], audio: vec![] });
+            b.segments.push_back(Segment { file: Arc::new(file), len: 0, start: pts, video: vec![], audio: Default::default(), silence: None });
             while b.segments.get(1).is_some_and(|next| next.start <= pts - self.keep) {
                 b.segments.pop_front();
             }
@@ -122,13 +150,22 @@ impl Buffer {
         Ok(())
     }
 
-    pub fn push_audio(&self, pts: i64, data: &[u8]) -> io::Result<()> {
+    /// Every track gets a packet for every moment. `None` = silence.
+    pub fn push_audio(&self, track: Track, pts: i64, data: Option<&[u8]>, loud: bool) -> io::Result<()> {
         let mut b = self.inner.lock().unwrap();
-        b.audio_end = pts + AUDIO_FRAME * SEC / AUDIO_RATE;
+        b.audio_ends[track as usize] = pts + AUDIO_FRAME * SEC / AUDIO_RATE;
         self.audio_moved.notify_all();
         if let Some(segment) = b.segments.back_mut() {
-            let sample = segment.append(pts, true, data)?;
-            segment.audio.push(sample);
+            let sample = match (data, &segment.silence) {
+                (Some(data), _) => segment.append(pts, loud, data)?,
+                (None, Some(silence)) => Sample { pts, ..silence.clone() },
+                (None, None) => {
+                    let silence = segment.append(pts, false, &SILENCE)?;
+                    segment.silence = Some(silence.clone());
+                    silence
+                }
+            };
+            segment.audio[track as usize].push(sample);
         }
         Ok(())
     }
@@ -140,7 +177,7 @@ impl Buffer {
         let mut b = self.inner.lock().unwrap();
         // Audio never stops (silence is written too) and it is the slower track: once it passes `end`, video is there.
         let deadline = Instant::now() + timeout;
-        while b.audio_end < end {
+        while b.audio_ends.iter().any(|at| *at < end) {
             let left = deadline.checked_duration_since(Instant::now())?;
             b = self.audio_moved.wait_timeout(b, left).unwrap().0;
         }
@@ -151,10 +188,18 @@ impl Buffer {
         let lead = 2 * AUDIO_FRAME * SEC / AUDIO_RATE;
         let pick = |v: &&Sample| v.pts >= start && v.pts < end;
         let hear = |a: &&Sample| a.pts + lead > start && a.pts < end;
+        let sounds = Track::ALL.map(|track| Sound {
+            track,
+            volume: 100,
+            samples: b.segments.iter().flat_map(|s| &s.audio[track as usize]).filter(hear).cloned().collect(),
+        });
+        let heard = |s: &Sound| s.track != Track::Mix && s.samples.iter().any(|a| a.key);
+        // One kind of sound alone is the same as the mix.
+        let apart = sounds.iter().filter(|s| heard(s)).count() > 1;
         Some(Clip {
             format: b.format.clone()?,
             video: b.segments.iter().flat_map(|s| &s.video).filter(pick).cloned().collect(),
-            audio: b.segments.iter().flat_map(|s| &s.audio).filter(hear).cloned().collect(),
+            audio: sounds.into_iter().filter(|s| if s.track == Track::Mix { !s.samples.is_empty() } else { apart && heard(s) }).collect(),
             start,
             end,
         })
@@ -170,7 +215,21 @@ pub mod tests {
         VideoFormat { codec: Codec::Hevc, width: 1920, height: 1080, private: vec![1, 2, 3] }
     }
 
-    /// 60 fps with a key frame every second, audio alongside. Content of a video sample is its frame number.
+    /// With one key frame, so that sound can be written.
+    pub fn empty(name: &str) -> Buffer {
+        let b = Buffer::new(std::env::temp_dir().join(format!("clipshare-capture-test-{name}")), 60 * SEC).unwrap();
+        b.push_video(0, true, &[0; 4], Some(format())).unwrap();
+        b
+    }
+
+    impl Buffer {
+        pub fn packets(&self, track: Track) -> Vec<Sample> {
+            self.inner.lock().unwrap().segments.iter().flat_map(|s| &s.audio[track as usize]).cloned().collect()
+        }
+    }
+
+    /// 60 fps with a key frame every second, audio alongside. Content of a video sample is its frame number, of a sound
+    /// its track. Discord is silent all the time, the microphone only before the tenth second.
     pub fn filled(name: &str, clip: i64, seconds: i64) -> Buffer {
         let dir = std::env::temp_dir().join(format!("clipshare-capture-test-{name}"));
         let b = Buffer::new(dir, clip * SEC).unwrap();
@@ -180,7 +239,11 @@ pub mod tests {
             let key = i % 60 == 0;
             b.push_video(pts, key, &(i as u32).to_be_bytes(), key.then(format)).unwrap();
             while audio * 1024 * SEC / 48_000 < pts {
-                b.push_audio(audio * 1024 * SEC / 48_000, &[audio as u8; 3]).unwrap();
+                for track in Track::ALL {
+                    let at = audio * 1024 * SEC / 48_000;
+                    let quiet = track == Track::Voice || (track == Track::Microphone && at < 10 * SEC);
+                    b.push_audio(track, at, (!quiet).then_some(&[track as u8; 3]), !quiet).unwrap();
+                }
                 audio += 1;
             }
         }
@@ -194,11 +257,23 @@ pub mod tests {
         let c = b.clip(end, 5 * SEC, 0, Duration::ZERO).unwrap();
         assert!(c.video[0].key);
         assert_eq!(c.start, 13 * SEC);
-        assert!(c.audio[0].pts <= c.start && c.start - c.audio[0].pts < 2 * 1024 * SEC / 48_000);
+        let first = c.audio[0].samples[0].pts;
+        assert!(first <= c.start && c.start - first < 2 * 1024 * SEC / 48_000);
         let mut raw = [0; 4];
         let last = c.video.last().unwrap();
         last.file.seek_read(&mut raw, last.offset).unwrap();
         assert_eq!(u32::from_be_bytes(raw), 18 * 60 + 29);
+    }
+
+    #[test]
+    fn only_tracks_with_a_sound_are_in_the_clip() {
+        let tracks = |end: i64| {
+            let c = filled(&format!("tracks{end}"), 5, end + 2).clip(end * SEC, 5 * SEC, 0, Duration::ZERO).unwrap();
+            assert!(c.audio.windows(2).all(|w| w[0].samples.len() == w[1].samples.len()), "all tracks are whole");
+            c.audio.iter().map(|s| s.track).collect::<Vec<_>>()
+        };
+        assert_eq!(tracks(8), [Track::Mix, Track::Game, Track::Other]);
+        assert_eq!(tracks(12), [Track::Mix, Track::Game, Track::Other, Track::Microphone]);
     }
 
     #[test]
@@ -223,7 +298,7 @@ pub mod tests {
         b.push_video(10 * SEC, false, &[1], None).unwrap();
         assert!(b.clip(9 * SEC, 5 * SEC, 0, Duration::ZERO).is_none());
         b.push_video(11 * SEC, true, &[1], Some(format())).unwrap();
-        b.push_audio(12 * SEC, &[1]).unwrap();
+        Track::ALL.iter().for_each(|t| b.push_audio(*t, 12 * SEC, Some(&[1]), true).unwrap());
         assert_eq!(b.clip(12 * SEC, 5 * SEC, 0, Duration::ZERO).unwrap().video.len(), 1);
     }
 

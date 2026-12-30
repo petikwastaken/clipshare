@@ -42,7 +42,7 @@ impl Tray {
         let size = unsafe { GetSystemMetrics(SM_CXSMICON) }.clamp(16, 64) as u32;
         let icons = COLORS.map(|c| icons::make_icon(size, c, false));
         let rec_icons = COLORS.map(|c| icons::make_icon(size, c, true));
-        Tray { hwnd, icons, rec_icons, state: TrayState::Gray, recording: false, tip: "Clipshare".into() }
+        Tray { hwnd, icons, rec_icons, state: TrayState::Gray, recording: false, tip: "Clipshare Client".into() }
     }
 
     fn icon(&self) -> HICON {

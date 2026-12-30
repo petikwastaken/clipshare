@@ -8,16 +8,24 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod alive;
+mod copy;
+mod info;
+mod update;
+#[path = "../../daemon/src/tracks.rs"]
+mod tracks;
+
 use std::path::PathBuf;
+use std::sync::atomic::Ordering::Relaxed;
 use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use windows_sys::Win32::Security::Credentials::{CredFree, CredReadW, CREDENTIALW, CRED_TYPE_GENERIC};
 use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows_sys::Win32::System::Registry::{
-    RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ,
+    RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_BINARY, RRF_RT_REG_SZ,
 };
 use windows_sys::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
 use windows_sys::Win32::UI::Controls::Dialogs::{
@@ -35,23 +43,58 @@ use windows_sys::Win32::UI::Shell::{SHDefExtractIconW, ShellExecuteW};
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, BOOL, ERROR_ALREADY_EXISTS, HWND, INVALID_HANDLE_VALUE, LPARAM};
 use windows_sys::Win32::System::Threading::{CreateMutexW, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DestroyIcon, EnumWindows, FindWindowW, GetForegroundWindow, GetIconInfo, ICONINFO, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SendMessageW,
-    SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOWNORMAL, WM_COPYDATA,
+    DestroyIcon, EnumWindows, FindWindowW, GetForegroundWindow, GetIconInfo, ICONINFO, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SendMessageTimeoutW,
+    SetForegroundWindow, ShowWindow, SMTO_NORMAL, SW_RESTORE, SW_SHOWNORMAL, WM_COPYDATA,
 };
 
 const DAEMON_CLASS: &str = "ClipshareNextDaemonWindow";
-/// Server address of a new install, from `client/server.txt` (shared with the daemon).
-const DEFAULT_API: &str = include_str!("../../../server.txt");
 const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 const RUN_VALUE: &str = "Clipshare Next";
+/// Where Windows keeps what the user turned off in Settings > Apps > Startup (or in the Task Manager).
+const RUN_OFF_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
+
+/// 0 = look again, 1 = Czech, 2 = English.
+static EN: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 /// English unless Windows is in Czech or Slovak (same rule as the daemon's `util::en`).
 fn en() -> bool {
-    static EN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *EN.get_or_init(|| {
-        let primary = unsafe { GetUserDefaultUILanguage() } & 0x3ff;
-        primary != 0x05 && primary != 0x1b // LANG_CZECH, LANG_SLOVAK
-    })
+    match EN.load(Relaxed) {
+        0 => {
+            let en = chosen_lang().map_or_else(
+                || !matches!(unsafe { GetUserDefaultUILanguage() } & 0x3ff, 0x05 | 0x1b), // LANG_CZECH, LANG_SLOVAK
+                |l| l == "en",
+            );
+            EN.store(1 + en as u8, Relaxed);
+            en
+        }
+        known => known == 2,
+    }
+}
+
+const LANG_KEY: &str = "Software\\Clipshare Next";
+
+/// The language in the settings: `cs`, `en`, or `system` for the one of Windows. The daemon reads it from here too.
+#[tauri::command]
+fn set_language(language: String) -> Result<(), String> {
+    if !["cs", "en", "system"].contains(&language.as_str()) {
+        return Err("language".into());
+    }
+    let data = w(&language);
+    let r = unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, w(LANG_KEY).as_ptr(), w("Language").as_ptr(), REG_SZ, data.as_ptr() as *const _, (data.len() * 2) as u32) };
+    EN.store(0, Relaxed);
+    if r == 0 { Ok(()) } else { Err(std::io::Error::from_raw_os_error(r as i32).to_string()) }
+}
+
+/// The language picked in the installer or in the settings. `None` = as Windows.
+fn chosen_lang() -> Option<String> {
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
+    let (key, name) = (w(LANG_KEY), w("Language"));
+    let mut buf = [0u16; 8];
+    let mut size = std::mem::size_of_val(&buf) as u32;
+    let ok = unsafe { RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), buf.as_mut_ptr() as *mut _, &mut size) } == 0;
+    // (Too long a value: `size` says how big a buffer it needs.)
+    let text = String::from_utf16_lossy(&buf[..(size as usize / 2).saturating_sub(1).min(buf.len())]);
+    Some(text).filter(|t| ok && (t == "cs" || t == "en"))
 }
 
 /// Text in the system language: Czech, else English.
@@ -61,17 +104,19 @@ const LANG_EN: &str = include_str!("../../lang/en.json");
 /// All texts of both languages for the page (`tx` in index.html): one place for every text.
 #[tauri::command]
 fn lang() -> Value {
+    alive::loaded();
     serde_json::json!({
         "cs": serde_json::from_str::<Value>(LANG_CS).unwrap_or_default(),
         "en": serde_json::from_str::<Value>(LANG_EN).unwrap_or_default(),
     })
 }
 
-/// Text by key from `client/lang/cs.json` / `en.json` (one file per language for the whole client).
+/// Text by key from `client/next/lang/cs.json` / `en.json` (one file per language for the whole client).
 fn t(key: &'static str) -> &'static str {
-    static PACK: std::sync::OnceLock<std::collections::HashMap<String, String>> = std::sync::OnceLock::new();
-    let pack = PACK.get_or_init(|| {
-        let all: std::collections::HashMap<String, Value> = serde_json::from_str(if en() { LANG_EN } else { LANG_CS }).unwrap_or_default();
+    static PACKS: [std::sync::OnceLock<std::collections::HashMap<String, String>>; 2] = [const { std::sync::OnceLock::new() }; 2];
+    let en = en();
+    let pack = PACKS[en as usize].get_or_init(|| {
+        let all: std::collections::HashMap<String, Value> = serde_json::from_str(if en { LANG_EN } else { LANG_CS }).unwrap_or_default();
         all.into_iter().filter_map(|(k, v)| v.as_str().map(|s| (k, s.to_string()))).collect()
     });
     pack.get(key).map(|s| s.as_str()).unwrap_or(key)
@@ -85,6 +130,21 @@ fn env_dir(var: &str) -> PathBuf {
     std::env::var_os(var).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
 }
 
+/// The user's Videos folder, also when it was moved to another drive (the same as the daemon's `util::videos_dir`).
+fn videos_dir() -> PathBuf {
+    use windows_sys::Win32::System::Com::CoTaskMemFree;
+    use windows_sys::Win32::UI::Shell::{FOLDERID_Videos, SHGetKnownFolderPath};
+    let mut out: *mut u16 = std::ptr::null_mut();
+    let found = unsafe {
+        let ok = SHGetKnownFolderPath(&FOLDERID_Videos, 0, std::ptr::null_mut(), &mut out) >= 0 && !out.is_null();
+        let len = if ok { (0..).take_while(|i| *out.add(*i) != 0).count() } else { 0 };
+        let path = ok.then(|| PathBuf::from(String::from_utf16_lossy(std::slice::from_raw_parts(out, len))));
+        CoTaskMemFree(out as *const _);
+        path
+    };
+    found.unwrap_or_else(|| env_dir("USERPROFILE").join("Videos"))
+}
+
 fn read_json(path: PathBuf) -> Option<Value> {
     std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok())
 }
@@ -93,8 +153,21 @@ fn config() -> Value {
     read_json(env_dir("APPDATA").join("Clipshare Next").join("config.json")).unwrap_or_else(|| json!({}))
 }
 
+/// The server a command is for: one of the parties, without it the main one.
+fn base_of(api: &Option<String>) -> String {
+    api.as_ref().filter(|a| !a.is_empty()).map_or_else(api_base, |a| a.trim_end_matches('/').to_string())
+}
+
+/// The user's Discord id in that party.
+fn my_uid(api: &Option<String>) -> Result<String, String> {
+    let (cfg, base) = (config(), base_of(api));
+    let party = cfg["parties"].as_array().into_iter().flatten().find(|p| p["api"].as_str() == Some(&base));
+    party.and_then(|p| p["discord_uid"].as_str()).map(String::from).ok_or_else(|| t("app.areNotSigned").to_string())
+}
+
+/// The main party, empty without one.
 fn api_base() -> String {
-    config()["api_base"].as_str().unwrap_or(DEFAULT_API.trim()).trim_end_matches('/').to_string()
+    config()["api_base"].as_str().unwrap_or_default().trim_end_matches('/').to_string()
 }
 
 fn token(api: &str) -> Option<String> {
@@ -158,8 +231,191 @@ fn play_sound(sound: String, volume: u32) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// What the settings can offer on this PC: codecs the graphics card really encodes (each tried on one frame), the
+/// monitors and the microphones. Takes about a second, so the window asks once.
+#[tauri::command]
+async fn recorder_probe(monitor: Option<String>) -> Value {
+    tauri::async_runtime::spawn_blocking(move || {
+        let out = capture_cmd().and_then(|mut c| c.args(["--probe", "--monitor", monitor.as_deref().unwrap_or("1")]).output().ok()).map(|o| o.stdout).unwrap_or_default();
+        serde_json::from_slice(out.trim_ascii()).unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// The running `--levels`. It ends when its stdin closes, so also with this window.
+static LEVELS: std::sync::Mutex<Option<std::process::ChildStdin>> = std::sync::Mutex::new(None);
+
+/// Moving bars of the mixer: `levels` events with how loud the computer, Discord and the microphone are now.
+/// `on: false` stops them. They run only while the sound settings are open.
+#[tauri::command]
+fn levels(app: tauri::AppHandle, on: bool, microphone: Option<String>) {
+    let mut running = LEVELS.lock().unwrap();
+    *running = None;
+    let Some(mut c) = capture_cmd().filter(|_| on) else { return };
+    c.arg("--levels");
+    if let Some(id) = microphone {
+        c.args(["--mic", &id]);
+    }
+    let child = c.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn();
+    let Ok(mut child) = child else { return };
+    *running = child.stdin.take();
+    let Some(out) = child.stdout.take() else { return };
+    std::thread::spawn(move || {
+        for line in std::io::BufRead::lines(std::io::BufReader::new(out)).map_while(Result::ok) {
+            if let Ok(v) = serde_json::from_str::<Value>(&line) {
+                let _ = app.emit("levels", v);
+            }
+        }
+        let _ = child.wait();
+    });
+}
+
+/// Clips in a folder with their time. Only names of the program where others share its folder (the same rule as the
+/// daemon's `detect::name_filter`).
+fn clips_in(source: &Value) -> Vec<(f64, PathBuf, u64)> {
+    type Found = Vec<(f64, PathBuf, u64)>;
+    fn look(dir: &std::path::Path, depth: u32, skip: &[&str], wanted: fn(&str) -> bool, out: &mut Found) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let (path, name) = (e.path(), e.file_name().to_string_lossy().into_owned());
+            let Ok(meta) = e.metadata() else { continue };
+            if meta.is_dir() {
+                if depth > 0 && !skip.iter().any(|s| s.eq_ignore_ascii_case(&name)) {
+                    look(&path, depth - 1, &[], wanted, out);
+                }
+            } else if name.to_lowercase().ends_with(".mp4") && wanted(&name) {
+                let saved = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0.0, |d| d.as_secs_f64());
+                out.push((saved, path, meta.len()));
+            }
+        }
+    }
+    let Some(folder) = source["folder"].as_str() else { return Vec::new() };
+    let (skip, wanted): (&[&str], fn(&str) -> bool) = match source["kind"].as_str() {
+        Some("Nvidia") => (&["Medal", "SteelSeries Moments", "Clips", "Captures", "Radeon ReLive", "Clipshare"], |n| n.ends_with(".DVR.mp4")),
+        Some("Amd") => (&[], |n| n.contains("_replay_")),
+        _ => (&[], |_| true),
+    };
+    let mut out = Vec::new();
+    look(std::path::Path::new(folder), 2, skip, wanted, &mut out);
+    out
+}
+
+/// Clips on this PC for the library, newest first (the queue knows only those saved while Clipshare ran): the folder
+/// clips are saved to now and those the user added from other programs.
+#[tauri::command]
+async fn library() -> Vec<Value> {
+    const LIMIT: usize = 5000;
+    tauri::async_runtime::spawn_blocking(|| {
+        let cfg = config();
+        let older = cfg["library"].as_array().cloned().unwrap_or_default();
+        let mut out: Vec<(f64, PathBuf, u64)> = std::iter::once(&cfg["source"]).chain(&older).flat_map(clips_in).collect();
+        out.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut seen = std::collections::HashSet::new();
+        let one = |(saved, path, size): (f64, PathBuf, u64)| json!({ "path": path, "end_unix": saved, "size": size });
+        out.into_iter().filter(|c| seen.insert(c.1.clone())).take(LIMIT).map(one).collect()
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// Clips for the wall behind the first start: the newest ones, one from each folder (game) in turn. There are some more
+/// than the wall shows, for those whose picture cannot be made.
+#[tauri::command]
+async fn wall_clips(app: tauri::AppHandle) -> Vec<Value> {
+    const SHOWN: usize = 36;
+    tauri::async_runtime::spawn_blocking(move || {
+        let cfg = config();
+        let older = cfg["library"].as_array().cloned().unwrap_or_default();
+        let mut all: Vec<(f64, PathBuf, u64)> = candidates().iter().chain([&cfg["source"]]).chain(&older).flat_map(clips_in).collect();
+        all.sort_by(|a, b| b.0.total_cmp(&a.0));
+        all.dedup_by(|a, b| a.1 == b.1);
+        // A clip of the desktop can show a call or messages. Those are not for a decoration.
+        all.retain(|c| !of_desktop(&c.1));
+        let out = in_turns(all, SHOWN);
+        out.into_iter()
+            .map(|(_, path, size)| {
+                let _ = app.asset_protocol_scope().allow_file(&path);
+                json!({ "path": path, "size": size })
+            })
+            .collect()
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// Names for "no game": ours (now and earlier) and NVIDIA's.
+fn of_desktop(clip: &std::path::Path) -> bool {
+    let none = |s: Option<&std::ffi::OsStr>| {
+        let s = s.unwrap_or_default().to_string_lossy().to_lowercase();
+        ["desktop", "clipshare", "base profile"].iter().any(|n| s.starts_with(n))
+    };
+    none(clip.file_name()) || none(clip.parent().and_then(|p| p.file_name()))
+}
+
+/// The first of every folder, then the second of every folder and so on.
+fn in_turns(clips: Vec<(f64, PathBuf, u64)>, most: usize) -> Vec<(f64, PathBuf, u64)> {
+    let mut nth = std::collections::HashMap::new();
+    let mut out: Vec<(usize, (f64, PathBuf, u64))> = clips
+        .into_iter()
+        .map(|c| {
+            let n = nth.entry(c.1.parent().map(PathBuf::from)).or_insert(0);
+            *n += 1;
+            (*n, c)
+        })
+        .collect();
+    out.sort_by_key(|(n, _)| *n); // keeps the newest first within a turn
+    out.into_iter().take(most).map(|(_, c)| c).collect()
+}
+
+/// Folders of other clipping programs with how many clips are in them, for moving here from another program.
+#[tauri::command]
+async fn older_clips() -> Vec<Value> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let cfg = config();
+        let videos = videos_dir();
+        let mut all = candidates();
+        // Programs without support of their own: their clips are ordinary files as well.
+        for (name, folder) in [("Outplayed", videos.join("Overwolf").join("Outplayed")), ("Xbox Game Bar", videos.join("Captures"))] {
+            all.push(json!({ "kind": "Custom", "name": name, "folder": folder }));
+        }
+        // Folders the user added by hand.
+        for s in cfg["library"].as_array().into_iter().flatten() {
+            if !all.iter().any(|c| c["folder"] == s["folder"]) {
+                let name = s["folder"].as_str().and_then(|f| f.rsplit('\\').next()).unwrap_or_default();
+                all.push(json!({ "kind": s["kind"], "name": name, "folder": s["folder"] }));
+            }
+        }
+        let mut out = Vec::new();
+        for mut c in all.into_iter().filter(|c| c["folder"] != cfg["source"]["folder"]) {
+            let count = clips_in(&c).len();
+            let on = cfg["library"].as_array().into_iter().flatten().any(|s| s["folder"] == c["folder"]);
+            if count > 0 || on {
+                c["count"] = json!(count);
+                c["on"] = json!(on);
+                out.push(c);
+            }
+        }
+        out
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// Where the NVIDIA app really saves clips: the user may have picked any folder there.
+fn nvidia_folder() -> Option<PathBuf> {
+    let key = w("Software\\NVIDIA Corporation\\Global\\ShadowPlay\\NVSPCAPS");
+    let name = w("DefaultPathW");
+    let mut buf = [0u16; 512];
+    let mut size = std::mem::size_of_val(&buf) as u32;
+    let ok = unsafe { RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_BINARY, std::ptr::null_mut(), buf.as_mut_ptr() as *mut _, &mut size) } == 0;
+    let text = String::from_utf16_lossy(&buf[..(size as usize / 2).min(buf.len())]);
+    let text = text.trim_end_matches('\0').trim();
+    (ok && !text.is_empty()).then(|| PathBuf::from(text))
+}
+
 /// An own sound after a saved clip: at most 5 s (docs/recorder.md part 4). The recorder checks it the same way
 /// it will load it; a good one is copied to `sounds\`, so moving or deleting the original does not break it.
+/// Returns its file name there.
 #[tauri::command]
 async fn own_sound(path: String) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -174,18 +430,59 @@ async fn own_sound(path: String) -> Result<Value, String> {
                 _ => t("settings.soundUnreadable").to_string(),
             });
         }
-        let src = PathBuf::from(&path);
-        let name = src.file_name().ok_or_else(|| t("settings.soundUnreadable").to_string())?;
         let dir = env_dir("LOCALAPPDATA").join("Clipshare Next").join("sounds");
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let dest = dir.join(name);
-        if dest != src {
-            std::fs::copy(&src, &dest).map_err(|e| e.to_string())?;
-        }
-        Ok(json!({ "path": dest, "name": name.to_string_lossy(), "ms": v["ms"] }))
+        let file = keep_sound(&PathBuf::from(&path), &dir).map_err(|e| e.to_string())?;
+        Ok(json!({ "file": file, "ms": v["ms"] }))
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// How long the sound of a file is (also a video), in ms; `None` = it has none the recorder can read.
+#[tauri::command]
+async fn sound_length(path: String) -> Option<u64> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let out = capture_cmd()?.args(["--sound-length", &path]).output().ok()?;
+        serde_json::from_slice::<Value>(out.stdout.trim_ascii()).ok()?["ms"].as_u64()
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// A part of a longer sound or of a video as a WAV, named as the file, for trying it and then for `own_sound`.
+#[tauri::command]
+async fn sound_cut(path: String, from: u64, len: u64) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = std::env::temp_dir().join("clipshare-sound");
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let stem = PathBuf::from(&path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "sound".into());
+        let out = dir.join(format!("{stem}.wav"));
+        let (from, len) = (from.to_string(), len.min(5000).to_string());
+        let mut c = capture_cmd().ok_or_else(|| t("settings.recorderMissing").to_string())?;
+        let ok = c.args(["--cut-sound", &path, "--from", &from, "--for", &len, "--to"]).arg(&out).status().is_ok_and(|s| s.success());
+        if ok { Ok(out.to_string_lossy().into_owned()) } else { Err(t("settings.soundUnreadable").to_string()) }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Copies the sound to `dir`. Another one of the same name stays and this one gets a number; the same file again is not
+/// copied twice.
+fn keep_sound(src: &std::path::Path, dir: &std::path::Path) -> std::io::Result<String> {
+    let data = std::fs::read(src)?;
+    let part = |p: Option<&std::ffi::OsStr>| p.map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let (stem, ext) = (part(src.file_stem()), part(src.extension()));
+    let mut n = 1;
+    loop {
+        let name = if n == 1 { format!("{stem}.{ext}") } else { format!("{stem} ({n}).{ext}") };
+        match std::fs::read(dir.join(&name)) {
+            Ok(there) if there == data => return Ok(name),
+            Ok(_) => n += 1,
+            Err(_) => return std::fs::write(dir.join(&name), &data).map(|_| name),
+        }
+    }
 }
 
 fn daemon_running() -> bool {
@@ -202,18 +499,41 @@ fn web_origin(api_base: &str) -> String {
     format!("{scheme}://{}", host.strip_prefix("api.").unwrap_or(host))
 }
 
-/// Privacy policy or terms of use on the website (frontend/privacy.html, terms.html).
+/// Privacy policy or terms of use on the website of a party (frontend/privacy.html, terms.html). `api` is what the user
+/// has typed so far when signing in, without it the main party.
 #[tauri::command]
-fn open_web(page: String) -> Result<(), String> {
+fn open_web(page: String, api: Option<String>) -> Result<(), String> {
     let file = match page.as_str() {
         "privacy" => "privacy.html",
         "terms" => "terms.html",
         _ => return Err(t("app.invalidLinkKind").into()),
     };
-    let cfg = config();
-    let api = cfg["api_base"].as_str().filter(|s| !s.is_empty()).unwrap_or(DEFAULT_API.trim());
-    shell_open(&format!("{}/{file}", web_origin(api)));
+    let web = format!("{}/{file}", web_origin(&base_of(&api)));
+    if !is_web(&web) {
+        return Err(t("app.addressMustStartHttps").into());
+    }
+    shell_open(&web);
     Ok(())
+}
+
+/// The website with the clips of a party. `/health` says where it is (`web`, docs/backend-zmeny.md); a server that does
+/// not say it yet has the website next to the API.
+#[tauri::command]
+async fn open_party(api: Option<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let base = base_of(&api);
+        let said = agent().get(&format!("{base}/health")).timeout(Duration::from_secs(4)).call().ok().and_then(|r| r.into_json::<Value>().ok());
+        let web = said.and_then(|v| v["web"].as_str().filter(|w| is_web(w)).map(String::from));
+        shell_open(&web.unwrap_or_else(|| format!("{}/spa.html", web_origin(&base))));
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Only a website may be opened: Windows would also start a program from an address that a server sends.
+fn is_web(address: &str) -> bool {
+    let local = ["http://127.0.0.1", "http://localhost"].iter().any(|l| address.strip_prefix(l).is_some_and(|r| r.is_empty() || r.starts_with([':', '/'])));
+    (address.starts_with("https://") || local) && !address.chars().any(|c| c.is_whitespace() || c.is_control() || c == '"')
 }
 
 fn shell_open(target: &str) {
@@ -242,47 +562,92 @@ fn agent() -> ureq::Agent {
         .build()
 }
 
-fn api_call(method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
-    let base = api_base();
-    let tok = token(&base).ok_or(t("app.areNotSigned"))?;
+fn api_call(api: &Option<String>, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
+    api_try(api, method, path, body).map_err(|e| e.text)
+}
+
+/// The server said no: its code (API.md 3.6, empty when there was none) and the text for the user.
+#[derive(Debug, PartialEq)]
+struct Refused {
+    code: String,
+    text: String,
+}
+impl From<String> for Refused {
+    fn from(text: String) -> Refused {
+        Refused { code: String::new(), text }
+    }
+}
+
+/// What the server answered with an error. An older server sends a sentence instead of a code: shown as it is.
+fn refused(status: u16, body: Option<Value>) -> Refused {
+    let code = body.and_then(|v| v["error"].as_str().map(String::from)).unwrap_or_default();
+    let text = match code.as_str() {
+        "clip_changed" => t("server.clip_changed"),
+        "clip_not_found" => t("server.clip_not_found"),
+        "delete_incomplete" => t("server.delete_incomplete"),
+        "internal_error" => t("server.internal_error"),
+        "invalid_category" => t("server.invalid_category"),
+        "invalid_color" => t("server.invalid_color"),
+        "invalid_external_id" => t("server.invalid_external_id"),
+        "invalid_label" => t("server.invalid_label"),
+        "label_too_long" => t("server.label_too_long"),
+        "link_conflict" => t("server.link_conflict"),
+        "link_not_found" => t("server.link_not_found"),
+        "link_taken" => t("server.link_taken"),
+        "member_not_on_server" => t("server.member_not_on_server"),
+        "no_changes" => t("server.no_changes"),
+        "not_owner" => t("server.not_owner"),
+        "storage_error" => t("server.storage_error"),
+        "tag_exists" => t("server.tag_exists"),
+        "tag_not_found" => t("server.tag_not_found"),
+        "wrong_tag_category" => t("server.wrong_tag_category"),
+        // Tags from Discord (API.md 20.3).
+        "invalid_time" => t("app.clipHasNoValid"),
+        "invalid_range" => t("app.clipHasInvalidLength"),
+        "invalid_discord_uid" => t("app.clipHasNoValid2"),
+        "autotagging_failed" => t("app.couldNotGetTags"),
+        "" => return format!("{} {status}.", t("app.serverReturnedError")).into(),
+        said if said.contains(' ') => said,
+        other => return Refused { text: format!("{} {status} ({other}).", t("app.serverReturnedError")), code },
+    }
+    .to_string();
+    Refused { code, text }
+}
+
+fn api_try(api: &Option<String>, method: &str, path: &str, body: Option<Value>) -> Result<Value, Refused> {
+    let base = base_of(api);
+    let tok = token(&base).ok_or_else(|| t("app.areNotSigned").to_string())?;
     let req = agent().request(method, &format!("{base}{path}")).set("Cookie", &format!("relace={tok}"));
     let resp = match body {
         Some(b) => req.send_json(b),
         None => req.call(),
     };
     match resp {
-        Ok(r) => r.into_json::<Value>().map_err(|e| format!("{} ({e}).", t("app.invalidServerResponse"))),
+        Ok(r) => r.into_json::<Value>().map_err(|e| format!("{} ({e}).", t("app.invalidServerResponse")).into()),
         Err(ureq::Error::Status(401, _)) => {
             // Session expired: the daemon forgets the key, the window then shows the sign-in.
-            let _ = daemon(json!({ "cmd": "expired" }));
-            Err(t("app.signExpiredSignAgain").into())
+            let _ = daemon(json!({ "cmd": "expired", "api": base }));
+            Err(t("app.signExpiredSignAgain").to_string().into())
         }
-        Err(ureq::Error::Status(code, r)) => {
-            let msg = r.into_json::<Value>().ok().and_then(|v| v["error"].as_str().map(String::from));
-            Err(msg.unwrap_or_else(|| format!("{} {code}.", t("app.serverReturnedError"))))
-        }
-        Err(e) => Err(format!("{} ({e}).", t("app.cannotReachServer"))),
+        Err(ureq::Error::Status(status, r)) => Err(refused(status, r.into_json().ok())),
+        Err(e) => Err(format!("{} ({e}).", t("app.cannotReachServer")).into()),
     }
 }
 
 // ---------- commands ----------
 
-#[tauri::command]
-fn get_state(app: tauri::AppHandle) -> Value {
-    let cfg = config();
-    let base = api_base();
-    let queue = read_json(env_dir("LOCALAPPDATA").join("Clipshare Next").join("queue.json")).unwrap_or_else(|| json!({ "clips": [] }));
-    allow_clip_folders(&app, &queue);
-    // Same folders as the daemon's detect.rs (first existing one per program); logos are bundled in web/img.
-    let videos = env_dir("USERPROFILE").join("Videos");
+/// Clipping programs with their folders, the same as the daemon's detect.rs (the first existing one of each program);
+/// logos are bundled in web/img.
+fn candidates() -> Vec<Value> {
+    let videos = videos_dir();
     let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
     let first = |l: Vec<PathBuf>| l.iter().find(|p| p.exists()).cloned().unwrap_or_else(|| l[0].clone());
-    let mut candidates: Vec<Value> = vec![
+    let mut out: Vec<Value> = vec![
         // The own recorder: always there, it makes its own folder.
-        json!({ "kind": "Clipshare", "name": "Clipshare", "folder": videos.join("Clipshare"), "exists": capture_exe().is_some_and(|p| p.exists()) }),
+        json!({ "kind": "Clipshare", "name": "Clipshare Client", "folder": videos.join("Clipshare"), "exists": capture_exe().is_some_and(|p| p.exists()) }),
     ];
-    candidates.extend([
-        ("Nvidia", "NVIDIA ShadowPlay", vec![videos.clone()]),
+    out.extend([
+        ("Nvidia", "NVIDIA ShadowPlay", nvidia_folder().into_iter().chain([videos.clone()]).collect()),
         ("Medal", "Medal.tv", vec![PathBuf::from(format!(r"{drive}\Medal\Clips")), videos.join(r"Medal\Clips")]),
         ("SteelSeries", "SteelSeries Moments", vec![videos.join("Clips"), videos.join("SteelSeries Moments")]),
         ("Amd", "AMD Adrenalin", vec![videos.join("Radeon ReLive")]),
@@ -290,18 +655,42 @@ fn get_state(app: tauri::AppHandle) -> Value {
     .into_iter()
     .map(|(kind, name, folders)| {
         let folder = first(folders);
-        json!({ "kind": kind, "name": name, "folder": folder, "exists": folder.is_dir() })
+        // NVIDIA's folder is Videos itself, which every PC has: only its own settings say it is there.
+        let exists = folder.is_dir() && (kind != "Nvidia" || nvidia_folder().is_some());
+        json!({ "kind": kind, "name": name, "folder": folder, "exists": exists })
     }));
+    out
+}
+
+/// All the window shows. It asks again and again while it is open; `known` is the `stamp` of what it has, and when
+/// nothing has changed since then, the answer is only `same`: the queue can be long.
+#[tauri::command(async)]
+fn get_state(app: tauri::AppHandle, known: Option<String>) -> Value {
+    let cfg = config();
+    let data = env_dir("LOCALAPPDATA").join("Clipshare Next");
+    // Parties with a sign-in.
+    let signed: Vec<&str> = cfg["parties"].as_array().into_iter().flatten().filter_map(|p| p["api"].as_str()).filter(|a| token(a).is_some()).collect();
+    // Before reading: what is written meanwhile will be seen the next time.
+    let files = [env_dir("APPDATA").join("Clipshare Next").join("config.json"), data.join("queue.json"), data.join("encoders.json"), data.join("recorder.json")];
+    let written = files.map(|f| std::fs::metadata(f).ok().and_then(|m| Some((m.len(), m.modified().ok()?))));
+    let stamp = format!("{written:?} {signed:?} {}", daemon_running());
+    if known.is_some_and(|k| k == stamp) {
+        return json!({ "same": true });
+    }
+    let queue = read_json(data.join("queue.json")).unwrap_or_else(|| json!({ "clips": [] }));
+    allow_clip_folders(&app, &cfg, &queue);
     json!({
+        "stamp": stamp,
         "queue": queue,
         "config": cfg,
-        "default_api": DEFAULT_API.trim(),
-        "paired": token(&base).is_some(),
+        "paired": !signed.is_empty(),
+        "signed": signed,
         "daemon": daemon_running(),
-        "candidates": candidates,
-        "view": std::env::args().find_map(|a| a.strip_prefix("--view=").map(String::from)),
+        "candidates": candidates(),
+        "view": take_view(),
         "autostart": autostart_enabled(),
         "lang": if en() { "en" } else { "cs" },
+        "language": chosen_lang(),
         "version": env!("CARGO_PKG_VERSION"),
         // Working AV1 encoders the daemon detected (null = not probed yet).
         "encoders": read_json(env_dir("LOCALAPPDATA").join("Clipshare Next").join("encoders.json")),
@@ -311,8 +700,9 @@ fn get_state(app: tauri::AppHandle) -> Value {
     })
 }
 
-/// Send a JSON command to the daemon (see daemon `on_ui_command`).
-#[tauri::command]
+/// Send a JSON command to the daemon (see daemon `on_ui_command`). Not on the main thread: while the daemon is busy, for
+/// example with the Recycle Bin, the window must not freeze. The page sends them one after another.
+#[tauri::command(async)]
 fn daemon(cmd: Value) -> Result<(), String> {
     ensure_daemon();
     let class = w(DAEMON_CLASS);
@@ -322,38 +712,36 @@ fn daemon(cmd: Value) -> Result<(), String> {
     }
     let bytes = cmd.to_string().into_bytes();
     let cds = COPYDATASTRUCT { dwData: 2, cbData: bytes.len() as u32, lpData: bytes.as_ptr() as *mut _ };
-    unsafe {
-        SendMessageW(hwnd, WM_COPYDATA, 0, &cds as *const _ as isize);
-    }
-    Ok(())
+    let done = unsafe { SendMessageTimeoutW(hwnd, WM_COPYDATA, 0, &cds as *const _ as isize, SMTO_NORMAL, 20_000, std::ptr::null_mut()) };
+    if done != 0 { Ok(()) } else { Err(t("app.notRunningBackground").into()) }
 }
 
-/// Is the session still valid? Called when the window opens (24 h after its last use it expires).
+/// Is the session still valid? Called when the window opens (3 days after its last use it expires).
 #[tauri::command]
-async fn check_login() -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(|| api_call("GET", "/api/me", None).map(|_| ())).await.map_err(|e| e.to_string())?
+async fn check_login(api: Option<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || api_call(&api, "GET", "/api/me", None).map(|_| ())).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-async fn list_tags() -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(|| api_call("GET", "/api/tags", None)).await.map_err(|e| e.to_string())?
+async fn list_tags(api: Option<String>) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || api_call(&api, "GET", "/api/tags", None)).await.map_err(|e| e.to_string())?
 }
 
 /// Members of the Discord server (the bot sends them to the backend), for linking a people tag (API.md 10.x).
 #[tauri::command]
-async fn discord_members() -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(|| api_call("GET", "/api/discord/members", None)).await.map_err(|e| e.to_string())?
+async fn discord_members(api: Option<String>) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || api_call(&api, "GET", "/api/discord/members", None)).await.map_err(|e| e.to_string())?
 }
 
 /// Link a tag with a Discord member (`user`), a game (`game`, Discord app ID) or a game name (`game_name`).
 /// `force` like the web: a thing linked to another tag moves here (the window warned about it).
 #[tauri::command]
-async fn tag_link(tag_id: i64, kind: String, external_id: String) -> Result<Value, String> {
+async fn tag_link(api: Option<String>, tag_id: i64, kind: String, external_id: String) -> Result<Value, String> {
     if !matches!(kind.as_str(), "user" | "game" | "game_name") {
         return Err(t("app.invalidLinkKind").into());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        api_call("POST", "/api/tag/link", Some(json!({ "tag_id": tag_id, "kind": kind, "external_id": external_id, "force": true })))
+        api_call(&api, "POST", "/api/tag/link", Some(json!({ "tag_id": tag_id, "kind": kind, "external_id": external_id, "force": true })))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -418,9 +806,9 @@ fn query_escape(s: &str) -> String {
 /// Returns { public_id: clip from /api/clips/search, or null when the clip was deleted }.
 /// A clip whose state is unknown (network error, other account) is left out.
 #[tauri::command]
-async fn remote_clips(ids: Vec<String>, since: String) -> Result<Value, String> {
+async fn remote_clips(api: Option<String>, ids: Vec<String>, since: String) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let uid = config()["discord_uid"].as_str().map(String::from).ok_or(t("app.areNotSigned"))?;
+        let uid = my_uid(&api)?;
         let mut out = serde_json::Map::new();
         let mut cursor: Option<String> = None;
         for _ in 0..20 {
@@ -428,7 +816,7 @@ async fn remote_clips(ids: Vec<String>, since: String) -> Result<Value, String> 
             if let Some(c) = &cursor {
                 path += &format!("&cursor={}", query_escape(c));
             }
-            let v = api_call("GET", &path, None)?;
+            let v = api_call(&api, "GET", &path, None)?;
             for c in v["clips"].as_array().into_iter().flatten() {
                 if let Some(id) = c["public_id"].as_str().filter(|id| ids.iter().any(|x| x == id)) {
                     out.insert(id.to_string(), c.clone());
@@ -440,7 +828,7 @@ async fn remote_clips(ids: Vec<String>, since: String) -> Result<Value, String> 
             }
         }
         // Not in the list: deleted only when /api/clip/info says 404.
-        let base = api_base();
+        let base = base_of(&api);
         let tok = token(&base).unwrap_or_default();
         let missing: Vec<String> = ids.iter().filter(|id| !out.contains_key(*id)).cloned().collect();
         for id in &missing {
@@ -463,6 +851,13 @@ fn clip_file(path: &str) -> Result<PathBuf, String> {
         return Err(t("app.clipFileNoLonger").into());
     }
     Ok(p)
+}
+
+/// Picture size, codec, frame rate, length and size of a clip on this PC (`info.rs`).
+#[tauri::command]
+async fn clip_info(path: String) -> Option<Value> {
+    let p = clip_file(&path).ok()?;
+    tauri::async_runtime::spawn_blocking(move || info::read(&p)).await.ok()?
 }
 
 /// Open the clip in the system's default media player.
@@ -495,7 +890,7 @@ fn is_hex_color(c: &str) -> bool {
 
 /// New tag, same fields as the web's tag dialog (category, colors; API.md tags).
 #[tauri::command]
-async fn create_tag(label: String, category: String, background_color: String, text_color: String) -> Result<Value, String> {
+async fn create_tag(api: Option<String>, label: String, category: String, background_color: String, text_color: String) -> Result<Value, String> {
     let label: String = label.trim().chars().take(32).collect();
     if label.is_empty() {
         return Err(t("app.tagNeedsName").into());
@@ -505,6 +900,7 @@ async fn create_tag(label: String, category: String, background_color: String, t
     }
     tauri::async_runtime::spawn_blocking(move || {
         api_call(
+            &api,
             "POST",
             "/api/tags",
             Some(json!({ "label": label, "category": category, "text_color": text_color, "background_color": background_color })),
@@ -516,7 +912,7 @@ async fn create_tag(label: String, category: String, background_color: String, t
 
 /// Edit a tag: all fields, like the web's tag dialog (API.md 10.4). Changing the category drops links of the old kind.
 #[tauri::command]
-async fn update_tag(id: i64, label: String, category: String, background_color: String, text_color: String) -> Result<Value, String> {
+async fn update_tag(api: Option<String>, id: i64, label: String, category: String, background_color: String, text_color: String) -> Result<Value, String> {
     let label: String = label.trim().chars().take(32).collect();
     if label.is_empty() {
         return Err(t("app.tagNeedsName").into());
@@ -526,6 +922,7 @@ async fn update_tag(id: i64, label: String, category: String, background_color: 
     }
     tauri::async_runtime::spawn_blocking(move || {
         api_call(
+            &api,
             "PUT",
             &format!("/api/tag?t={id}"),
             Some(json!({ "label": label, "category": category, "text_color": text_color, "background_color": background_color })),
@@ -537,17 +934,17 @@ async fn update_tag(id: i64, label: String, category: String, background_color: 
 
 /// Delete a tag everywhere: from all clips and its Discord links (API.md 10.5).
 #[tauri::command]
-async fn delete_tag(id: i64) -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(move || api_call("DELETE", &format!("/api/tag?t={id}"), None)).await.map_err(|e| e.to_string())?
+async fn delete_tag(api: Option<String>, id: i64) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || api_call(&api, "DELETE", &format!("/api/tag?t={id}"), None)).await.map_err(|e| e.to_string())?
 }
 
 /// Remove one Discord link of a tag (`id` from `links[].id`). Already gone = fine.
 #[tauri::command]
-async fn tag_unlink(id: i64) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || match api_call("DELETE", &format!("/api/tag/link?id={id}"), None) {
+async fn tag_unlink(api: Option<String>, id: i64) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || match api_try(&api, "DELETE", &format!("/api/tag/link?id={id}"), None) {
         Ok(_) => Ok(()),
-        Err(e) if e.contains("404") || e.to_lowercase().contains("neexistuje") => Ok(()),
-        Err(e) => Err(e),
+        Err(e) if e.code == "link_not_found" => Ok(()),
+        Err(e) => Err(e.text),
     })
     .await
     .map_err(|e| e.to_string())?
@@ -569,7 +966,7 @@ struct UploadedEdit {
 
 /// Save edits of a clip that is already on the server.
 #[tauri::command]
-async fn save_uploaded(edit: UploadedEdit) -> Result<(), String> {
+async fn save_uploaded(api: Option<String>, edit: UploadedEdit) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let mut body = json!({
             "public_id": edit.public_id,
@@ -584,18 +981,55 @@ async fn save_uploaded(edit: UploadedEdit) -> Result<(), String> {
         if let Some(at) = edit.clipped_at.filter(|a| !a.is_empty()) {
             body["clipped_at"] = json!(at);
         }
-        api_call("POST", "/api/clip/edit", Some(body))?;
-        api_call("POST", "/api/clip/tags", Some(json!({ "public_id": edit.public_id, "tag_ids": edit.tag_ids })))?;
+        api_call(&api, "POST", "/api/clip/edit", Some(body))?;
+        api_call(&api, "POST", "/api/clip/tags", Some(json!({ "public_id": edit.public_id, "tag_ids": edit.tag_ids })))?;
         Ok(())
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
+/// Deletes the user's own clip on Clipshare (API.md 9.2). The file on this PC stays. Already gone = done.
 #[tauri::command]
-async fn share_link(public_id: String) -> Result<String, String> {
+async fn delete_uploaded(api: Option<String>, public_id: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let v = api_call("POST", "/api/clip/share", Some(json!({ "public_id": public_id })))?;
+        let base = base_of(&api);
+        let tok = token(&base).ok_or(t("app.areNotSigned"))?;
+        let req = agent().delete(&format!("{base}/api/clip/delete?c={}", query_escape(&public_id))).set("Cookie", &format!("relace={tok}"));
+        match req.call() {
+            Ok(_) | Err(ureq::Error::Status(404, _)) => Ok(()),
+            Err(ureq::Error::Status(401, _)) => {
+                let _ = daemon(json!({ "cmd": "expired", "api": base }));
+                Err(t("app.signExpiredSignAgain").into())
+            }
+            Err(ureq::Error::Status(403, _)) => Err(t("app.deleteNotYours").into()),
+            Err(ureq::Error::Status(status, r)) => {
+                let no = refused(status, r.into_json().ok());
+                Err(if no.code == "clip_in_moment" { t("app.deleteInMoment").into() } else { no.text })
+            }
+            Err(e) => Err(format!("{} ({e}).", t("app.cannotReachServer"))),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Where Windows says which programs may use the microphone.
+#[tauri::command]
+fn open_microphone_settings() {
+    shell_open("ms-settings:privacy-microphone");
+}
+
+/// How to host an own Clipshare.
+#[tauri::command]
+fn open_repo() {
+    shell_open("https://github.com/petikwastaken/clipshare");
+}
+
+#[tauri::command]
+async fn share_link(api: Option<String>, public_id: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let v = api_call(&api, "POST", "/api/clip/share", Some(json!({ "public_id": public_id })))?;
         v["share_url"].as_str().map(String::from).ok_or_else(|| t("app.serverReturnedNoLink").into())
     })
     .await
@@ -606,8 +1040,7 @@ async fn share_link(public_id: String) -> Result<String, String> {
 #[tauri::command]
 async fn check_server(url: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let ok_scheme = url.starts_with("https://") || url.starts_with("http://127.0.0.1") || url.starts_with("http://localhost");
-        if !ok_scheme {
+        if !is_web(&url) {
             return Err(t("app.addressMustStartHttps").to_string());
         }
         let resp = agent()
@@ -715,7 +1148,11 @@ async fn current_game(waiting: Vec<u32>) -> Option<Value> {
                     .collect()
             })
             .unwrap_or_default();
-        let list: Vec<String> = named.iter().map(|(e, _)| e.clone()).collect();
+        // Games the user removed, by name or by exe (the daemon does the same, games::load).
+        let hidden = config()["hidden_games"].as_array().cloned().unwrap_or_default();
+        let is = |key: &str, value: &str| !value.is_empty() && hidden.iter().any(|h| h[key].as_str().unwrap_or("").to_lowercase() == value.to_lowercase());
+        let not_games: Vec<&str> = named.iter().filter(|(_, n)| is("name", n)).map(|(e, _)| e.rsplit('/').next().unwrap_or(e)).collect();
+        let list: Vec<String> = named.iter().filter(|(_, n)| !is("name", n)).map(|(e, _)| e.clone()).collect();
         // Name: Discord's game name, else the window title, else the exe name.
         let describe = |pid: u32, exe: &str, is_waiting: bool| {
             let path = exe_path(pid);
@@ -726,7 +1163,7 @@ async fn current_game(waiting: Vec<u32>) -> Option<Value> {
             let name = discord
                 .or_else(|| titles.iter().find(|(p, t)| *p == pid && !t.trim().is_empty()).map(|(_, t)| t.trim().to_string()))
                 .unwrap_or_else(|| exe.trim_end_matches(".exe").to_string());
-            json!({ "pid": pid, "path": path, "name": name, "waiting": is_waiting })
+            json!({ "pid": pid, "path": path, "exe": exe, "name": name, "waiting": is_waiting })
         };
         if let Some((pid, exe)) = procs.iter().find(|(p, _)| waiting.contains(p)) {
             return Some(describe(*pid, exe, true));
@@ -744,7 +1181,8 @@ async fn current_game(waiting: Vec<u32>) -> Option<Value> {
             .iter()
             .filter(|(pid, exe)| {
                 let hit = |l: &[String]| game_matches(l, exe, None) && game_matches(l, exe, exe_path(*pid).as_deref());
-                hit(&custom) || hit(&list)
+                // From the list only with a window: Roblox can wait in the background all day.
+                !is("exe", exe) && !not_games.contains(&exe.as_str()) && (hit(&custom) || (titles.iter().any(|(p, _)| p == pid) && hit(&list)))
             })
             .collect();
         found.sort_by_key(|(pid, _)| *pid != fg);
@@ -817,7 +1255,7 @@ async fn exe_icon(path: String) -> Option<Value> {
 
 /// Programs with a visible window, to pick a game from (like Discord's "Add it!").
 /// One entry per exe: `{ path, exe, title }`, sorted by window title.
-#[tauri::command]
+#[tauri::command(async)]
 fn running_apps() -> Vec<Value> {
     let mut windows: Vec<(u32, String)> = Vec::new();
     unsafe { EnumWindows(Some(collect_window), &mut windows as *mut _ as LPARAM) };
@@ -846,10 +1284,17 @@ fn running_apps() -> Vec<Value> {
 /// The window plays clips straight from disk (asset protocol). The scope lives only as long as
 /// the window, so every folder that holds a queued clip (or its own thumbnail image) is allowed
 /// again on each start: clips from an older clip folder or added by hand keep playing.
-fn allow_clip_folders(app: &tauri::AppHandle, queue: &Value) {
+fn allow_clip_folders(app: &tauri::AppHandle, cfg: &Value, queue: &Value) {
     use std::sync::Mutex;
     static DONE: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
     let mut done = DONE.lock().unwrap();
+    let folders = cfg["library"].as_array().into_iter().flatten().chain([&cfg["source"]]).filter_map(|s| s["folder"].as_str());
+    for dir in folders.map(PathBuf::from) {
+        if !done.contains(&dir) {
+            let _ = app.asset_protocol_scope().allow_directory(&dir, true);
+            done.push(dir);
+        }
+    }
     for c in queue["clips"].as_array().into_iter().flatten() {
         for p in [c["path"].as_str(), c["thumb"]["Image"].as_str()].into_iter().flatten() {
             if let Some(dir) = std::path::Path::new(p).parent().map(PathBuf::from) {
@@ -875,6 +1320,18 @@ fn autostart_enabled() -> bool {
     let mut size: u32 = 0;
     unsafe {
         RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), val.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), std::ptr::null_mut(), &mut size) == 0
+            && !turned_off_in_windows()
+    }
+}
+
+/// Windows then does not start it, though the value in `Run` is there. An odd first byte means off.
+fn turned_off_in_windows() -> bool {
+    let (key, val) = (w(RUN_OFF_KEY), w(RUN_VALUE));
+    let mut data = [0u8; 64];
+    let mut size = data.len() as u32;
+    unsafe {
+        RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), val.as_ptr(), RRF_RT_REG_BINARY, std::ptr::null_mut(), data.as_mut_ptr() as *mut _, &mut size) == 0
+            && data[0] & 1 == 1
     }
 }
 
@@ -885,7 +1342,7 @@ fn set_autostart(enabled: bool) -> Result<(), String> {
     unsafe {
         if enabled {
             let exe = daemon_exe().ok_or(t("app.exeNotFound"))?;
-            let data = w(&format!("\"{}\"", exe.display()));
+            let data = w(&format!("\"{}\" --autostart", exe.display())); // as the daemon writes it
             let r = RegSetKeyValueW(
                 HKEY_CURRENT_USER,
                 key.as_ptr(),
@@ -896,6 +1353,9 @@ fn set_autostart(enabled: bool) -> Result<(), String> {
             );
             if r != 0 {
                 return Err(t("app.couldNotTurnStart").into());
+            }
+            if turned_off_in_windows() {
+                RegDeleteKeyValueW(HKEY_CURRENT_USER, w(RUN_OFF_KEY).as_ptr(), val.as_ptr());
             }
         } else {
             RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), val.as_ptr());
@@ -909,9 +1369,22 @@ fn set_autostart(enabled: bool) -> Result<(), String> {
 fn already_running() -> bool {
     let name = w("Local\\ClipshareNextUI");
     // The mutex lives as long as this process; Windows frees it on exit.
-    let first = unsafe { !CreateMutexW(std::ptr::null(), 0, name.as_ptr()).is_null() && GetLastError() != ERROR_ALREADY_EXISTS };
-    if first {
-        return false;
+    let first = || unsafe {
+        let m = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+        let first = !m.is_null() && GetLastError() != ERROR_ALREADY_EXISTS;
+        if !first && !m.is_null() {
+            CloseHandle(m);
+        }
+        first
+    };
+    // Started instead of a window that stayed empty: that one is just closing.
+    for _ in 0..if alive::is_again() { 100 } else { 1 } {
+        if first() {
+            return false;
+        }
+        if alive::is_again() {
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
     let mut windows: Vec<(u32, String)> = Vec::new();
     unsafe { EnumWindows(Some(collect_window), &mut windows as *mut _ as LPARAM) };
@@ -922,7 +1395,7 @@ fn already_running() -> bool {
         let mut pid = 0u32;
         unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
         let ours = pid != own
-            && windows.iter().any(|(p, title)| *p == pid && title == "Clipshare")
+            && windows.iter().any(|(p, title)| *p == pid && title == "Clipshare Client")
             && exe_path(pid).is_some_and(|e| e.to_lowercase().ends_with("clipshare-next-ui.exe"));
         if ours {
             unsafe {
@@ -959,8 +1432,8 @@ async fn pick_files(window: tauri::WebviewWindow, kind: String) -> Result<Vec<St
 
 /// Windows folder picker for the clip folder. `None` = cancelled.
 #[tauri::command]
-async fn pick_folder(window: tauri::WebviewWindow) -> Option<String> {
-    let start = env_dir("USERPROFILE").join("Videos");
+async fn pick_folder(window: tauri::WebviewWindow, start: Option<String>) -> Option<String> {
+    let start = start.map(PathBuf::from).filter(|p| p.is_dir()).unwrap_or_else(videos_dir);
     tauri::async_runtime::spawn_blocking(move || {
         rfd::FileDialog::new()
             .set_title(t("app.chooseClipFolder"))
@@ -977,26 +1450,19 @@ async fn pick_folder(window: tauri::WebviewWindow) -> Option<String> {
 /// Tags from the Discord bot for a clip, like the web's "Tagy z Discordu" button
 /// (API.md 20.3). `start`/`end` are ISO times with zone; the author is this user.
 #[tauri::command]
-async fn autotag(start: String, end: String) -> Result<Value, String> {
-    let uid = config()["discord_uid"].as_str().map(String::from).ok_or(t("app.areNotSigned"))?;
+async fn autotag(api: Option<String>, start: String, end: String) -> Result<Value, String> {
+    let uid = my_uid(&api)?;
     tauri::async_runtime::spawn_blocking(move || {
-        api_call("POST", "/api/autotag", Some(json!({ "discord_uid": uid, "start": start, "end": end }))).map(|v| v["tags"].clone())
+        api_call(&api, "POST", "/api/autotag", Some(json!({ "discord_uid": uid, "start": start, "end": end }))).map(|v| v["tags"].clone())
     })
     .await
     .map_err(|e| e.to_string())?
-    .map_err(|e| match e.as_str() {
-        "invalid_time" => t("app.clipHasNoValid").to_string(),
-        "invalid_range" => t("app.clipHasInvalidLength").to_string(),
-        "invalid_discord_uid" => t("app.clipHasNoValid2").to_string(),
-        "autotagging_failed" => t("app.couldNotGetTags").to_string(),
-        _ => e,
-    })
 }
 
 fn open_dialog(owner: isize, kind: &str) -> Vec<String> {
-    let image = kind == "image" || kind == "sound";
+    let image = kind == "image";
     let filter = if kind == "sound" {
-        w(&format!("{} (wav, mp3, ogg, m4a)\0*.wav;*.mp3;*.ogg;*.m4a;*.wma\0", t("app.sounds")))
+        w(&format!("{} (wav, mp3, ogg, m4a, mp4)\0*.wav;*.mp3;*.ogg;*.m4a;*.wma;*.mp4;*.mov;*.mkv;*.webm;*.avi\0", t("app.sounds")))
     } else if image {
         w(&format!("{} (jpg, png, webp, gif)\0*.jpg;*.jpeg;*.png;*.webp;*.gif\0", t("app.images")))
     } else {
@@ -1033,23 +1499,46 @@ fn open_dialog(owner: isize, kind: &str) -> Vec<String> {
     }
 }
 
+/// What the tray wants to see (`--view=`), handed over in a file: the window may already be open, in another process.
+fn view_file() -> PathBuf {
+    env_dir("LOCALAPPDATA").join("Clipshare Next").join("view.txt")
+}
+
+fn ask_view() {
+    let _ = match std::env::args().find_map(|a| a.strip_prefix("--view=").map(String::from)) {
+        Some(v) => std::fs::write(view_file(), v),
+        None => std::fs::remove_file(view_file()),
+    };
+}
+
+/// Only once: after that the user goes wherever they want.
+fn take_view() -> Option<String> {
+    let v = std::fs::read_to_string(view_file()).ok()?;
+    let _ = std::fs::remove_file(view_file());
+    Some(v)
+}
+
 fn main() {
+    ask_view();
     if already_running() {
         return;
     }
+    std::thread::spawn(copy::forget_old);
     tauri::Builder::default()
-        .setup(|app| {
-            // Clip previews come straight from the clip folder.
-            if let Some(folder) = config()["source"]["folder"].as_str() {
-                let _ = app.asset_protocol_scope().allow_directory(folder, true);
-            }
-            Ok(())
-        })
         .invoke_handler(tauri::generate_handler![
             get_state,
             lang,
             play_sound,
+            sound_length,
+            sound_cut,
             key_free,
+            recorder_probe,
+            levels,
+            library,
+            older_clips,
+            wall_clips,
+            clip_info,
+            open_party,
             own_sound,
             open_web,
             daemon,
@@ -1062,7 +1551,7 @@ fn main() {
             delete_tag,
             discord_games,
             save_uploaded,
-            share_link,
+            share_link, delete_uploaded, open_repo, open_microphone_settings,
             check_server,
             open_logs,
             allow_folder,
@@ -1075,17 +1564,113 @@ fn main() {
             autotag,
             remote_clips,
             set_fullscreen,
+            set_language,
             open_clip,
             reveal_clip,
+            update::update_check,
+            update::update_install,
+            copy::copy_clip,
+            copy::copy_stop,
+            copy::show_clip,
+            copy::show_stop,
+            copy::clip_picture,
+            copy::clip_sounds,
+            copy::split_sounds,
             check_login
         ])
+        .setup(|app| {
+            alive::watch(app);
+            Ok(())
+        })
         .run(tauri::generate_context!())
-        .expect("failed to start the Clipshare window");
+        .unwrap_or_else(|e| alive::log(&format!("cannot start the window: {e}")));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_website_is_opened() {
+        for good in ["https://clipshare.example/spa.html", "http://127.0.0.1:5000/spa.html", "http://localhost"] {
+            assert!(super::is_web(good), "{good}");
+        }
+        for bad in ["http://clipshare.example", "file:///C:/Windows/notepad.exe", "calc.exe", "https://a.cz/\" --x", "http://localhost.evil.cz/"] {
+            assert!(!super::is_web(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn sounds_of_the_same_name_do_not_replace_each_other() {
+        let root = std::env::temp_dir().join(format!("clipshare-sounds-{}", std::process::id()));
+        let (a, b, dir) = (root.join("a"), root.join("b"), root.join("sounds"));
+        [&a, &b, &dir].iter().for_each(|d| std::fs::create_dir_all(d).unwrap());
+        std::fs::write(a.join("ping.wav"), "1").unwrap();
+        std::fs::write(b.join("ping.wav"), "2").unwrap();
+        let keep = |d: &std::path::Path| super::keep_sound(&d.join("ping.wav"), &dir).unwrap();
+        assert_eq!([keep(&a), keep(&b), keep(&a), keep(&b)], ["ping.wav", "ping (2).wav", "ping.wav", "ping (2).wav"]);
+        std::fs::remove_file(a.join("ping.wav")).unwrap();
+        assert_eq!(std::fs::read(dir.join("ping.wav")).unwrap(), b"1", "the original is gone, the copy stays");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_desktop_is_not_on_the_wall() {
+        let of = |p: &str| super::of_desktop(std::path::Path::new(p));
+        assert!(of(r"C:\v\Desktop\Desktop 2026.12.14 - 22.34.50.03.DVR.mp4"));
+        assert!(of(r"C:\v\Clipshare\Clipshare 2026.12.19 - 12.40.53.651.mp4"));
+        assert!(!of(r"C:\v\Clipshare\Valorant\Valorant 2026.12.19 - 12.40.53.651.mp4"));
+    }
+
+    #[test]
+    fn the_wall_takes_games_in_turns() {
+        let clip = |t: f64, p: &str| (t, std::path::PathBuf::from(p), 1);
+        let all = vec![clip(9.0, r"C:\v\CS\3.mp4"), clip(8.0, r"C:\v\CS\2.mp4"), clip(7.0, r"C:\v\GTA\1.mp4"), clip(6.0, r"C:\v\CS\1.mp4")];
+        let times: Vec<f64> = super::in_turns(all, 3).iter().map(|c| c.0).collect();
+        assert_eq!(times, [9.0, 7.0, 8.0]);
+    }
+
+    /// The later one would silently replace the first ("0×" for the bitrate).
+    #[test]
+    fn no_function_of_the_window_twice() {
+        let mut seen = std::collections::HashSet::new();
+        for line in include_str!("../web/index.html").lines() {
+            if let Some(name) = line.strip_prefix("  function ").and_then(|l| l.split('(').next()) {
+                assert!(seen.insert(name), "{name}");
+            }
+        }
+        assert!(seen.len() > 100);
+    }
+
+    #[test]
+    fn the_codes_of_the_server_are_sentences() {
+        let said = |code: &str| refused(409, Some(json!({ "error": code })));
+        for (code, key) in [("tag_exists", "server.tag_exists"), ("link_conflict", "server.link_conflict"), ("invalid_range", "app.clipHasInvalidLength")] {
+            assert_eq!(said(code), Refused { code: code.into(), text: t(key).into() });
+            assert!(t(key).contains(' '), "{key} has no text");
+        }
+        assert_eq!(said("Tag už existuje.").text, "Tag už existuje.", "an older server");
+        assert!(said("brand_new").text.ends_with(" 409 (brand_new)."), "a code nobody knows yet");
+        assert!(refused(502, None).text.ends_with(" 502."), "not JSON (Cloudflare)");
+    }
+
+    /// A picture that is used and is not there stops the whole list it belongs to (the tags of a clip did not redraw).
+    #[test]
+    fn every_picture_of_the_window_is_there() {
+        let page = include_str!("../web/index.html");
+        let mut used = 0;
+        for (i, _) in page.match_indices("ICON_") {
+            let name = page[i..].split(|c: char| !c.is_ascii_uppercase() && c != '_').next().unwrap();
+            assert!(page.contains(&format!("var {name} = '")), "{name}");
+            used += 1;
+        }
+        for part in page.split("ico('").skip(1) {
+            let name = part.split('\'').next().unwrap();
+            assert!(page.contains(&format!("\n    {name}: '<")), "{name}");
+            used += 1;
+        }
+        assert!(used > 50, "{used}");
+    }
 
     #[test]
     fn website_from_api_address() {

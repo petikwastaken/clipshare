@@ -12,7 +12,15 @@ fn target(api_base: &str) -> Vec<u16> {
 }
 
 pub fn load(api_base: &str) -> Option<String> {
-    let t = target(api_base);
+    read(target(api_base))
+}
+
+/// Sign-in of the older client (`adopt.rs`).
+pub fn load_from(app: &str, api_base: &str) -> Option<String> {
+    read(w(&format!("{app}:{api_base}")))
+}
+
+fn read(t: Vec<u16>) -> Option<String> {
     unsafe {
         let mut cred: *mut CREDENTIALW = std::ptr::null_mut();
         if CredReadW(t.as_ptr(), CRED_TYPE_GENERIC, 0, &mut cred) == 0 || cred.is_null() {

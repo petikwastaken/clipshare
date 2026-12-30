@@ -12,7 +12,8 @@ pub fn duration_if_complete(path: &Path) -> io::Result<Option<f64>> {
     let mut pos = 0u64;
     while pos + 8 <= len {
         let (size, kind, header) = read_box_header(&mut f, pos, len)?;
-        if size < header || pos + size > len {
+        // (A damaged file can say any size.)
+        if size < header || size > len - pos {
             return Ok(None);
         }
         if &kind == b"moov" {
@@ -45,7 +46,7 @@ fn read_mvhd(f: &mut File, start: u64, end: u64) -> io::Result<Option<f64>> {
     let mut pos = start;
     while pos + 8 <= end {
         let (size, kind, header) = read_box_header(f, pos, end)?;
-        if size < header {
+        if size < header || size > end - pos {
             return Ok(None);
         }
         if &kind == b"mvhd" {
@@ -110,6 +111,15 @@ mod tests {
         let writing = dir.join("writing.mp4");
         std::fs::File::create(&writing).unwrap().write_all(&partial).unwrap();
         assert_eq!(duration_if_complete(&writing).unwrap(), None);
+
+        // A box that says it is almost 2^64 long.
+        let mut wild = boxed(b"ftyp", b"isom0000");
+        wild.extend([0, 0, 0, 1]);
+        wild.extend(b"mdat");
+        wild.extend((u64::MAX - 7).to_be_bytes());
+        let damaged = dir.join("damaged.mp4");
+        std::fs::File::create(&damaged).unwrap().write_all(&wild).unwrap();
+        assert_eq!(duration_if_complete(&damaged).unwrap(), None);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

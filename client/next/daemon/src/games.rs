@@ -10,6 +10,7 @@ use std::time::{Duration, SystemTime};
 
 use serde::Deserialize;
 
+use crate::config::HiddenGame;
 use crate::util;
 
 const URL: &str = "https://discord.com/api/v9/applications/detectable";
@@ -127,11 +128,71 @@ pub fn spawn_refresh() {
     let _ = std::thread::Builder::new().name("games".into()).spawn(refresh_if_old);
 }
 
-/// The saved exe patterns (empty when the list was never downloaded).
-pub fn load() -> Vec<String> {
-    std::fs::read_to_string(file())
-        .map(|s| s.lines().map(|l| l.split('\t').next().unwrap_or(l).to_string()).collect())
-        .unwrap_or_default()
+/// The saved exe patterns without the games the user removed (empty when the list was never downloaded), and the
+/// exe names that are not games: those of the removed ones, whichever of them runs.
+pub fn load(hidden: &[HiddenGame]) -> (Vec<String>, Vec<String>) {
+    split(&std::fs::read_to_string(file()).unwrap_or_default(), hidden)
+}
+
+fn split(text: &str, hidden: &[HiddenGame]) -> (Vec<String>, Vec<String>) {
+    let names: Vec<String> = hidden.iter().map(|h| h.name.trim().to_lowercase()).filter(|n| !n.is_empty()).collect();
+    let mut not_games: Vec<String> = hidden.iter().map(|h| h.exe.trim().to_lowercase()).filter(|e| !e.is_empty()).collect();
+    let mut list = Vec::new();
+    for line in text.lines() {
+        let (exe, name) = line.split_once('\t').unwrap_or((line, ""));
+        if !names.is_empty() && names.contains(&name.to_lowercase()) {
+            not_games.push(exe.rsplit('/').next().unwrap_or(exe).to_string());
+        } else {
+            list.push(exe.to_string());
+        }
+    }
+    (list, not_games)
+}
+
+/// A running game that is surely a game: on Discord's list or added by hand.
+#[derive(Debug, PartialEq)]
+pub struct Known {
+    /// Discord's ID, when its list has the game.
+    pub id: Option<String>,
+    pub name: String,
+}
+
+pub fn known(exe: &str, path: Option<&str>, custom: &[String]) -> Option<Known> {
+    let ids = std::fs::read_to_string(ids_file()).unwrap_or_default();
+    known_in(&std::fs::read_to_string(file()).unwrap_or_default(), &ids, exe, path, custom)
+}
+
+fn known_in(list: &str, ids: &str, exe: &str, path: Option<&str>, custom: &[String]) -> Option<Known> {
+    let named = list.lines().filter_map(|l| l.split_once('\t')).find(|(e, n)| !n.is_empty() && matches(&[e.to_string()], exe, path)).map(|(_, n)| n);
+    match named {
+        Some(n) => {
+            let id = ids.lines().filter_map(|l| l.split_once('\t')).find(|(_, rest)| rest.split('\t').next() == Some(n)).map(|(id, _)| id.to_string());
+            Some(Known { id, name: n.to_string() })
+        }
+        None => {
+            let file = custom.iter().filter_map(|p| p.rsplit(['\\', '/']).next()).find(|f| f.eq_ignore_ascii_case(exe))?;
+            Some(Known { id: None, name: file.strip_suffix(".exe").or(file.strip_suffix(".EXE")).unwrap_or(file).to_string() })
+        }
+    }
+}
+
+/// Name of a running game for people: Discord's, else the one of its file.
+pub fn name_of(exe: &str, path: Option<&str>, custom: &[String]) -> String {
+    let text = std::fs::read_to_string(file()).unwrap_or_default();
+    let named = text.lines().filter_map(|l| l.split_once('\t')).find(|(e, n)| !n.is_empty() && matches(&[e.to_string()], exe, path)).map(|(_, n)| n.to_string());
+    named.unwrap_or_else(|| {
+        let file = custom.iter().filter_map(|p| p.rsplit(['\\', '/']).next()).find(|f| f.eq_ignore_ascii_case(exe)).unwrap_or(exe);
+        file.strip_suffix(".exe").or(file.strip_suffix(".EXE")).unwrap_or(file).to_string()
+    })
+}
+
+/// A game's name as a folder: without what Windows does not allow there.
+pub fn folder_name(game: &str) -> String {
+    let clean: String = game.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { ' ' } else { c }).filter(|c| !"™®©".contains(*c)).collect();
+    let clean: String = clean.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect();
+    let clean = clean.trim_matches(|c| c == '.' || c == ' ');
+    let device = ["con", "prn", "aux", "nul"].iter().any(|d| clean.eq_ignore_ascii_case(d));
+    if clean.is_empty() || device { format!("{clean}_") } else { clean.to_string() }
 }
 
 /// Does a process match an entry? Discord's way: the exe path ends with the
@@ -148,6 +209,35 @@ pub fn matches(list: &[String], exe: &str, full_path: Option<&str>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_removed_game_goes_with_all_its_programs() {
+        let text = "robloxplayerbeta.exe\tRoblox\nroblox/windows10universal.exe\tRoblox\nwin64/cs2.exe\tCounter-Strike 2";
+        let hidden = [HiddenGame { name: "Roblox".into(), exe: String::new() }, HiddenGame { name: "Malování".into(), exe: "MSPaint.exe".into() }];
+        let (list, not_games) = split(text, &hidden);
+        assert_eq!(list, ["win64/cs2.exe"]);
+        assert_eq!(not_games, ["mspaint.exe", "robloxplayerbeta.exe", "windows10universal.exe"]);
+        assert_eq!(split(text, &[]).0.len(), 3);
+    }
+
+    #[test]
+    fn only_a_known_game_gets_a_tag() {
+        let list = "win64/cs2.exe\tCounter-Strike 2\nosu!.exe\tosu!";
+        let ids = "1\tCounter-Strike\t\t\n730\tCounter-Strike 2\tCS2\tabc";
+        let of = |exe: &str, path: Option<&str>| known_in(list, ids, exe, path, &["D:\\Hry\\MojeHra.exe".into()]);
+        assert_eq!(of("cs2.exe", Some("C:\\g\\bin\\win64\\cs2.exe")), Some(Known { id: Some("730".into()), name: "Counter-Strike 2".into() }));
+        assert_eq!(of("osu!.exe", None), Some(Known { id: None, name: "osu!".into() }));
+        assert_eq!(of("mojehra.exe", None), Some(Known { id: None, name: "MojeHra".into() }));
+        assert_eq!(of("discord.exe", None), None);
+    }
+
+    #[test]
+    fn names_of_folders() {
+        assert_eq!(folder_name("Tom Clancy's Rainbow Six®: Siege"), "Tom Clancy's Rainbow Six Siege");
+        assert_eq!(folder_name("Portal 2..."), "Portal 2");
+        assert_eq!((folder_name("???"), folder_name("CON")), ("_".to_string(), "CON_".to_string()));
+        assert_eq!(name_of("nejakahra.exe", None, &["D:\\Hry\\NejakaHra.exe".into()]), "NejakaHra");
+    }
 
     #[test]
     fn parses_and_matches_like_discord() {

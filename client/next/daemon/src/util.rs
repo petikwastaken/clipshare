@@ -3,6 +3,7 @@
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering::Relaxed;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
@@ -43,14 +44,30 @@ pub fn from_w(buf: &[u16]) -> String {
     String::from_utf16_lossy(&buf[..end])
 }
 
-fn env_dir(var: &str) -> PathBuf {
+pub fn env_dir(var: &str) -> PathBuf {
     std::env::var_os(var).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
 }
 
 /// Read a JSON file. A missing file gives the default; a damaged one is kept
 /// as `<name>.bad` (so the clip queue is not silently overwritten) and logged.
 pub fn load_json<T: serde::de::DeserializeOwned + Default>(path: &std::path::Path) -> T {
-    let Ok(bytes) = fs::read(path) else { return T::default() };
+    let mut tries = 0;
+    let bytes = loop {
+        match fs::read(path) {
+            Ok(b) => break b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return T::default(),
+            // An antivirus or a backup has it open: the default would be saved over all the clips have.
+            Err(_) if tries < 50 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            Err(e) => {
+                log(&format!("{} cannot be read: {e}", path.display()));
+                let _ = fs::copy(path, path.with_extension("json.bad"));
+                return T::default();
+            }
+        }
+    };
     match serde_json::from_slice(&bytes) {
         Ok(v) => v,
         Err(e) => {
@@ -58,6 +75,21 @@ pub fn load_json<T: serde::de::DeserializeOwned + Default>(path: &std::path::Pat
             let _ = fs::rename(path, path.with_extension("json.bad"));
             T::default()
         }
+    }
+}
+
+/// Moves a file to the Recycle Bin, without any dialog.
+pub fn to_recycle_bin(path: &std::path::Path) -> bool {
+    use windows_sys::Win32::UI::Shell::{SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FO_DELETE, SHFILEOPSTRUCTW};
+    // The list of files ends with an empty one: two zeros.
+    let mut from = w(&path.to_string_lossy());
+    from.push(0);
+    unsafe {
+        let mut op: SHFILEOPSTRUCTW = std::mem::zeroed();
+        op.wFunc = FO_DELETE;
+        op.pFrom = from.as_ptr();
+        op.fFlags = (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT) as u16;
+        SHFileOperationW(&mut op) == 0 && op.fAnyOperationsAborted == 0
     }
 }
 
@@ -127,7 +159,6 @@ pub fn iso(unix: f64) -> String {
     format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, rem % 3600 / 60, rem % 60)
 }
 
-/// Short unique id for local queue entries.
 /// Secret random string (hex) from the system RNG, for the login `state`.
 pub fn random_hex(bytes: usize) -> String {
     use windows_sys::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
@@ -166,6 +197,7 @@ pub fn quick_hash(path: &std::path::Path) -> Option<String> {
     Some(format!("{h:016x}-{size:x}"))
 }
 
+/// Short unique id for local queue entries.
 pub fn new_id() -> String {
     use std::sync::atomic::{AtomicU32, Ordering};
     static N: AtomicU32 = AtomicU32::new(0);
@@ -173,24 +205,51 @@ pub fn new_id() -> String {
     format!("{:x}-{:x}-{:x}", nanos, std::process::id(), N.fetch_add(1, Ordering::Relaxed))
 }
 
-/// Append one line to %LOCALAPPDATA%\Clipshare\logs\daemon.log. The file is not kept open.
 /// English unless Windows is in Czech or Slovak (the window decides the same way).
 pub fn en() -> bool {
-    static EN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *EN.get_or_init(|| {
-        let primary = unsafe { GetUserDefaultUILanguage() } & 0x3ff;
-        primary != 0x05 && primary != 0x1b // LANG_CZECH, LANG_SLOVAK
-    })
+    match EN.load(Relaxed) {
+        0 => {
+            // LANG_CZECH, LANG_SLOVAK
+            let en = chosen_lang().unwrap_or_else(|| !matches!(unsafe { GetUserDefaultUILanguage() } & 0x3ff, 0x05 | 0x1b));
+            EN.store(1 + en as u8, Relaxed);
+            en
+        }
+        known => known == 2,
+    }
 }
 
-/// Text in the system language: Czech, else English.
-/// UI text by key from `client/lang/cs.json` / `en.json` (the system language, see `en`).
+/// 0 = look again, 1 = Czech, 2 = English.
+static EN: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Another language was picked in the window.
+pub fn language_changed() {
+    EN.store(0, Relaxed);
+}
+
+/// Is it English that was picked in the installer or in the settings (`HKCU\\Software\\Clipshare Next`, `Language`)?
+/// `None` = as Windows.
+fn chosen_lang() -> Option<bool> {
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
+    let (key, name) = (w("Software\\Clipshare Next"), w("Language"));
+    let mut buf = [0u16; 8];
+    let mut size = std::mem::size_of_val(&buf) as u32;
+    let ok = unsafe { RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), buf.as_mut_ptr() as *mut _, &mut size) } == 0;
+    let text = from_w(if ok { &buf } else { &[] });
+    match text.as_str() {
+        "cs" if ok => Some(false),
+        "en" if ok => Some(true),
+        _ => None,
+    }
+}
+
+/// UI text by key from `client/next/lang/cs.json` / `en.json` (the system language, see `en`).
 /// Only the used language is parsed, once, and only the daemon's own keys are kept (the files
 /// also hold the window's texts; little RAM). A missing key returns the key (a test checks they all exist).
 pub fn t(key: &'static str) -> &'static str {
-    static PACK: std::sync::OnceLock<std::collections::HashMap<String, String>> = std::sync::OnceLock::new();
-    let pack = PACK.get_or_init(|| {
-        let src = if en() { include_str!("../../lang/en.json") } else { include_str!("../../lang/cs.json") };
+    static PACKS: [std::sync::OnceLock<std::collections::HashMap<String, String>>; 2] = [const { std::sync::OnceLock::new() }; 2];
+    let en = en();
+    let pack = PACKS[en as usize].get_or_init(|| {
+        let src = if en { include_str!("../../lang/en.json") } else { include_str!("../../lang/cs.json") };
         let all: std::collections::HashMap<String, serde_json::Value> = serde_json::from_str(src).unwrap_or_default();
         all.into_iter()
             .filter(|(k, _)| ["tray.", "login.", "clips.one", "clips.few", "clips.many"].iter().any(|p| k.starts_with(p)))
@@ -209,6 +268,7 @@ pub fn tf(key: &'static str, vars: &[(&str, String)]) -> String {
     s
 }
 
+/// Append one line to %LOCALAPPDATA%\Clipshare Next\logs\daemon.log. The file is not kept open.
 pub fn log(msg: &str) {
     // Tests must not write into the user's real log.
     if cfg!(test) {
@@ -233,7 +293,7 @@ mod tests {
     use super::*;
 
     /// Both languages have the same keys, and every key the code uses (Rust and the window) exists
-    /// in client/lang/*.json, the one place for all texts.
+    /// in client/next/lang/*.json, the one place for all texts.
     #[test]
     fn lang_files_are_complete() {
         use std::collections::BTreeSet;
@@ -241,6 +301,8 @@ mod tests {
         let read = |p: &str| fs::read_to_string(root.join(p)).unwrap();
         let used = |src: &str, open: &str, close: char| -> BTreeSet<String> {
             src.match_indices(open)
+                // Not the end of another name, as in `asset("`.
+                .filter(|(i, _)| !src[..*i].ends_with(|c: char| c.is_alphanumeric() || c == '_'))
                 .filter_map(|(i, _)| src[i + open.len()..].split(close).next().map(String::from))
                 .filter(|k| k.contains('.') && !k.contains(' '))
                 .collect()
@@ -252,7 +314,7 @@ mod tests {
         let (cs, en) = (json("lang/cs.json"), json("lang/en.json"));
         assert_eq!(cs, en, "lang/cs.json and en.json differ");
         let mut rust = BTreeSet::new();
-        for f in ["daemon/src/main.rs", "daemon/src/pipeline.rs", "ui/src/main.rs"] {
+        for f in ["daemon/src/main.rs", "daemon/src/pipeline.rs", "ui/src/main.rs", "ui/src/copy.rs", "ui/src/update.rs"] {
             let src = read(f);
             rust.extend(used(&src, "t(\"", '"'));
             rust.extend(used(&src, "tf(\"", '"'));
@@ -263,7 +325,7 @@ mod tests {
         let page = read("ui/web/index.html");
         let missing: Vec<_> = used(&page, "tx('", '\'').into_iter().filter(|k| !cs.contains(k)).collect();
         assert!(missing.is_empty(), "missing in lang/*.json (window): {missing:?}");
-        assert!(!root.join("ui/web/lang").exists(), "texts belong in client/lang/*.json only");
+        assert!(!root.join("ui/web/lang").exists(), "texts belong in client/next/lang/*.json only");
     }
 
     /// A damaged queue.json is kept as .bad, not overwritten by an empty queue.

@@ -16,9 +16,31 @@ cargo build --release -p clipshare-capture
 
 Klip uloží **F8**. Když F8 drží jiný program (třeba NVIDIA), vezme se F9 nebo F7 a recorder to napíše. Pípnutí znamená uloženo. Když se klip neuloží, nepípne nic a důvod je v okně recorderu. Když klipneš znovu dřív než za 30 s, nový klip začne tam, kde skončil předchozí, takže nic není dvakrát. Název souboru je čas, kdy jsi klávesu zmáčkl. Klipy jsou ve `Videa\Clipshare`, konec je Ctrl+C. Ostatní volby ukáže `--help`.
 
-Zvuk po uložení vybere `--sound` (`ping`, `cink`, `bubl`, `klap`, `party`, `off` nebo cesta k vlastnímu zvuku do 5 s), hlasitost `--volume`. `--probe-sound <soubor>` jen zkontroluje vlastní zvuk, `--play-sound <zvuk>` ho jen přehraje. Clipshare Next spouští recorder s `--ipc`: příkazy čte ze stdin (`save`, `release` a `key [zkratka]` pro změnu klávesy, `sound <hlasitost> <zvuk>`, `quit`), události píše jako JSON řádky na stdout (docs/recorder.md, část 15).
+Další dvě klávesy jdou zapnout: `--long-key` uloží delší klip (`--long-len`, výchozí 120 s) a `--party-key` klip se zvukem party clipu.
 
-Nahrává se i mikrofon, vypne ho `--no-mic`. Když ti hra jede pomalu, zkus `--prefer game`: klip má 30 místo 60 FPS a hra o něco víc.
+Zvuk po uložení vybere `--sound` (seznam ukáže `--help`, jde i cesta k vlastnímu zvuku do 5 s), pro party clip `--party-sound`, hlasitost `--volume` (0 až 100). Garmin je nahrávka (`sounds/garmin.pcm`: mono, 16 bitů, 48 kHz), ostatní zvuky recorder skládá sám. Do souborů je vypíše `cargo test -p clipshare-capture sounds_to_files -- --ignored`. `--probe-sound <soubor>` jen zkontroluje vlastní zvuk, `--play-sound <zvuk>` ho jen přehraje.
+
+Hlasitost v klipu nastaví `--mix 100,100,100` (počítač, Discord, mikrofon, každý 0 až 200 %). `--probe` vypíše kodeky, které grafika opravdu umí, obrazovku a mikrofony, `--levels` průběžně hlasitost všech tří.
+
+Clipshare Next spouští recorder s `--ipc` (docs/recorder.md, část 15). Události píše jako JSON řádky na stdout, příkazy čte ze stdin:
+
+| Příkaz | Co udělá |
+|---|---|
+| `save [clip\|long\|party]` | uloží klip |
+| `release` | pustí všechny klávesy |
+| `key <clip\|long\|party> [zkratka]` | nastaví klávesu, bez zkratky ji vypne (u `clip` vezme výchozí) |
+| `sound <clip\|party> <hlasitost> <zvuk>` | změní zvuk po uložení |
+| `mix <počítač>,<Discord>,<mikrofon>` | změní hlasitost v klipu |
+| `mic off\|default\|<id>` | vypne nebo přepne mikrofon |
+| `tracks on\|off` | ukládat i hru, Discord, ostatní programy a mikrofon jako samostatné stopy (výchozí vypnuto); buffer začne znovu |
+| `game [pid]` | se stopami: který program je hra; bez čísla žádný |
+| `quit` | skončí |
+
+Se stopami přijde událost `playing` (`{"ev":"playing","pids":[…]}`) na začátku a pokaždé, když začne hrát nový program. Daemon mezi nimi najde hru a odpoví příkazem `game`. Klip má hotový mix a za ním stopy hry, Discordu, ostatních programů a mikrofonu (docs/recorder.md, část 4).
+
+Nahrává se i mikrofon, vypne ho `--no-mic`. Klip má rozlišení a snímkovou frekvenci podle monitoru. Když ti hra jede pomalu, zkus `--height 720 --fps 60 --bitrate 7`. Kodek vynutí `--codec`.
+
+Obraz se bere přes Windows.Graphics.Capture (Windows 11), nebo přes Desktop Duplication tam, kde Windows neumí vypnout žlutý rámeček (Windows 10). Recorder si vybere sám a řekne to událostí `capture` (`way`: `wgc` nebo `dda`); vynutit jde `--capture dda` nebo `--capture wgc`.
 
 ## Postup testování
 
@@ -51,7 +73,7 @@ Recorder nech běžet a po každé změně počkej 35 s a ulož klip. Recorder m
 
 **6. Kamarádi**
 - Pošli `target\release\clipshare-capture.exe` někomu s AMD a někomu s RTX 40 nebo novější. Stačí jim krok 1 a 2. Zajímá nás, jaký kodek recorder vypíše na začátku a jestli jde klip přehrát.
-- Windows ukáže „Neznámý vydavatel“, exe není podepsané. Kdyby hlásil chybějící `VCRUNTIME140.dll`, pomůže Microsoft Visual C++ Redistributable.
+- Windows ukáže „Neznámý vydavatel“, exe není podepsané.
 - Řekni jim, že se nahrává celá obrazovka i mikrofon a že klipy zůstávají jen u nich.
 
 ## Jak změřit FPS proti NVIDIA

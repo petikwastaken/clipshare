@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Clipshare Client</title>
-<link rel="stylesheet" href="../../ui/web/fonts/fonts.css">
+<link rel="stylesheet" href="../../next/ui/web/fonts/fonts.css">
 <!-- Demo: návrh rozdělení fronty na „Ve frontě“ a „Na webu“. Kopie ui/web/index.html s vymyšlenými daty, klient ho nepoužívá. -->
 <style>
 /* Desktop window. Dark brand look from clipshare.tech; the clip thumbnail sits on the
@@ -475,10 +475,10 @@ return Promise.resolve(n in R?JSON.parse(JSON.stringify(R[n])):n==="remote_clips
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 0.4 ? '#101113' : '#ffffff';
   }
   var SOURCES = {
-    Nvidia: { name: 'NVIDIA ShadowPlay', color: '#76B900', mark: 'N', logo: '../../ui/web/img/nvidia.png' },
-    Medal: { name: 'Medal.tv', color: '#FFB400', mark: 'M', logo: '../../ui/web/img/medal.png' },
-    SteelSeries: { name: 'SteelSeries Moments', color: '#FF5200', mark: 'S', logo: '../../ui/web/img/steelseries.png' },
-    Amd: { name: 'AMD Adrenalin', color: '#ED1C24', mark: 'A', logo: '../../ui/web/img/amd.svg' },
+    Nvidia: { name: 'NVIDIA ShadowPlay', color: '#76B900', mark: 'N', logo: '../../next/ui/web/img/nvidia.png' },
+    Medal: { name: 'Medal.tv', color: '#FFB400', mark: 'M', logo: '../../next/ui/web/img/medal.png' },
+    SteelSeries: { name: 'SteelSeries Moments', color: '#FF5200', mark: 'S', logo: '../../next/ui/web/img/steelseries.png' },
+    Amd: { name: 'AMD Adrenalin', color: '#ED1C24', mark: 'A', logo: '../../next/ui/web/img/amd.svg' },
     Custom: { get name() { return tx('tags.customFolder'); }, color: '#8E8E95', mark: '+' }
   };
 

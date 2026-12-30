@@ -1,13 +1,14 @@
-//! Minimal MP4 writer: one video and one AAC track, index in front (`moov` before `mdat`).
+//! Minimal MP4 writer: one video and some AAC tracks, index in front (`moov` before `mdat`). The first sound is the mix, that
+//! one plays everywhere; the others are marked as not playing on their own, as ffmpeg does it.
 
-use crate::buffer::{Clip, Sample, AUDIO_FRAME, AUDIO_RATE};
+use crate::buffer::{Clip, Sample, Sound, Track, AUDIO_FRAME, AUDIO_RATE};
 use crate::codec::Codec;
 use crate::util::SEC;
 use std::io::{self, Write};
 use std::os::windows::fs::FileExt;
 
 const VIDEO_SCALE: i64 = 90_000;
-/// Samples of both tracks alternate in blocks of this length, so a player does not have to seek.
+/// Samples of all tracks alternate in blocks of this length, so a player does not have to seek.
 const CHUNK: i64 = SEC / 2;
 /// AAC-LC, 48 kHz, stereo.
 const AAC_CONFIG: [u8; 2] = [0x11, 0x90];
@@ -39,33 +40,50 @@ fn scale(time: i64, rate: i64) -> i64 {
     ((time as i128 * rate as i128 + SEC as i128 / 2).div_euclid(SEC as i128)) as i64
 }
 
-/// Run of samples of one track stored next to each other.
+/// Run of samples of one track stored next to each other. Track 0 is the video, then the sounds.
 struct Chunk {
-    video: bool,
+    track: usize,
     from: usize,
     to: usize,
 }
 
+fn samples(clip: &Clip, track: usize) -> &[Sample] {
+    if track == 0 { &clip.video } else { &clip.audio[track - 1].samples }
+}
+
 impl Chunk {
     fn samples<'a>(&self, clip: &'a Clip) -> &'a [Sample] {
-        &(if self.video { &clip.video } else { &clip.audio })[self.from..self.to]
+        &samples(clip, self.track)[self.from..self.to]
     }
 }
 
 fn chunks(clip: &Clip) -> Vec<Chunk> {
-    let (mut out, mut v, mut a) = (Vec::new(), 0, 0);
+    let mut out = Vec::new();
+    let mut done = vec![0; clip.audio.len() + 1];
     let mut until = clip.start;
-    while v < clip.video.len() || a < clip.audio.len() {
+    while (0..done.len()).any(|t| done[t] < samples(clip, t).len()) {
         until += CHUNK;
-        for (video, list, at) in [(true, &clip.video, &mut v), (false, &clip.audio, &mut a)] {
-            let to = *at + list[*at..].iter().take_while(|s| s.pts < until).count();
-            if to > *at {
-                out.push(Chunk { video, from: *at, to });
-                *at = to;
+        for (track, from) in done.iter_mut().enumerate() {
+            let to = *from + samples(clip, track)[*from..].iter().take_while(|s| s.pts < until).count();
+            if to > *from {
+                out.push(Chunk { track, from: *from, to });
+                *from = to;
             }
         }
     }
     out
+}
+
+/// What the track is, for the editor and for other programs. The volume it has in the mix goes along.
+fn title(sound: &Sound) -> String {
+    let name = match sound.track {
+        Track::Mix => return "Clipshare".into(),
+        Track::Game => "Game",
+        Track::Voice => "Discord",
+        Track::Other => "Other",
+        Track::Microphone => "Microphone",
+    };
+    if sound.volume == 100 { name.into() } else { format!("{name} {} %", sound.volume) }
 }
 
 /// Returns the size of the file. `created` is in seconds since 1904 (the MP4 epoch).
@@ -76,7 +94,7 @@ pub fn write(out: &mut impl Write, clip: &Clip, created: u64) -> io::Result<u64>
         o.extend_from_slice(b"isom\0\0\x02\0isomiso2mp41");
         o.extend_from_slice(entry_tag(clip.format.codec));
     });
-    let media: u64 = clip.video.iter().chain(&clip.audio).map(|s| s.size as u64).sum();
+    let media: u64 = clip.video.iter().chain(clip.audio.iter().flat_map(|s| &s.samples)).map(|s| s.size as u64).sum();
     // Offsets have a fixed width, so the index has the same size with any base.
     let base = (ftyp.len() + moov(clip, &chunks, 0, created).len() + 16) as u64;
     out.write_all(&ftyp)?;
@@ -113,19 +131,17 @@ fn moov(clip: &Clip, chunks: &[Chunk], base: u64, created: u64) -> Out {
             u32s(o, &[0, 0]);
             u32s(o, &MATRIX);
             u32s(o, &[0; 6]);
-            u32s(o, &[3]);
+            u32s(o, &[clip.audio.len() as u32 + 2]);
         });
-        track(o, clip, chunks, base, created, true);
-        if !clip.audio.is_empty() {
-            track(o, clip, chunks, base, created, false);
-        }
+        (0..=clip.audio.len()).for_each(|n| track(o, clip, chunks, base, created, n));
     });
     out
 }
 
-fn track(o: &mut Out, clip: &Clip, chunks: &[Chunk], base: u64, created: u64, video: bool) {
+fn track(o: &mut Out, clip: &Clip, chunks: &[Chunk], base: u64, created: u64, number: usize) {
     let f = &clip.format;
-    let list = if video { &clip.video } else { &clip.audio };
+    let video = number == 0;
+    let list = samples(clip, number);
     let length = scale(clip.end - clip.start, AUDIO_RATE);
     let durations: Vec<u32> = if video {
         // The last frame stays on screen until the moment of the key press.
@@ -138,12 +154,13 @@ fn track(o: &mut Out, clip: &Clip, chunks: &[Chunk], base: u64, created: u64, vi
     let total: u64 = durations.iter().map(|&d| d as u64).sum();
     boxed(o, b"trak", |o| {
         boxed(o, b"tkhd", |o| {
-            u32s(o, &[1 << 24 | 3]);
+            u32s(o, &[1 << 24 | if number < 2 { 3 } else { 2 }]);
             u64s(o, &[created, created]);
-            u32s(o, &[if video { 1 } else { 2 }, 0]);
+            u32s(o, &[number as u32 + 1, 0]);
             u64s(o, &[length as u64]);
             u32s(o, &[0, 0]);
-            u16s(o, &[0, 0, if video { 0 } else { 0x100 }, 0]);
+            // All sounds are alternatives of each other: only one of them plays.
+            u16s(o, &[0, !video as u16, if video { 0 } else { 0x100 }, 0]);
             u32s(o, &MATRIX);
             u32s(o, &if video { [f.width << 16, f.height << 16] } else { [0, 0] });
         });
@@ -175,7 +192,8 @@ fn track(o: &mut Out, clip: &Clip, chunks: &[Chunk], base: u64, created: u64, vi
                 u32s(o, &[0, 0]);
                 o.extend_from_slice(if video { b"vide" } else { b"soun" });
                 u32s(o, &[0; 3]);
-                o.extend_from_slice(b"Clipshare\0");
+                o.extend_from_slice(if video { "Clipshare".into() } else { title(&clip.audio[number - 1]) }.as_bytes());
+                o.push(0);
             });
             boxed(o, b"minf", |o| {
                 if video {
@@ -198,14 +216,14 @@ fn track(o: &mut Out, clip: &Clip, chunks: &[Chunk], base: u64, created: u64, vi
                             audio_entry(o)
                         }
                     });
-                    index(o, clip, list, &durations, chunks, base, video);
+                    index(o, clip, list, &durations, chunks, base, number);
                 });
             });
         });
     });
 }
 
-fn index(o: &mut Out, clip: &Clip, list: &[Sample], durations: &[u32], chunks: &[Chunk], base: u64, video: bool) {
+fn index(o: &mut Out, clip: &Clip, list: &[Sample], durations: &[u32], chunks: &[Chunk], base: u64, track: usize) {
     boxed(o, b"stts", |o| {
         let mut runs: Vec<[u32; 2]> = Vec::new();
         for &d in durations {
@@ -217,14 +235,14 @@ fn index(o: &mut Out, clip: &Clip, list: &[Sample], durations: &[u32], chunks: &
         u32s(o, &[0, runs.len() as u32]);
         runs.iter().for_each(|r| u32s(o, r));
     });
-    if video {
+    if track == 0 {
         boxed(o, b"stss", |o| {
             let keys: Vec<u32> = (1..).zip(list).filter(|(_, s)| s.key).map(|(n, _)| n).collect();
             u32s(o, &[0, keys.len() as u32]);
             u32s(o, &keys);
         });
     }
-    let mine: Vec<&Chunk> = chunks.iter().filter(|c| c.video == video).collect();
+    let mine: Vec<&Chunk> = chunks.iter().filter(|c| c.track == track).collect();
     boxed(o, b"stsc", |o| {
         u32s(o, &[0, mine.len() as u32]);
         (1..).zip(&mine).for_each(|(n, c)| u32s(o, &[n, (c.to - c.from) as u32, 1]));
@@ -237,7 +255,7 @@ fn index(o: &mut Out, clip: &Clip, list: &[Sample], durations: &[u32], chunks: &
         u32s(o, &[0, mine.len() as u32]);
         let mut at = base;
         for c in chunks {
-            if c.video == video {
+            if c.track == track {
                 u64s(o, &[at]);
             }
             at += c.samples(clip).iter().map(|s| s.size as u64).sum::<u64>();
@@ -336,6 +354,29 @@ mod tests {
         assert_eq!(u32_at(&file, first), 6 * 60);
         let stss = find(stbl, &[b"stss"]).unwrap();
         assert_eq!((u32_at(stss, 4), u32_at(stss, 12)), (6, 61));
+    }
+
+    /// The sounds one after another: what is in the file at the places the index says.
+    #[test]
+    fn every_sound_has_its_own_track() {
+        let (clip, file) = sample("sounds");
+        let moov = find(&file, &[b"moov"]).unwrap();
+        let (mut at, mut names) = (0, Vec::new());
+        while at + 8 <= moov.len() {
+            let size = u32_at(moov, at) as usize;
+            if &moov[at + 4..at + 8] == b"trak" {
+                let trak = &moov[at + 8..at + size];
+                let hdlr = find(trak, &[b"mdia", b"hdlr"]).unwrap();
+                let stbl = find(trak, &[b"mdia", b"minf", b"stbl"]).unwrap();
+                let first = u64::from_be_bytes(find(stbl, &[b"co64"]).unwrap()[8..16].try_into().unwrap()) as usize;
+                names.push((String::from_utf8_lossy(&hdlr[24..hdlr.len() - 1]).into_owned(), file[first], find(trak, &[b"tkhd"]).unwrap()[3]));
+            }
+            at += size;
+        }
+        assert_eq!(clip.audio.len(), 4);
+        // The microphone starts in the tenth second, before it there is the packet of silence.
+        let is = |name: &str, byte: u8, flags: u8| (name.to_string(), byte, flags);
+        assert_eq!(names[1..], [is("Clipshare", 0, 3), is("Game", 1, 2), is("Other", 3, 2), is("Microphone", 0x21, 2)]);
     }
 
     #[test]

@@ -12,8 +12,10 @@ use windows_sys::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, RegisterWaitForSingleObject, UnregisterWaitEx, INFINITE,
     PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WT_EXECUTEONLYONCE,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+use windows_sys::Win32::Foundation::LPARAM;
+use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetForegroundWindow, GetWindowThreadProcessId, IsWindowVisible};
 
+use crate::config::Config;
 use crate::msg;
 use crate::games;
 use crate::util::{self, from_w};
@@ -68,7 +70,7 @@ fn foreground() -> Option<(HWND, u32)> {
     }
 }
 
-fn full_path(pid: u32) -> Option<String> {
+pub fn full_path(pid: u32) -> Option<String> {
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if h.is_null() {
@@ -91,10 +93,10 @@ fn full_path(pid: u32) -> Option<String> {
 ///    So a game Discord does not know still holds the uploads until it ends.
 /// Which game it is does not matter here: the Discord bot reports that to the
 /// backend. The client only needs the process to know when the game ends.
-pub fn detect(custom: &[String]) -> Option<GameProc> {
+pub fn detect(cfg: &Config) -> Option<GameProc> {
     let procs = processes();
     let fg = foreground().map(|(_, pid)| pid);
-    let mut found = known_games(&procs, custom);
+    let (mut found, not_games) = known_games(&procs, cfg, true);
     if let Some(i) = found.iter().position(|g| Some(g.pid) == fg) {
         return Some(found.swap_remove(i));
     }
@@ -103,39 +105,69 @@ pub fn detect(custom: &[String]) -> Option<GameProc> {
     }
     let pid = fg?;
     let exe = procs.into_iter().find(|(p, _)| *p == pid).map(|(_, e)| e)?;
-    (!NOT_GAMES.contains(&exe.as_str())).then_some(GameProc { pid, exe })
+    (!NOT_GAMES.contains(&exe.as_str()) && !not_games.contains(&exe)).then_some(GameProc { pid, exe })
 }
 
 /// The game at a clip of the own recorder: only games on a list (added by hand or Discord's), the foreground one
 /// first. Never the foreground app: the recorder runs all the time, so Notepad in front is no game
 /// (docs/recorder.md part 14).
-pub fn detect_known(custom: &[String]) -> Option<GameProc> {
+pub fn detect_known(cfg: &Config) -> Option<GameProc> {
     let fg = foreground().map(|(_, pid)| pid);
-    let mut found = known_games(&processes(), custom);
+    let mut found = known_games(&processes(), cfg, true).0;
     let i = found.iter().position(|g| Some(g.pid) == fg).unwrap_or(0);
     (!found.is_empty()).then(|| found.swap_remove(i))
 }
 
-/// A game (added by hand or on Discord's list) that is still running, other than `except`.
-/// When one game ends while another runs, its clips wait for that one too (no upload while playing).
-pub fn other_running(custom: &[String], except: u32) -> Option<GameProc> {
-    known_games(&processes(), custom).into_iter().find(|g| g.pid != except)
+/// Which program is the game whose sound gets its own track. `playing` = programs with a sound open; a game that has
+/// one needs no window yet.
+pub fn heard(cfg: &Config, playing: &[u32]) -> Option<u32> {
+    let mut procs = processes();
+    procs.retain(|(pid, _)| playing.contains(pid));
+    let found = known_games(&procs, cfg, false).0.into_iter().next();
+    found.or_else(|| detect_known(cfg)).map(|g| g.pid)
 }
 
-fn known_games(procs: &[(u32, String)], custom: &[String]) -> Vec<GameProc> {
-    let list = games::load();
-    let custom: Vec<String> = custom.iter().map(|p| p.to_lowercase().replace('\\', "/")).collect();
-    procs
+/// A game (added by hand or on Discord's list) that is still running, other than `except`.
+/// When one game ends while another runs, its clips wait for that one too (no upload while playing).
+pub fn other_running(cfg: &Config, except: u32) -> Option<GameProc> {
+    known_games(&processes(), cfg, true).0.into_iter().find(|g| g.pid != except)
+}
+
+unsafe extern "system" fn add_visible(hwnd: HWND, pids: LPARAM) -> i32 {
+    if IsWindowVisible(hwnd) != 0 {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        (*(pids as *mut Vec<u32>)).push(pid);
+    }
+    1
+}
+
+/// Running games, and the exe names the user said are not games. A program from Discord's list counts only with a
+/// window (a minimized one too): Roblox can start with Windows and wait in the background all day.
+fn known_games(procs: &[(u32, String)], cfg: &Config, window: bool) -> (Vec<GameProc>, Vec<String>) {
+    let (list, not_games) = games::load(&cfg.hidden_games);
+    let mut windows: Vec<u32> = Vec::new();
+    unsafe { EnumWindows(Some(add_visible), &mut windows as *mut _ as LPARAM) };
+    let custom: Vec<String> = cfg.custom_games.iter().map(|p| p.to_lowercase().replace('\\', "/")).collect();
+    let found = procs
         .iter()
+        .filter(|(_, exe)| !not_games.contains(exe))
         .filter(|(pid, exe)| {
             // cheap name check first, the full path only for candidates
             (games::matches(&custom, exe, None) && games::matches(&custom, exe, full_path(*pid).as_deref()))
                 || (!NOT_GAMES.contains(&exe.as_str())
                     && games::matches(&list, exe, None)
+                    && (!window || windows.contains(pid))
                     && games::matches(&list, exe, full_path(*pid).as_deref()))
         })
         .map(|(pid, exe)| GameProc { pid: *pid, exe: exe.clone() })
-        .collect()
+        .collect();
+    (found, not_games)
+}
+
+/// Is this program one of the removed games?
+pub fn is_hidden(cfg: &Config, exe: &str) -> bool {
+    games::load(&cfg.hidden_games).1.iter().any(|e| e == exe)
 }
 
 pub fn is_running(g: &GameProc) -> bool {
@@ -205,6 +237,6 @@ mod tests {
     #[ignore]
     fn detect_now() {
         crate::games::refresh_if_old();
-        println!("{} games, detect now: {:?}", crate::games::load().len(), super::detect(&[]));
+        println!("{} games, detect now: {:?}", crate::games::load(&[]).0.len(), super::detect(&crate::config::Config::default()));
     }
 }

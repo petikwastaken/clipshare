@@ -9,8 +9,8 @@ use std::thread;
 
 use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Storage::FileSystem::{
-    CreateFileW, ReadDirectoryChangesW, FILE_ACTION_ADDED, FILE_ACTION_MODIFIED,
-    FILE_ACTION_RENAMED_NEW_NAME, FILE_FLAG_BACKUP_SEMANTICS, FILE_LIST_DIRECTORY,
+    CreateFileW, ReadDirectoryChangesW, FILE_ACTION_ADDED, FILE_ACTION_MODIFIED, FILE_ACTION_REMOVED,
+    FILE_ACTION_RENAMED_NEW_NAME, FILE_ACTION_RENAMED_OLD_NAME, FILE_FLAG_BACKUP_SEMANTICS, FILE_LIST_DIRECTORY,
     FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE,
     FILE_NOTIFY_INFORMATION, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
@@ -99,11 +99,24 @@ fn run(hwnd: usize, handle: Arc<AtomicIsize>, folder: PathBuf, ignore: Vec<PathB
         }
         let base = buf.as_ptr() as *const u8;
         let mut offset = 0usize;
+        // The two halves of a rename come right after each other.
+        let mut renamed: Option<PathBuf> = None;
         loop {
             let info = unsafe { &*(base.add(offset) as *const FILE_NOTIFY_INFORMATION) };
             let name_len = info.FileNameLength as usize / 2;
             let name = unsafe { std::slice::from_raw_parts(info.FileName.as_ptr(), name_len) };
             let action = info.Action;
+            if action == FILE_ACTION_RENAMED_NEW_NAME {
+                if let Some(old) = renamed.take() {
+                    let new = folder.join(String::from_utf16_lossy(name));
+                    if is_clip(&old) && !is_clip(&new) {
+                        msg::post(hwnd, msg::WM_CLIP_GONE, old);
+                    } else {
+                        // Before "seen": then the daemon knows the clip under its new name.
+                        msg::post(hwnd, msg::WM_CLIP_MOVED, (old, new));
+                    }
+                }
+            }
             if action == FILE_ACTION_ADDED || action == FILE_ACTION_MODIFIED || action == FILE_ACTION_RENAMED_NEW_NAME {
                 let path = folder.join(String::from_utf16_lossy(name));
                 if is_clip(&path) && only(&path) && !ignore.iter().any(|i| path.starts_with(i)) {
@@ -115,10 +128,24 @@ fn run(hwnd: usize, handle: Arc<AtomicIsize>, folder: PathBuf, ignore: Vec<PathB
                     }
                 }
             }
+            // Deleted or moved away in Explorer: the daemon forgets it, unless the file is back by then.
+            if action == FILE_ACTION_REMOVED || action == FILE_ACTION_RENAMED_OLD_NAME {
+                let path = folder.join(String::from_utf16_lossy(name));
+                seen.remove(&path);
+                if action == FILE_ACTION_RENAMED_OLD_NAME {
+                    renamed = Some(path);
+                } else if is_clip(&path) {
+                    msg::post(hwnd, msg::WM_CLIP_GONE, path);
+                }
+            }
             if info.NextEntryOffset == 0 {
                 break;
             }
             offset += info.NextEntryOffset as usize;
+        }
+        // Without its other half (the buffer was full): as if it was deleted.
+        if let Some(old) = renamed.filter(|p| is_clip(p)) {
+            msg::post(hwnd, msg::WM_CLIP_GONE, old);
         }
     }
     // Handle still here: not stopped by Drop, the folder went away (deleted, drive unplugged).

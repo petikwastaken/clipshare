@@ -3,10 +3,11 @@
 //! One main thread runs a hidden window and the tray icon. It sleeps in
 //! GetMessageW until something happens: a file event from the watcher, a game
 //! process exit, a menu click. Network work runs on short-lived threads only
-//! after the game ended (client/CLAUDE.md rules 1, 3 and 5).
+//! after the game ended (client rules 1, 3 and 5).
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod adopt;
 mod api;
 mod config;
 mod creds;
@@ -22,6 +23,7 @@ mod msg;
 mod pipeline;
 mod queue;
 mod recorder;
+mod tracks;
 mod transcode;
 mod tray;
 mod util;
@@ -29,7 +31,7 @@ mod watcher;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
@@ -46,7 +48,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     RegisterClassW, RegisterWindowMessageW, SetForegroundWindow, SetTimer,
     TrackPopupMenu, TranslateMessage, EVENT_SYSTEM_FOREGROUND, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING,
     MSG, SW_SHOWNORMAL, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, WINEVENT_OUTOFCONTEXT,
-    WM_CLOSE, WM_CONTEXTMENU, WM_COPYDATA, WM_DESTROY, WM_LBUTTONUP, WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
+    WM_CLOSE, WM_CONTEXTMENU, WM_COPYDATA, WM_DESTROY, WM_DISPLAYCHANGE, WM_ENDSESSION, WM_LBUTTONUP, WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
 };
 
 use config::Config;
@@ -77,7 +79,7 @@ const CMD_OPEN_FOLDER: usize = 14;
 const CMD_UNPAIR: usize = 15;
 const CMD_QUIT: usize = 16;
 const CMD_OPEN_UI: usize = 17;
-const CMD_REC_PAUSE_30: usize = 18;
+const CMD_REC_PAUSE_20: usize = 18;
 const CMD_REC_PAUSE_60: usize = 19;
 const CMD_REC_PAUSE_ON: usize = 20;
 const CMD_REC_RESUME: usize = 21;
@@ -89,7 +91,15 @@ enum Rec {
     /// Another source is chosen (NVIDIA, Medal...).
     Off,
     Starting,
-    Recording { key: String, moved: bool, codec: String },
+    Recording {
+        key: String,
+        moved: bool,
+        codec: String,
+        fps: u64,
+        bitrate: u64,
+        /// Keys of these clips (`long`, `party`) are held by another program.
+        taken: Vec<String>,
+    },
     Paused { until: u64 },
     /// `code` from the recorder (`key_taken`, `no_encoder`...) or `missing` (no clipshare-capture.exe).
     Failed { code: String },
@@ -99,9 +109,10 @@ struct App {
     hwnd: HWND,
     tray: Tray,
     cfg: Config,
-    token: Option<String>,
+    /// Sign-ins by the address of the party.
+    tokens: HashMap<String, String>,
     queue: Arc<Mutex<Queue>>,
-    finalizer: Sender<PathBuf>,
+    finalizer: Sender<finalize::Job>,
     watcher: Option<watcher::Watcher>,
     /// Game processes we wait for, by pid.
     waits: HashMap<u32, Option<game::ExitWait>>,
@@ -124,21 +135,90 @@ struct App {
     /// The run was asked to end; once it has, `sync_recorder` decides what next (the hotkey is free by then).
     rec_stopping: bool,
     rec_failures: u32,
+    /// Tries to start again after `no_encoder` (`recorder::encoder_retry`).
+    rec_encoder_tries: u32,
     rec_started: std::time::Instant,
     /// The own sound could not be loaded, the default one plays (shown in the window).
     rec_sound_failed: bool,
+    /// The microphone should be recorded and cannot be (shown in the window).
+    rec_no_microphone: bool,
     /// The user is picking the clip key in the window (`TIMER_KEY`).
     key_capture: bool,
+    /// The first start asks the user to try the clip key: until then new clips stay here (`Picked`), so a picture of
+    /// the desktop never goes to the party.
+    practice_until: Option<std::time::Instant>,
 }
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+    /// Messages that came while another one was being handled (`postpone`).
+    static LATER: RefCell<Vec<(HWND, u32, WPARAM, LPARAM)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The argument in the autostart value: it only tells the log who has started the client.
+const AUTOSTART: &str = "--autostart";
+
+/// Start with Windows (the same value as the switch in the window, `set_autostart`). `first`: turn it on. Later it only
+/// follows the exe when that one moved, so what the user turned off stays off.
+fn autostart(first: bool) {
+    use windows_sys::Win32::System::Registry::{RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ};
+    let Ok(exe) = std::env::current_exe() else { return };
+    let (key, name) = (w("Software\\Microsoft\\Windows\\CurrentVersion\\Run"), w("Clipshare Next"));
+    let want = w(&format!("\"{}\" {AUTOSTART}", exe.display()));
+    let mut now = [0u16; 1024];
+    let mut size = std::mem::size_of_val(&now) as u32;
+    unsafe {
+        let there = RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), now.as_mut_ptr() as *mut _, &mut size) == 0;
+        if there && now.starts_with(&want) || !there && !first {
+            return;
+        }
+        RegSetKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), REG_SZ, want.as_ptr() as *const _, (want.len() * 2) as u32);
+    }
 }
 
 /// Run `f` with the app. Re-entrant calls (a message pumped inside another
-/// handler) are skipped instead of panicking.
+/// handler) are skipped instead of panicking; `postpone` keeps the messages for later.
 fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
-    APP.with(|a| a.try_borrow_mut().ok().and_then(|mut b| b.as_mut().map(f)))
+    let out = APP.with(|a| a.try_borrow_mut().ok().and_then(|mut b| b.as_mut().map(f)));
+    if out.is_some() {
+        for (hwnd, m, wp, lp) in LATER.with(|l| std::mem::take(&mut *l.borrow_mut())) {
+            unsafe { PostMessageW(hwnd, m, wp, lp) };
+        }
+    }
+    out
+}
+
+/// Windows delivers messages also inside some calls (the Recycle Bin, starting a program). The app is in use then, so
+/// they come again once it is free: a clip saved at that moment must not get lost. `None` = handle it now.
+unsafe fn postpone(hwnd: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+    if APP.with(|a| a.try_borrow_mut().is_ok()) {
+        return None;
+    }
+    let (message, result) = match m {
+        WM_TIMER => {
+            SetTimer(hwnd, wp, 200, None);
+            return Some(0);
+        }
+        // Its text is gone after this returns.
+        WM_COPYDATA => ((hwnd, msg::WM_UI_COMMAND, 0, Box::into_raw(Box::new(ui_command(lp)?)) as LPARAM), 1),
+        msg::WM_TRAY..=msg::WM_UI_COMMAND | WM_DISPLAYCHANGE => ((hwnd, m, wp, lp), 0),
+        _ => return None,
+    };
+    LATER.with(|l| l.borrow_mut().push(message));
+    Some(result)
+}
+
+/// JSON command of the window (clipshare-next-ui.exe).
+unsafe fn ui_command(lp: LPARAM) -> Option<String> {
+    let cds = &*(lp as *const COPYDATASTRUCT);
+    (!cds.lpData.is_null() && cds.dwData == 2)
+        .then(|| String::from_utf8_lossy(std::slice::from_raw_parts(cds.lpData as *const u8, cds.cbData as usize)).into_owned())
+}
+
+fn run_ui_command(text: &str) {
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(text) {
+        with_app(|a| a.on_ui_command(&v));
+    }
 }
 
 fn main() {
@@ -151,16 +231,18 @@ fn main() {
             quit_running();
             return remove_data();
         }
+        // Installer, when the older client is here: its settings, sign-in and waiting clips.
+        "--take-over" => return adopt::take_over(),
         _ => {}
     }
     unsafe {
         let mutex_name = w("Local\\ClipshareNextDaemon");
         CreateMutexW(std::ptr::null(), 1, mutex_name.as_ptr());
         if GetLastError() == ERROR_ALREADY_EXISTS {
-            // Started again (Start menu, autostart twice): show the window of the running one.
-            let hwnd = FindWindowW(w(CLASS).as_ptr(), std::ptr::null());
-            if !hwnd.is_null() {
-                PostMessageW(hwnd, msg::WM_SHOW_UI, 0, 0);
+            // Started again (Start menu): show the window. Not through the running one: right after Windows starts it can
+            // be busy for a long time, and a click that does nothing looks broken.
+            if arg != AUTOSTART {
+                launch_ui(None);
             }
             return;
         }
@@ -171,9 +253,14 @@ fn main() {
         util::log("cannot create window");
         return;
     }
-    util::log("started");
+    util::log(&format!("started {}{}", env!("CARGO_PKG_VERSION"), if arg == AUTOSTART { " with Windows" } else { "" }));
 
     let mut cfg = Config::load();
+    autostart(!cfg.autostart_set);
+    if !cfg.autostart_set {
+        cfg.autostart_set = true;
+        cfg.save();
+    }
     // No source yet: the window asks at the first start, and nothing is recorded until the user picks Clipshare.
     if let Some(s) = cfg.source.as_mut().filter(|s| s.kind == config::SourceKind::Custom) {
         // Picked by hand earlier: recognize the program from the clip names now.
@@ -184,16 +271,24 @@ fn main() {
         }
     }
     // Once a day at start, but not while the user already plays (no network during a game).
-    if game::other_running(&cfg.custom_games, 0).is_none() {
+    if game::other_running(&cfg, 0).is_none() {
         games::spawn_refresh();
     }
-    let token = creds::load(&cfg.api_base);
+    if cfg.adopt_party(creds::load(&cfg.api_base).is_some()) {
+        cfg.save();
+    }
+    let tokens: HashMap<String, String> = cfg.parties.iter().filter_map(|p| Some((p.api.clone(), creds::load(&p.api)?))).collect();
     let mut q = Queue::load();
     q.prune();
+    // Clips from before there could be more parties: they belong to the only one.
+    let theirs = |c: &Clip| c.api.is_none() && (c.public_id.is_some() || c.upload.is_some() || c.tag_ids.iter().chain(c.user_tags.iter().flatten()).any(|t| *t > 0));
+    if !cfg.parties.is_empty() {
+        q.clips.iter_mut().filter(|c| theirs(c)).for_each(|c| c.api = Some(cfg.api_base.clone()));
+    }
 
     let finalizer = finalize::spawn(hwnd as usize);
     let watcher = watched(&cfg)
-        .and_then(|s| watcher::Watcher::start(hwnd as usize, s.folder.clone(), detect::ignored_dirs(s), detect::name_filter(s)));
+        .and_then(|s| watcher::Watcher::start(hwnd as usize, s.folder.clone(), detect::ignored_dirs(s), new_clips(s)));
 
     let tray = Tray::new(hwnd);
     let taskbar_created = unsafe { RegisterWindowMessageW(w("TaskbarCreated").as_ptr()) };
@@ -202,7 +297,7 @@ fn main() {
         hwnd,
         tray,
         cfg,
-        token,
+        tokens,
         queue: Arc::new(Mutex::new(q)),
         finalizer,
         watcher,
@@ -220,9 +315,12 @@ fn main() {
         rec: Rec::Off,
         rec_stopping: false,
         rec_failures: 0,
+        rec_encoder_tries: 0,
         rec_started: std::time::Instant::now(),
         rec_sound_failed: false,
+        rec_no_microphone: false,
         key_capture: false,
+        practice_until: None,
     };
     APP.with(|a| *a.borrow_mut() = Some(app));
 
@@ -282,6 +380,9 @@ fn create_window() -> HWND {
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if let Some(result) = postpone(hwnd, m, wp, lp) {
+        return result;
+    }
     match m {
         msg::WM_TRAY => {
             match lp as u32 {
@@ -295,6 +396,21 @@ unsafe extern "system" fn wndproc(hwnd: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
         msg::WM_CLIP_SEEN => {
             let path: PathBuf = msg::take(lp);
             with_app(|a| a.on_clip_seen(path));
+            0
+        }
+        msg::WM_CLIP_GONE => {
+            let path: PathBuf = msg::take(lp);
+            with_app(|a| a.on_clip_gone(path));
+            0
+        }
+        msg::WM_CLIP_MOVED => {
+            let (old, new): (PathBuf, PathBuf) = msg::take(lp);
+            with_app(|a| a.on_clip_moved(&old, &new));
+            0
+        }
+        msg::WM_UI_COMMAND => {
+            let text: String = msg::take(lp);
+            run_ui_command(&text);
             0
         }
         msg::WM_CLIP_FINAL => {
@@ -325,6 +441,19 @@ unsafe extern "system" fn wndproc(hwnd: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
             with_app(|a| a.on_recorder(run, ev));
             0
         }
+        WM_DISPLAYCHANGE => {
+            // Also a game that changes the resolution, so the recorder says whether it has to start again.
+            with_app(|a| {
+                if let Some(r) = &mut a.recorder {
+                    r.send("screens");
+                } else if a.encoder_lost() {
+                    // A driver that has just been installed: the encoder may be back.
+                    a.rec_encoder_tries = 0;
+                    a.arm_encoder_retry();
+                }
+            });
+            0
+        }
         WM_TIMER => {
             KillTimer(hwnd, wp);
             with_app(|a| match wp {
@@ -342,7 +471,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
                 TIMER_RETRY => a.maybe_start_worker(),
                 TIMER_TRIM => trim_memory(),
                 TIMER_WATCH => a.start_watcher(),
-                TIMER_REC => a.sync_recorder(),
+                TIMER_REC => {
+                    if a.encoder_lost() {
+                        util::log("trying the encoder again");
+                        a.rec = Rec::Starting;
+                    }
+                    a.sync_recorder()
+                }
                 TIMER_KEY => a.capture_key(false),
                 TIMER_REC_PAUSE => {
                     if !a.cfg.recording.is_paused() {
@@ -357,19 +492,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
             0
         }
         WM_COPYDATA => {
-            let cds = &*(lp as *const COPYDATASTRUCT);
-            if !cds.lpData.is_null() {
-                let bytes = std::slice::from_raw_parts(cds.lpData as *const u8, cds.cbData as usize);
-                let text = String::from_utf8_lossy(bytes).to_string();
-                match cds.dwData {
-                    // JSON command from the UI window (clipshare-ui.exe).
-                    2 => {
-                        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
-                            with_app(|a| a.on_ui_command(&v));
-                        }
-                    }
-                    _ => {}
-                }
+            if let Some(text) = ui_command(lp) {
+                run_ui_command(&text);
             }
             1
         }
@@ -378,6 +502,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
                 a.watcher = None;
                 a.arm_watch_timer();
             });
+            0
+        }
+        WM_ENDSESSION => {
+            if wp != 0 {
+                util::log("Windows ends");
+            }
             0
         }
         msg::WM_SHOW_UI => {
@@ -408,16 +538,52 @@ unsafe extern "system" fn on_foreground_event(
     _thread: u32,
     _time: u32,
 ) {
-    // Runs on the main thread; hand it to the window so the app borrow is clean.
-    let hwnd = with_app(|a| a.hwnd as usize).unwrap_or(0);
-    if hwnd != 0 {
+    // Runs on the main thread; hand it to the window so the app borrow is clean. (Skipped while the app is in use:
+    // the next change comes soon.)
+    if let Some(hwnd) = with_app(|a| a.hwnd as usize) {
         msg::post_plain(hwnd, msg::WM_FOREGROUND, 0);
     }
 }
 
-/// The clip folder to watch: none when the own recorder is the source (its clips come straight from it).
+/// The clip folder to watch. Also the own recorder's: its clips come straight from it, but one deleted in Explorer
+/// has to go from the library too.
 fn watched(cfg: &Config) -> Option<&config::Source> {
-    cfg.source.as_ref().filter(|s| s.kind != config::SourceKind::Clipshare)
+    cfg.source.as_ref()
+}
+
+/// Which new files in the watched folder are clips to take: none of the own recorder's (it says so itself).
+fn new_clips(s: &config::Source) -> fn(&std::path::Path) -> bool {
+    if s.kind == config::SourceKind::Clipshare {
+        |_| false
+    } else {
+        detect::name_filter(s)
+    }
+}
+
+/// A folder with clips that the window sent: one picked by hand gets recognized by the names of its clips.
+fn picked_source(v: &serde_json::Value) -> Option<config::Source> {
+    let folder = PathBuf::from(v["folder"].as_str()?);
+    let kind = match v["kind"].as_str() {
+        Some("Clipshare") => config::SourceKind::Clipshare,
+        Some("Nvidia") => config::SourceKind::Nvidia,
+        Some("Medal") => config::SourceKind::Medal,
+        Some("SteelSeries") => config::SourceKind::SteelSeries,
+        Some("Amd") => config::SourceKind::Amd,
+        _ => detect::classify(&folder),
+    };
+    folder.is_dir().then_some(config::Source { kind, folder })
+}
+
+/// `Videos\Clipshare\Clipshare <time>.mp4` -> `Videos\Clipshare\<game>\<game> <time>.mp4`. It stays where it was when that fails.
+fn into_folder(path: PathBuf, game: &str) -> PathBuf {
+    let Some((dir, file)) = path.parent().zip(path.file_name().and_then(|f| f.to_str())) else { return path };
+    let dir = dir.join(game);
+    let new = dir.join(file.strip_prefix("Clipshare ").map_or(file.to_string(), |time| format!("{game} {time}")));
+    if new.exists() || std::fs::create_dir_all(&dir).is_err() || std::fs::rename(&path, &new).is_err() {
+        util::log(&format!("{} stays outside of the folder {game}", path.display()));
+        return path;
+    }
+    new
 }
 
 fn trim_memory() {
@@ -428,7 +594,7 @@ fn trim_memory() {
 
 /// Menu built without holding the app borrow: TrackPopupMenu runs its own message loop.
 fn show_menu(hwnd: HWND) {
-    let Some((status, paired, paused, rec)) = with_app(|a| (a.status.clone(), a.token.is_some(), a.cfg.is_paused(), a.rec.clone())) else {
+    let Some((status, paired, member, paused, rec)) = with_app(|a| (a.status.clone(), a.signed(), !a.cfg.parties.is_empty(), a.cfg.is_paused(), a.rec.clone())) else {
         return;
     };
     unsafe {
@@ -453,7 +619,7 @@ fn show_menu(hwnd: HWND) {
                 };
                 add(MF_STRING | MF_GRAYED, 0, &line);
                 let sub = CreatePopupMenu();
-                for (id, key) in [(CMD_REC_PAUSE_30, "tray.pauseFor30"), (CMD_REC_PAUSE_60, "tray.pauseFor60"), (CMD_REC_PAUSE_ON, "tray.pauseUntilOn")] {
+                for (id, key) in [(CMD_REC_PAUSE_20, "tray.pauseFor20"), (CMD_REC_PAUSE_60, "tray.pauseFor60"), (CMD_REC_PAUSE_ON, "tray.pauseUntilOn")] {
                     let t = w(util::t(key));
                     AppendMenuW(sub, MF_STRING, id, t.as_ptr());
                 }
@@ -488,6 +654,9 @@ fn show_menu(hwnd: HWND) {
             DestroyWindow(hwnd);
         } else if cmd as usize == CMD_OPEN_UI {
             launch_ui(None);
+        } else if cmd as usize == CMD_LOGIN && !member {
+            // No party yet: the window asks for its address.
+            launch_ui(Some("login"));
         } else if cmd != 0 {
             with_app(|a| a.on_command(cmd as usize));
         }
@@ -516,8 +685,12 @@ fn shell_open_args(target: &str, args: Option<&str>) {
 
 /// Close the running daemon and wait (max 10 s) until it is gone.
 fn quit_running() {
+    quit_window(CLASS);
+}
+
+fn quit_window(class: &str) {
     unsafe {
-        let hwnd = FindWindowW(w(CLASS).as_ptr(), std::ptr::null());
+        let hwnd = FindWindowW(w(class).as_ptr(), std::ptr::null());
         if hwnd.is_null() {
             return;
         }
@@ -536,6 +709,7 @@ fn quit_running() {
 fn remove_data() {
     let cfg = Config::load();
     creds::delete(&cfg.api_base);
+    cfg.parties.iter().for_each(|p| creds::delete(&p.api));
     remove_tree(&util::config_dir());
     remove_tree(&util::data_dir());
 }
@@ -591,6 +765,11 @@ fn klipy(n: usize) -> String {
 }
 
 impl App {
+    /// In a party, at least one.
+    fn signed(&self) -> bool {
+        !self.tokens.is_empty()
+    }
+
     /// Recompute the tray color and tooltip from the queue.
     fn refresh(&mut self) {
         let q = self.queue.lock().unwrap();
@@ -600,9 +779,12 @@ impl App {
         let ready = q.count(State::Ready);
         let failed = q.count(State::Failed);
         drop(q);
+        let recording = matches!(self.rec, Rec::Recording { .. } | Rec::Starting);
         let (state, tip) = if matches!(self.rec, Rec::Failed { .. }) {
             (TrayState::Red, util::t("tray.recorderFailed").to_string())
-        } else if self.token.is_none() {
+        } else if self.cfg.solo && !self.signed() {
+            (if recording { TrayState::Yellow } else { TrayState::Gray }, util::t("tray.solo").to_string())
+        } else if !self.signed() {
             (TrayState::Gray, util::t("tray.signedOut").to_string())
         } else if self.cfg.source.is_none() {
             (TrayState::Red, util::t("tray.clipFolderNotFound").to_string())
@@ -623,7 +805,6 @@ impl App {
         if let Some(c) = self.status.get(..1) {
             self.status = c.to_uppercase() + &self.status[1..];
         }
-        let recording = matches!(self.rec, Rec::Recording { .. } | Rec::Starting);
         self.tray.set(state, &tip, recording);
     }
 
@@ -632,7 +813,7 @@ impl App {
         self.watcher = None; // stops the old watcher thread
         unsafe { KillTimer(self.hwnd, TIMER_WATCH) };
         let Some(s) = watched(&self.cfg) else { return };
-        self.watcher = watcher::Watcher::start(self.hwnd as usize, s.folder.clone(), detect::ignored_dirs(s), detect::name_filter(s));
+        self.watcher = watcher::Watcher::start(self.hwnd as usize, s.folder.clone(), detect::ignored_dirs(s), new_clips(s));
         if self.watcher.is_none() {
             self.arm_watch_timer();
         } else {
@@ -653,10 +834,12 @@ impl App {
         let mut q = self.queue.lock().unwrap();
         let procs = game::processes();
         let mut wait_for: Vec<(u32, String)> = Vec::new();
+        // Deleted while the daemon did not run.
+        q.clips.retain(|c| c.path.exists() || !queue::forgets_missing(c));
         for c in q.clips.iter_mut() {
             match c.state {
                 State::Finalizing => {
-                    let _ = self.finalizer.send(c.path.clone());
+                    let _ = self.finalizer.send(finalize::Job { path: c.path.clone(), done: false });
                 }
                 State::Uploading | State::Converting => {
                     c.state = State::Ready;
@@ -721,7 +904,9 @@ impl App {
 
     /// Starts or stops the recorder to match the settings. While a run is ending, waits for it (it holds the key).
     fn sync_recorder(&mut self) {
-        unsafe { KillTimer(self.hwnd, TIMER_REC) };
+        if !self.encoder_lost() || !self.recording_wanted() {
+            unsafe { KillTimer(self.hwnd, TIMER_REC) }; // else the next try is waiting in it
+        }
         if self.rec_stopping {
             return;
         }
@@ -734,6 +919,7 @@ impl App {
             self.rec_run += 1;
             self.rec_started = std::time::Instant::now();
             self.rec_sound_failed = false;
+            self.rec_no_microphone = false;
             match recorder::Recorder::start(self.hwnd as usize, self.rec_run, &self.cfg.recording, &folder) {
                 Ok(r) => {
                     util::log(&format!("recorder started ({})", recorder::args(&self.cfg.recording, &folder).join(" ")));
@@ -754,6 +940,19 @@ impl App {
         self.refresh();
     }
 
+    /// There is no encoder now, but recording has worked on this PC.
+    fn encoder_lost(&self) -> bool {
+        self.cfg.recording_worked && matches!(&self.rec, Rec::Failed { code } if code == "no_encoder")
+    }
+
+    fn arm_encoder_retry(&mut self) {
+        if let Some(secs) = recorder::encoder_retry(self.rec_encoder_tries) {
+            self.rec_encoder_tries += 1;
+            util::log(&format!("the encoder is gone, trying again in {secs} s"));
+            unsafe { SetTimer(self.hwnd, TIMER_REC, secs * 1000, None) };
+        }
+    }
+
     fn recording_wanted_but_paused(&self) -> bool {
         self.cfg.source.as_ref().is_some_and(|s| s.kind == config::SourceKind::Clipshare) && self.cfg.recording.is_paused()
     }
@@ -771,17 +970,25 @@ impl App {
             self.rec = Rec::Off;
         }
         self.rec_failures = 0;
+        self.rec_encoder_tries = 0;
         self.stop_recorder();
         self.sync_recorder();
     }
 
     /// Changed settings: what can change while recording does, so a look around the settings does not throw the
-    /// buffer away. Only another length, smoothness or microphone starts the recorder again.
+    /// buffer away. Only another length or quality starts the recorder again.
     fn apply_recording(&mut self, new: config::Recording) {
         let old = std::mem::replace(&mut self.cfg.recording, new);
         self.cfg.save();
+        // A sound deleted in the window: its file here goes to the Recycle Bin, the original was never touched.
+        for gone in old.sounds.iter().filter(|s| !self.cfg.recording.sounds.iter().any(|n| n.id == s.id)) {
+            if let Some(file) = config::sound_file(&gone.id).map(|f| recorder::sounds_dir().join(f)).filter(|f| f.is_file()) {
+                util::to_recycle_bin(&file);
+            }
+        }
         let live = recorder::live_changes(&old, &self.cfg.recording).filter(|_| matches!(self.rec, Rec::Recording { .. }));
         let (Some(lines), Some(r)) = (&live, &mut self.recorder) else {
+            self.key_capture = false;
             return self.restart_recorder();
         };
         for line in lines {
@@ -789,9 +996,6 @@ impl App {
             r.send(line);
             if line.starts_with("sound ") {
                 self.rec_sound_failed = false;
-            }
-            if line.starts_with("key") {
-                self.key_capture = false;
             }
         }
         self.write_rec_status();
@@ -802,7 +1006,11 @@ impl App {
     fn capture_key(&mut self, on: bool) {
         unsafe { KillTimer(self.hwnd, TIMER_KEY) };
         if let (Some(r), true) = (&mut self.recorder, on || self.key_capture) {
-            r.send(&if on { "release".to_string() } else { recorder::key_line(&self.cfg.recording) });
+            if on {
+                r.send("release");
+            } else {
+                recorder::key_lines(&self.cfg.recording).iter().for_each(|l| r.send(l));
+            }
         }
         self.key_capture = on;
         if on {
@@ -815,28 +1023,66 @@ impl App {
             return;
         }
         match ev {
-            recorder::Event::Ready { key, moved, codec } => {
-                util::log(&format!("recording, key {key}, {codec}"));
-                self.rec = Rec::Recording { key, moved, codec };
-            }
-            recorder::Event::Key { key, moved } => {
-                util::log(&format!("clip key {key}"));
-                if let Rec::Recording { key: k, moved: m, .. } = &mut self.rec {
-                    (*k, *m) = (key, moved);
-                }
-            }
-            recorder::Event::KeyFailed { code } => {
-                util::log(&format!("clip key not changed: {code}"));
-                if let Rec::Recording { key, .. } = &self.rec {
-                    self.cfg.recording.key = Some(key.clone());
+            recorder::Event::Ready { key, moved, codec, fps, bitrate } => {
+                util::log(&format!("recording, key {key}, {codec}, {fps} FPS, {} Mbit/s", bitrate / 1_000_000));
+                self.rec = Rec::Recording { key, moved, codec, fps, bitrate, taken: Vec::new() };
+                self.rec_encoder_tries = 0;
+                if !self.cfg.recording_worked {
+                    self.cfg.recording_worked = true;
                     self.cfg.save();
                 }
             }
-            recorder::Event::Saved { path, end_ms, .. } => self.on_recorded_clip(path, end_ms),
-            recorder::Event::Skipped { reason } => util::log(&format!("clip not saved: {reason}")),
+            recorder::Event::Key { slot, key, moved } => {
+                util::log(&format!("{slot} key {}", key.as_deref().unwrap_or("none")));
+                if let Rec::Recording { key: k, moved: m, taken, .. } = &mut self.rec {
+                    if slot == "clip" {
+                        (*k, *m) = (key.unwrap_or_default(), moved);
+                    } else {
+                        taken.retain(|s| *s != slot);
+                    }
+                }
+            }
+            recorder::Event::KeyFailed { slot, code } => {
+                util::log(&format!("{slot} key not set: {code}"));
+                if let Rec::Recording { key, taken, .. } = &mut self.rec {
+                    if slot == "clip" {
+                        self.cfg.recording.key = Some(key.clone());
+                        self.cfg.save();
+                    } else if !taken.contains(&slot) {
+                        taken.push(slot);
+                    }
+                }
+            }
+            recorder::Event::Saved { slot, path, end_ms, .. } => self.on_recorded_clip(slot, path, end_ms),
+            recorder::Event::Skipped { reason, detail } => {
+                util::log(&format!("clip not saved: {reason} {detail}"));
+                // No sound has played, so the user knows only from this that the moment is not saved.
+                match reason.as_str() {
+                    "write" => {
+                        let folder = self.cfg.source.as_ref().map_or(String::new(), |s| s.folder.display().to_string());
+                        self.tray.notify(util::t("tray.clipNotSaved"), &util::tf("tray.clipNotWritten", &[("folder", folder), ("why", detail)]));
+                    }
+                    "empty" => self.tray.notify(util::t("tray.clipNotSaved"), util::t("tray.clipTooEarly")),
+                    _ => {}
+                }
+            }
+            recorder::Event::Microphone { ok } => {
+                util::log(if ok { "microphone is back" } else { "no microphone to record" });
+                self.rec_no_microphone = !ok;
+            }
+            recorder::Event::Playing { pids } => {
+                let game = game::heard(&self.cfg, &pids);
+                if let Some(r) = &mut self.recorder {
+                    r.send(&game.map_or("game".into(), |pid| format!("game {pid}")));
+                }
+            }
+            recorder::Event::MonitorChanged => {
+                util::log("another monitor to record");
+                return self.restart_recorder();
+            }
             recorder::Event::SoundFailed => self.rec_sound_failed = true,
-            recorder::Event::Error { code } => {
-                util::log(&format!("recorder error: {code}"));
+            recorder::Event::Error { code, detail } => {
+                util::log(&format!("recorder error: {code}: {}", detail.split_whitespace().collect::<Vec<_>>().join(" ")));
                 self.rec = Rec::Failed { code };
             }
             recorder::Event::Exited => {
@@ -847,6 +1093,9 @@ impl App {
                     }
                     self.sync_recorder();
                     return;
+                }
+                if self.encoder_lost() && self.recording_wanted() {
+                    self.arm_encoder_retry();
                 }
                 let failed_for_good = matches!(&self.rec, Rec::Failed { code } if recorder::is_final(code));
                 if !failed_for_good && self.recording_wanted() {
@@ -863,17 +1112,37 @@ impl App {
         self.refresh();
     }
 
+    /// The game of a new clip goes to its tags right away, without a network and without anybody in voice.
+    fn tag_game(&mut self, clip: &mut Clip, g: &game::GameProc) {
+        let Some(known) = games::known(&g.exe, game::full_path(g.pid).as_deref(), &self.cfg.custom_games) else { return };
+        let (tag, changed) = self.cfg.game_tag(&known);
+        clip.user_tags = tag.map(|t| vec![t]);
+        clip.game_name = Some(known.name);
+        if changed {
+            self.cfg.save();
+        }
+    }
+
     /// A clip from the own recorder goes straight to the queue. Only a game on a list counts (no foreground guess).
-    fn on_recorded_clip(&mut self, path: PathBuf, end_ms: i64) {
+    fn on_recorded_clip(&mut self, slot: String, path: PathBuf, end_ms: i64) {
         if self.queue.lock().unwrap().has_path(&path) {
             return;
         }
+        let game = game::detect_known(&self.cfg);
+        if game.is_some() {
+            self.stop_for_game();
+        }
+        let name = game.as_ref().map_or("Desktop".to_string(), |g| games::folder_name(&games::name_of(&g.exe, game::full_path(g.pid).as_deref(), &self.cfg.custom_games)));
+        let path = into_folder(path, &name);
         let mut clip = Clip::new(path.clone());
         clip.end_unix = end_ms as f64 / 1000.0;
         clip.cut = true;
-        match game::detect_known(&self.cfg.custom_games) {
+        clip.slot = slot;
+        clip.manual = self.practice_until.is_some_and(|t| t > std::time::Instant::now());
+        match game {
             Some(g) => {
                 util::log(&format!("recorded clip {} during {} (pid {})", path.display(), g.exe, g.pid));
+                self.tag_game(&mut clip, &g);
                 clip.game_pid = Some(g.pid);
                 clip.game_exe = Some(g.exe.clone());
                 self.watch_game(g);
@@ -888,7 +1157,7 @@ impl App {
             q.clips.push(clip);
             q.save();
         }
-        let _ = self.finalizer.send(path);
+        let _ = self.finalizer.send(finalize::Job { path, done: true });
         self.refresh();
     }
 
@@ -896,6 +1165,7 @@ impl App {
     fn write_rec_status(&self) {
         let mut v = serde_json::to_value(&self.rec).unwrap_or_default();
         v["sound_failed"] = self.rec_sound_failed.into();
+        v["no_microphone"] = self.rec_no_microphone.into();
         let path = util::data_dir().join("recorder.json");
         let tmp = path.with_extension("json.tmp");
         if std::fs::write(&tmp, v.to_string()).is_ok() {
@@ -925,8 +1195,10 @@ impl App {
             return;
         }
         let mut clip = Clip::new(path.clone());
-        if let Some(g) = game::detect(&self.cfg.custom_games) {
+        if let Some(g) = game::detect(&self.cfg) {
+            self.stop_for_game();
             util::log(&format!("clip {} during {} (pid {})", path.display(), g.exe, g.pid));
+            self.tag_game(&mut clip, &g);
             clip.game_pid = Some(g.pid);
             clip.game_exe = Some(g.exe.clone());
             self.watch_game(g);
@@ -938,8 +1210,47 @@ impl App {
             q.clips.push(clip);
             q.save();
         }
-        let _ = self.finalizer.send(path);
+        let _ = self.finalizer.send(finalize::Job { path, done: false });
         self.refresh();
+    }
+
+    /// A file deleted by hand goes from the list too. Uploaded ones stay (they are on Clipshare), and so does one the
+    /// worker has open.
+    fn on_clip_gone(&mut self, path: PathBuf) {
+        if path.exists() {
+            return;
+        }
+        let mut q = self.queue.lock().unwrap();
+        let before = q.clips.len();
+        q.clips.retain(|c| c.path != path || !queue::forgets_missing(c));
+        if q.clips.len() != before {
+            util::log(&format!("{} was deleted, forgotten", path.display()));
+            q.save();
+            drop(q);
+            self.refresh();
+        }
+    }
+
+    /// A clip or a whole folder with clips has another name in Explorer: the clips keep all they have.
+    fn on_clip_moved(&mut self, old: &Path, new: &Path) {
+        let mut q = self.queue.lock().unwrap();
+        let n = q.moved(old, new);
+        if n > 0 {
+            util::log(&format!("{} is now {} ({n} clips)", old.display(), new.display()));
+            q.save();
+            drop(q);
+            self.refresh();
+        }
+    }
+
+    /// The user plays now: the clip that is just being sent is finished, the others wait for the end of the game
+    /// (`maybe_start_worker`). Only a conversion stops, that would take the graphics card from the game.
+    fn stop_for_game(&self) {
+        let running = |c: &Clip| c.state == State::Converting && !c.upload_now;
+        if self.worker_busy && self.queue.lock().unwrap().clips.iter().any(running) {
+            util::log("a game runs, the conversion waits for its end");
+            util::STOP.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
     }
 
     fn game_running(&self, pid: u32) -> bool {
@@ -952,6 +1263,15 @@ impl App {
             Final::Gone { path } => {
                 q.clips.retain(|c| !(c.path == path && c.state == State::Finalizing));
             }
+            Final::Broken { path } => {
+                // Added by hand: say what is wrong with it. One that only lies in the folder is of no interest.
+                q.clips.retain(|c| !(c.path == path && c.state == State::Finalizing && !c.manual));
+                if let Some(c) = q.clips.iter_mut().find(|c| c.path == path && c.state == State::Finalizing) {
+                    c.state = State::Failed;
+                    c.error = Some("video".into());
+                    c.upload_now = false;
+                }
+            }
             Final::Ready { path, duration, size, end_unix } => {
                 let running: Vec<u32> = q.clips.iter().filter_map(|c| c.game_pid).filter(|p| self.game_running(*p)).collect();
                 let hash = util::quick_hash(&path);
@@ -960,15 +1280,25 @@ impl App {
                     c.duration = duration;
                     c.size = size;
                     c.end_unix = end_unix;
-                    // Recorder clip: the party gets the last N seconds, preselected in the editor too.
-                    if c.cut && c.trim.is_none() {
+                    // Recorder clip: the party gets the last N seconds, preselected in the editor too. Who asks for a
+                    // longer or a party clip wants all of it, and who clips alone has no party to send a part to.
+                    // The best part only: the whole clip goes to Clipshare unless the user cuts it (multi-POV moments).
+                    if c.cut && !self.cfg.solo && c.trim.is_none() && !matches!(c.slot.as_str(), "long" | "party") {
                         c.trim = self.cfg.recording.send_len.map(|n| n as f64).filter(|n| duration > n + 0.5).map(|n| (duration - n, duration));
                     }
                     c.hash = hash;
-                    c.state = if ignored {
+                    c.state = if c.manual && c.upload_now && !self.cfg.solo {
+                        c.decision = Some(queue::Decision::Upload);
+                        State::Ready
+                    } else if c.manual && c.decision == Some(queue::Decision::Solo) {
+                        State::Manual
+                    } else if ignored {
                         State::Ignored
-                    } else if c.manual {
+                    } else if c.manual && !self.cfg.solo {
                         c.decision = Some(queue::Decision::Picked);
+                        State::Manual
+                    } else if self.cfg.solo {
+                        c.decision = Some(queue::Decision::Solo);
                         State::Manual
                     } else {
                         match c.game_pid {
@@ -1003,7 +1333,7 @@ impl App {
             .chain(self.fallback_games.iter().map(|g| g.pid))
             .find(|p| *p != pid)
             .and_then(|p| self.queue.lock().unwrap().clips.iter().find(|c| c.game_pid == Some(p)).and_then(|c| c.game_exe.clone()).map(|exe| game::GameProc { pid: p, exe }))
-            .or_else(|| game::other_running(&self.cfg.custom_games, pid));
+            .or_else(|| game::other_running(&self.cfg, pid));
         {
             let mut q = self.queue.lock().unwrap();
             for c in q.clips.iter_mut() {
@@ -1039,18 +1369,61 @@ impl App {
         if self.worker_busy {
             return;
         }
-        let Some(token) = self.token.clone() else { return };
+        if !self.signed() {
+            return;
+        }
+        self.wait_for_game();
         {
             // Paused: only clips the user sent by hand ("Nahrát", "Nahrát hned") go.
             let paused = self.cfg.is_paused();
             let q = self.queue.lock().unwrap();
-            if (paused && self.hold) || !q.clips.iter().any(|c| c.state == State::Ready && (!paused || c.upload_now)) {
+            if (paused && self.hold) || !q.clips.iter().any(|c| {
+                // A clip of a party whose sign-in is over waits for the next one.
+                // Also a clip still in the game, to know right away whether it is for the party.
+                let open = c.state == State::Ready && (!paused || c.upload_now) || c.state == State::WaitingGame && c.decision.is_none() && !paused;
+                open && c.api.as_ref().map_or(true, |a| self.tokens.contains_key(a))
+            }) {
                 return;
             }
         }
         self.worker_busy = true;
-        pipeline::spawn_uploads(self.hwnd as usize, self.queue.clone(), self.cfg.clone(), token);
+        pipeline::spawn_uploads(self.hwnd as usize, self.queue.clone(), self.cfg.clone(), self.accounts());
         self.refresh();
+    }
+
+    /// Clips left from before (a retry, the start of the PC) do not go out while the user already plays again.
+    fn wait_for_game(&mut self) {
+        let mut q = self.queue.lock().unwrap();
+        let ours = |c: &Clip| c.state == State::Ready && !c.upload_now;
+        if !q.clips.iter().any(ours) {
+            return;
+        }
+        let Some(g) = game::other_running(&self.cfg, 0) else { return };
+        for c in q.clips.iter_mut().filter(|c| ours(c)) {
+            c.state = State::WaitingGame;
+            c.game_pid = Some(g.pid);
+            c.game_exe = Some(g.exe.clone());
+        }
+        q.save();
+        drop(q);
+        util::log(&format!("{} (pid {}) runs, clips wait for its end", g.exe, g.pid));
+        self.watch_game(g);
+        self.refresh();
+    }
+
+    fn accounts(&self) -> Vec<pipeline::Account> {
+        let account = |p: &config::Party| Some(pipeline::Account { api: p.api.clone(), token: self.tokens.get(&p.api)?.clone(), uid: p.discord_uid.clone() });
+        self.cfg.parties.iter().filter_map(account).collect()
+    }
+
+    /// One summary per game: a run cut by a pause, "Zastavit" or an error adds to the next one.
+    fn add_summary(&mut self, summary: Vec<(String, usize)>) {
+        for (g, n) in summary {
+            match self.pending_summary.iter_mut().find(|(pg, _)| *pg == g) {
+                Some(p) => p.1 += n,
+                None => self.pending_summary.push((g, n)),
+            }
+        }
     }
 
     fn on_worker(&mut self, ev: Worker) {
@@ -1060,13 +1433,7 @@ impl App {
                 self.worker_busy = false;
                 self.retry_secs = 60;
                 self.refresh();
-                // One summary per game: a run cut by a pause or "Zastavit" adds to the next one.
-                for (g, n) in summary {
-                    match self.pending_summary.iter_mut().find(|(pg, _)| *pg == g) {
-                        Some(p) => p.1 += n,
-                        None => self.pending_summary.push((g, n)),
-                    }
-                }
+                self.add_summary(summary);
                 let summary = if stopped { Vec::new() } else { std::mem::take(&mut self.pending_summary) };
                 if self.cfg.notify_summary && !summary.is_empty() {
                     let total: usize = summary.iter().map(|(_, n)| n).sum();
@@ -1082,8 +1449,9 @@ impl App {
                 self.maybe_start_worker();
                 self.schedule_trim();
             }
-            Worker::Retry { secs } => {
+            Worker::Retry { secs, summary } => {
                 self.worker_busy = false;
+                self.add_summary(summary);
                 let wait = secs.max(self.retry_secs);
                 self.retry_secs = (self.retry_secs * 2).min(30 * 60);
                 unsafe { SetTimer(self.hwnd, TIMER_RETRY, wait * 1000, None) };
@@ -1099,22 +1467,31 @@ impl App {
                 self.refresh();
                 self.schedule_trim();
             }
-            Worker::Unauthorized => {
-                self.worker_busy = false;
-                self.signed_out(true);
-            }
+            Worker::Unauthorized { api } => self.signed_out(&api, true),
         }
     }
 
     fn on_pair(&mut self, ev: Pair) {
         match ev {
             Pair::Open { url } => shell_open(&url),
-            Pair::Token { token, discord_uid, name } => {
-                creds::store(&self.cfg.api_base, &token);
-                self.token = Some(token);
-                self.cfg.discord_uid = discord_uid;
-                self.cfg.account_name = name;
+            Pair::Token { api, token, discord_uid, name, party } => {
+                creds::store(&api, &token);
+                let known = self.cfg.parties.iter().position(|p| p.api == api);
+                let mut new = config::Party { api: api.clone(), name: party, discord_uid, account_name: name };
+                match known {
+                    Some(i) => {
+                        new.name = self.cfg.parties[i].name.take().or(new.name);
+                        self.cfg.parties[i] = new;
+                    }
+                    None => self.cfg.parties.push(new),
+                }
+                // The first party is the main one.
+                if !self.cfg.parties.iter().any(|p| p.api == self.cfg.api_base) {
+                    self.cfg.api_base = api.clone();
+                }
+                self.tokens.insert(api, token);
                 self.cfg.setup_done = true;
+                self.cfg.solo = false;
                 self.cfg.save();
                 util::log("logged in");
                 self.refresh();
@@ -1124,17 +1501,64 @@ impl App {
                 );
                 self.maybe_start_worker();
             }
-            Pair::Failed { reason } => {
+            // An older try that nobody finished, while another one did work.
+            Pair::Failed { api, .. } if self.tokens.contains_key(&api) => {}
+            Pair::Failed { reason, .. } => {
                 util::log(&format!("login failed: {reason}"));
                 self.tray.notify(util::t("tray.signFailed"), &reason);
             }
         }
     }
 
-    fn login(&self) {
-        if self.token.is_none() {
-            pipeline::spawn_login(self.hwnd as usize, self.cfg.api_base.clone());
+    fn login(&self, api: String) {
+        if !self.tokens.contains_key(&api) {
+            pipeline::spawn_login(self.hwnd as usize, api);
         }
+    }
+
+    /// Leaves a party. Its clips here stay, what waited for it waits for another one.
+    fn leave(&mut self, api: &str) {
+        creds::delete(api);
+        self.tokens.remove(api);
+        self.cfg.parties.retain(|p| p.api != api);
+        if self.cfg.api_base == api {
+            self.cfg.api_base = self.cfg.parties.first().map(|p| p.api.clone()).unwrap_or_default();
+        }
+        self.cfg.save();
+        let mut q = self.queue.lock().unwrap();
+        if self.worker_busy && q.clips.iter().any(|c| c.api.as_deref() == Some(api) && matches!(c.state, State::Uploading | State::Converting)) {
+            util::STOP.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        q.clips.iter_mut().filter(|c| c.api.as_deref() == Some(api) && c.public_id.is_none()).for_each(|c| c.forget_party());
+        q.save();
+        drop(q);
+        if self.cfg.parties.is_empty() {
+            self.go_solo();
+        }
+    }
+
+    /// No party (any more): clips stay here. The program goes on, only without sending anything.
+    fn go_solo(&mut self) {
+        self.cfg.solo = true;
+        self.cfg.setup_done = true;
+        self.cfg.save();
+        // What waited for a game or the sign-in goes to the library, and what is just being sent as well.
+        let mut q = self.queue.lock().unwrap();
+        let sending = |c: &Clip| matches!(c.state, State::Uploading | State::Converting);
+        if self.worker_busy && q.clips.iter().any(sending) {
+            util::STOP.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        for c in q.clips.iter_mut().filter(|c| sending(c) || matches!(c.state, State::WaitingGame | State::Ready)) {
+            c.convert_pct = None;
+            c.up_bps = 0;
+            c.state = State::Manual;
+            c.decision = Some(queue::Decision::Solo);
+            c.upload_now = false;
+        }
+        q.save();
+        drop(q);
+        // No party, no party clip: its key stays free for games.
+        self.apply_recording(config::Recording { party_key: None, ..self.cfg.recording.clone() });
     }
 
     /// Commands from the UI window. The UI only reads queue.json and config.json;
@@ -1153,13 +1577,7 @@ impl App {
                         c.upload_now = true;
                         c.state = State::Ready;
                     } else if matches!(c.state, State::Manual | State::Failed | State::Ready) {
-                        // Manual upload skips the automatic rules, and goes even while auto-upload is paused.
-                        c.decision = Some(queue::Decision::Upload);
-                        c.upload_now = true;
-                        c.state = State::Ready;
-                        c.attempts = 0;
-                        c.error = None;
-                        c.retry_unix = 0.0;
+                        c.send_now();
                     }
                 }
                 q.save();
@@ -1177,14 +1595,14 @@ impl App {
                 }
             }
             "cancel" => {
-                // "Zrušit" on a clip being converted, uploaded or queued: it goes to the manual
-                // queue (kept parts of a started upload stay for later) and the worker moves on.
+                // "Zrušit" on a clip being converted, uploaded or queued: it stays in the
+                // library (kept parts of a started upload stay for later) and the worker moves on.
                 let mut q = self.queue.lock().unwrap();
                 if let Some(c) = q.get_mut(id) {
                     if matches!(c.state, State::Converting | State::Uploading | State::Ready) {
                         let running = matches!(c.state, State::Converting | State::Uploading);
                         c.state = State::Manual;
-                        c.decision = Some(queue::Decision::Picked);
+                        c.decision = Some(queue::Decision::Stopped);
                         c.upload_now = false;
                         // A later "Nahrát" puts it at the end, not at its old dragged place.
                         c.order = 0;
@@ -1198,11 +1616,26 @@ impl App {
                 }
                 q.save();
             }
+            "local_tag" => {
+                // A tag of somebody without a party: only in this app. New ones get their (negative) id from the window.
+                if let Ok(tag) = serde_json::from_value::<config::LocalTag>(v["tag"].clone()) {
+                    if tag.id < 0 && !tag.label.trim().is_empty() {
+                        self.cfg.local_tags.retain(|t| t.id != tag.id);
+                        self.cfg.local_tags.push(tag);
+                        self.cfg.save();
+                    }
+                }
+            }
             "tag_deleted" => {
                 // A tag deleted in the window: clips waiting for upload must not send its ID (the server would reject the upload).
                 if let Some(tag) = v["id"].as_i64() {
+                    if tag < 0 {
+                        self.cfg.local_tags.retain(|t| t.id != tag);
+                        self.cfg.save();
+                    }
                     let mut q = self.queue.lock().unwrap();
-                    for c in q.clips.iter_mut() {
+                    // Numbers above zero mean something else in each party.
+                    for c in q.clips.iter_mut().filter(|c| tag < 0 || c.api.as_deref() == v["api"].as_str()) {
                         c.tag_ids.retain(|t| *t != tag);
                         if let Some(u) = c.user_tags.as_mut() {
                             u.retain(|t| *t != tag);
@@ -1212,16 +1645,20 @@ impl App {
                 }
             }
             "remote_gone" => {
-                // The window found these clips deleted on Clipshare: uploaded ones leave the queue,
-                // others (removed, waiting) forget the server copy, so they can be uploaded again.
+                // Deleted on Clipshare, here or on the web: the clip stays in the library while its file is here, without
+                // the server copy, so it can be uploaded again.
                 let ids: Vec<&str> = v["ids"].as_array().into_iter().flatten().filter_map(|i| i.as_str()).collect();
                 let mut q = self.queue.lock().unwrap();
-                q.clips.retain(|c| !(c.state == State::Done && c.public_id.as_deref().is_some_and(|p| ids.contains(&p))));
+                q.clips.retain(|c| !(c.state == State::Done && !c.path.exists() && c.public_id.as_deref().is_some_and(|p| ids.contains(&p))));
                 for c in q.clips.iter_mut().filter(|c| c.public_id.as_deref().is_some_and(|p| ids.contains(&p))) {
                     util::log(&format!("{} was deleted on the server", c.path.display()));
                     c.public_id = None;
                     c.upload = None;
                     c.done_unix = 0.0;
+                    if c.state == State::Done {
+                        c.state = State::Manual;
+                        c.decision = Some(queue::Decision::Solo);
+                    }
                 }
                 q.save();
             }
@@ -1240,16 +1677,19 @@ impl App {
             "unignore" => {
                 let mut q = self.queue.lock().unwrap();
                 if let Some(c) = q.get_mut(id) {
-                    if c.state == State::Ignored {
-                        // Back where it can be dealt with: uploaded ones to the uploaded list, the rest to the manual queue.
-                        c.state = if c.public_id.is_some() && c.upload.is_none() { State::Done } else { State::Manual };
-                    }
+                    c.bring_back();
                 }
                 q.save();
             }
             "add_files" => {
                 // "Nahrát klip" / drag and drop in the window: the same checks as
                 // folder clips (finished file), then the manual queue, never auto-upload.
+                // `then`: "upload" = the user pressed "Nahrát" on a file in the library, so it goes as soon as it is
+                // checked; "keep" = saved in the player, with its title and tags, and it stays on this PC.
+                let then = v["then"].as_str().unwrap_or("");
+                if then == "upload" {
+                    self.hold = false;
+                }
                 let paths: Vec<PathBuf> = v["paths"].as_array().map(|a| a.iter().filter_map(|p| p.as_str()).map(PathBuf::from).collect()).unwrap_or_default();
                 let mut q = self.queue.lock().unwrap();
                 for p in paths {
@@ -1262,54 +1702,34 @@ impl App {
                         if c.state == State::Ignored {
                             c.state = if c.public_id.is_some() && c.upload.is_none() { State::Done } else { State::Manual };
                         }
+                        if !then.is_empty() {
+                            c.edit(v);
+                        }
+                        if then == "upload" && c.state == State::Manual {
+                            c.send_now();
+                        }
                         continue;
                     }
                     let mut clip = Clip::new(p.clone());
                     clip.manual = true;
+                    clip.edit(v);
+                    clip.upload_now = then == "upload";
+                    clip.decision = (then == "keep").then_some(queue::Decision::Solo);
                     q.clips.push(clip);
-                    let _ = self.finalizer.send(p);
+                    let _ = self.finalizer.send(finalize::Job { path: p, done: false });
                 }
                 q.save();
             }
             "edit" => {
                 let mut q = self.queue.lock().unwrap();
                 if let Some(c) = q.get_mut(id) {
-                    if let Some(t) = v.get("title") {
-                        c.title = t.as_str().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-                    }
-                    if let Some(d) = v.get("description") {
-                        c.description = d.as_str().map(|s| s.to_string()).filter(|s| !s.is_empty());
-                    }
-                    if let Some(tags) = v["tag_ids"].as_array() {
-                        c.user_tags = Some(tags.iter().filter_map(|t| t.as_i64()).collect());
-                    }
-                    if let Some(p) = v["can_be_public"].as_bool() {
-                        c.can_be_public = Some(p);
-                    }
-                    if let (Some(s), Some(e)) = (v["start"].as_f64(), v["end"].as_f64()) {
-                        if e > s {
-                            c.trim = Some((s, e));
-                        }
-                    }
-                    // "Čas natočení": unix seconds, null = the file's own time.
-                    if let Some(t) = v.get("clipped_at") {
-                        c.clipped_override = t.as_f64().filter(|t| *t > 0.0);
-                    }
-                    // Thumbnail: {"frame": s}, {"gif": s}, {"image": path} or null (animated GIF, default place).
-                    if let Some(t) = v.get("thumb") {
-                        let new = if let Some(s) = t["frame"].as_f64() {
-                            Some(queue::Thumb::Frame(s.max(0.0)))
-                        } else if let Some(s) = t["gif"].as_f64() {
-                            Some(queue::Thumb::Gif(s.max(0.0)))
-                        } else {
-                            t["image"].as_str().map(|p| queue::Thumb::Image(PathBuf::from(p)))
-                        };
-                        if new != c.thumb {
-                            c.thumb = new;
-                            // Already on the server: replace its thumbnail now.
-                            if let (Some(pid), Some(token)) = (c.public_id.clone(), self.token.clone()) {
-                                pipeline::spawn_thumbnail(self.cfg.api_base.clone(), token, c.clone(), pid);
-                            }
+                    let thumb = c.thumb.clone();
+                    c.edit(v);
+                    // Already on the server: replace its thumbnail now.
+                    if c.thumb != thumb {
+                        let api = c.api.clone().unwrap_or_else(|| self.cfg.api_base.clone());
+                        if let (Some(pid), Some(token)) = (c.public_id.clone(), self.tokens.get(&api).cloned()) {
+                            pipeline::spawn_thumbnail(api, token, c.clone(), pid);
                         }
                     }
                 }
@@ -1321,25 +1741,37 @@ impl App {
                 self.pause(until.unwrap_or(config::PAUSED_FOREVER));
             }
             "resume" => self.on_command(CMD_RESUME),
-            "login" => self.login(),
+            "login" => {
+                // The window checked /health of a new address.
+                let api = v["api"].as_str().unwrap_or(&self.cfg.api_base).trim().trim_end_matches('/').to_string();
+                // Without encryption only to this PC, and not to `localhost.somewhere.com`.
+                let here = ["http://127.0.0.1", "http://localhost"].iter().any(|l| api.strip_prefix(l).is_some_and(|r| r.is_empty() || r.starts_with([':', '/'])));
+                if api.starts_with("https://") || here {
+                    self.login(api);
+                }
+            }
             // The window got 401 from the backend.
-            "expired" => self.signed_out(false),
-            "unpair" => self.on_command(CMD_UNPAIR),
+            "expired" => self.signed_out(v["api"].as_str().unwrap_or(&self.cfg.api_base.clone()), false),
+            "unpair" => match v["api"].as_str() {
+                Some(api) => self.leave(api),
+                None => self.on_command(CMD_UNPAIR),
+            },
+            "party_name" => {
+                if let Some(p) = self.cfg.parties.iter_mut().find(|p| Some(p.api.as_str()) == v["api"].as_str()) {
+                    p.name = v["name"].as_str().map(|n| n.trim().chars().take(40).collect::<String>()).filter(|n| !n.is_empty());
+                    self.cfg.save();
+                }
+            }
             "set" => {
-                // Server address from the first-start screen or settings (the UI checked /health).
-                if let Some(api) = v["api_base"].as_str() {
-                    let api = api.trim().trim_end_matches('/').to_string();
-                    if (api.starts_with("https://") || api.starts_with("http://127.0.0.1") || api.starts_with("http://localhost"))
-                        && api != self.cfg.api_base
-                    {
-                        self.cfg.api_base = api;
-                        self.cfg.discord_uid = None;
-                        self.cfg.account_name = None;
-                        self.token = creds::load(&self.cfg.api_base);
-                    }
+                // The main party, one of those the user is in.
+                if let Some(p) = self.cfg.parties.iter().find(|p| Some(p.api.as_str()) == v["api_base"].as_str()) {
+                    self.cfg.api_base = p.api.clone();
                 }
                 if let Some(b) = v["setup_done"].as_bool() {
                     self.cfg.setup_done = b;
+                }
+                if v["solo"].as_bool() == Some(true) {
+                    self.go_solo();
                 }
                 if let Some(b) = v["default_public"].as_bool() {
                     self.cfg.default_public = b;
@@ -1359,6 +1791,19 @@ impl App {
                     games.dedup();
                     self.cfg.custom_games = games;
                 }
+                if let Ok(hidden) = serde_json::from_value::<Vec<config::HiddenGame>>(v["hidden_games"].clone()) {
+                    self.cfg.hidden_games = hidden.into_iter().filter(|h| !h.name.trim().is_empty() || !h.exe.trim().is_empty()).collect();
+                    // Clips waiting for the end of something that is no game any more do not wait.
+                    let waiting: Vec<(u32, String)> = {
+                        let q = self.queue.lock().unwrap();
+                        q.clips.iter().filter(|c| c.state == State::WaitingGame).filter_map(|c| Some((c.game_pid?, c.game_exe.clone()?))).collect()
+                    };
+                    for (pid, exe) in waiting {
+                        if self.game_running(pid) && game::is_hidden(&self.cfg, &exe) {
+                            self.on_game_ended(pid);
+                        }
+                    }
+                }
                 self.cfg.save();
             }
             "reprobe" => {
@@ -1373,46 +1818,89 @@ impl App {
                 self.pause_recording(until);
             }
             "set_source" if v["kind"].as_str() == Some("Clipshare") => {
-                self.cfg.source = Some(config::recorder_source());
+                // Its clips may go anywhere, another disk for example.
+                let mut source = config::recorder_source();
+                if let Some(f) = v["folder"].as_str().map(PathBuf::from).filter(|f| f.is_dir()) {
+                    source.folder = f;
+                }
+                // The recorder would make it, but only after the watcher has not found it.
+                let _ = std::fs::create_dir_all(&source.folder);
+                self.cfg.change_source(source);
                 self.cfg.save();
                 self.start_watcher();
                 self.restart_recorder();
             }
             "recording" => {
                 // Settings of the own recorder from the window; the pause stays as it is.
-                if let Ok(mut r) = serde_json::from_value::<config::Recording>(v["recording"].clone()) {
-                    r.paused_until = self.cfg.recording.paused_until;
-                    r.len = r.len.clamp(5, 900);
-                    r.send_len = r.send_len.filter(|n| *n < r.len);
-                    self.apply_recording(r);
+                match self.cfg.recording.changed(v["recording"].clone()) {
+                    Ok(r) => self.apply_recording(r),
+                    Err(e) => util::log(&format!("recording settings refused: {e}")),
+                }
+            }
+            "practice" => {
+                let on = v["on"].as_bool() == Some(true);
+                self.practice_until = on.then(|| std::time::Instant::now() + std::time::Duration::from_secs(300));
+            }
+            "delete" => {
+                // Only the file here, and only to the Recycle Bin. A clip on Clipshare stays there (and in the list).
+                let found = self.queue.lock().unwrap().clips.iter().find(|c| c.id == id).map(|c| (c.path.clone(), c.state));
+                if let Some((path, state)) = found {
+                    if !matches!(state, State::Uploading | State::Converting) {
+                        if !path.exists() || util::to_recycle_bin(&path) {
+                            let alone = !self.signed();
+                            let mut q = self.queue.lock().unwrap();
+                            q.clips.retain(|c| c.id != id || (c.public_id.is_some() && !alone));
+                            q.save();
+                            util::log(&format!("{} moved to the Recycle Bin", path.display()));
+                        } else {
+                            util::log(&format!("{} cannot be deleted", path.display()));
+                        }
+                    }
                 }
             }
             "key_capture" => self.capture_key(v["on"].as_bool() == Some(true)),
             "set_source" => {
-                let kind = match v["kind"].as_str() {
-                    Some("Nvidia") => config::SourceKind::Nvidia,
-                    Some("Medal") => config::SourceKind::Medal,
-                    Some("SteelSeries") => config::SourceKind::SteelSeries,
-                    Some("Amd") => config::SourceKind::Amd,
-                    _ => config::SourceKind::Custom,
-                };
-                if let Some(folder) = v["folder"].as_str().filter(|f| std::path::Path::new(f).is_dir()) {
-                    // A folder picked by hand still gets recognized by its clip names.
-                    let kind = if kind == config::SourceKind::Custom { detect::classify(std::path::Path::new(folder)) } else { kind };
-                    let source = config::Source { kind, folder: PathBuf::from(folder) };
-                    self.cfg.source = Some(source);
+                if let Some(source) = picked_source(v) {
+                    self.cfg.change_source(source);
                     self.cfg.save();
                     self.start_watcher();
                     self.sync_recorder();
                 }
             }
+            "library_add" => {
+                // Older clips of another program: the library shows them, nothing else happens with them.
+                if let Some(s) = picked_source(v) {
+                    if !self.cfg.source.iter().chain(&self.cfg.library).any(|l| l.folder == s.folder) {
+                        self.cfg.library.push(s);
+                        self.cfg.save();
+                    }
+                }
+            }
+            "library_remove" => {
+                self.cfg.library.retain(|l| Some(l.folder.to_string_lossy().as_ref()) != v["folder"].as_str());
+                self.cfg.save();
+            }
+            "delete_file" => {
+                // A clip that is only a file in the library. Only from folders the library shows, and only clips.
+                let path = PathBuf::from(v["path"].as_str().unwrap_or(""));
+                let ours = self.cfg.source.iter().chain(&self.cfg.library).any(|s| path.starts_with(&s.folder)) && !path.components().any(|c| c == std::path::Component::ParentDir);
+                if ours && path.is_file() && detect::is_clip(&path) && !self.queue.lock().unwrap().has_path(&path) {
+                    let gone = util::to_recycle_bin(&path);
+                    util::log(&format!("{} {}", path.display(), if gone { "moved to the Recycle Bin" } else { "cannot be deleted" }));
+                }
+            }
+            "language" => util::language_changed(), // the tray is drawn again below
             "reset" => {
-                // "Resetovat aplikaci": like a fresh install. Signed out, settings and queue
-                // forgotten, converted copies deleted. Clip files themselves are never touched.
+                // "Resetovat aplikaci": like a fresh install. Signed out, settings forgotten, converted copies deleted.
+                // Clip files are never touched, and what the user gave the clips (name, tags, best part) stays.
+                // `tags` from the window: { party: its tags }. Those on clips become own ones.
+                let tags: std::collections::HashMap<String, Vec<config::LocalTag>> = v["tags"].as_object().into_iter().flatten()
+                    .map(|(api, l)| (api.clone(), l.as_array().into_iter().flatten().filter_map(|t| serde_json::from_value(t.clone()).ok()).collect()))
+                    .collect();
                 util::log("reset to first run");
                 util::STOP.store(true, std::sync::atomic::Ordering::Relaxed);
-                creds::delete(&self.cfg.api_base);
-                self.token = None;
+                self.cfg.parties.iter().for_each(|p| creds::delete(&p.api));
+                self.tokens.clear();
                 self.watcher = None;
                 unsafe {
                     KillTimer(self.hwnd, TIMER_PAUSE);
@@ -1420,15 +1908,20 @@ impl App {
                     KillTimer(self.hwnd, TIMER_WATCH);
                 }
                 self.retry_secs = 60;
-                self.cfg = Config { api_base: self.cfg.api_base.clone(), ..Config::default() };
-                self.cfg.save();
+                let main = std::mem::take(&mut self.cfg.api_base);
+                self.cfg = Config { local_tags: std::mem::take(&mut self.cfg.local_tags), ..Config::default() };
                 unsafe { KillTimer(self.hwnd, TIMER_REC_PAUSE) };
                 self.restart_recorder();
                 {
                     let mut q = self.queue.lock().unwrap();
-                    q.clips.clear();
+                    q.clips.retain(|c| c.state != State::Finalizing); // seconds old, nothing is written to it yet
+                    for c in q.clips.iter_mut() {
+                        let of = tags.get(c.api.as_ref().unwrap_or(&main));
+                        c.after_reset(|id| of?.iter().find(|t| t.id == id).map(|t| self.cfg.own_copy(t)));
+                    }
                     q.save();
                 }
+                self.cfg.save();
                 transcode::cleanup(&[]);
             }
             _ => {}
@@ -1438,15 +1931,14 @@ impl App {
         self.schedule_trim();
     }
 
-    /// The server rejected the session key (expired after 24 h unused, or signed out elsewhere).
+    /// The server rejected the session key (expired after 3 days unused, or signed out elsewhere).
     /// `notify`: tray notification; not needed when the window found out (it shows the sign-in).
-    fn signed_out(&mut self, notify: bool) {
-        if self.token.is_none() {
+    fn signed_out(&mut self, api: &str, notify: bool) {
+        if self.tokens.remove(api).is_none() {
             return;
         }
-        util::log("token rejected, logging out");
-        creds::delete(&self.cfg.api_base);
-        self.token = None;
+        util::log(&format!("sign-in to {api} is over"));
+        creds::delete(api);
         self.refresh();
         if notify {
             self.tray.notify(
@@ -1488,7 +1980,7 @@ impl App {
 
     fn on_command(&mut self, cmd: usize) {
         match cmd {
-            CMD_LOGIN => self.login(),
+            CMD_LOGIN => self.login(self.cfg.api_base.clone()),
             CMD_PAUSE => self.pause(config::PAUSED_FOREVER),
             CMD_RESUME => {
                 self.cfg.paused_until = 0;
@@ -1497,7 +1989,7 @@ impl App {
                 self.refresh();
                 self.maybe_start_worker();
             }
-            CMD_REC_PAUSE_30 => self.pause_recording(util::now_unix() as u64 + 30 * 60),
+            CMD_REC_PAUSE_20 => self.pause_recording(util::now_unix() as u64 + 20 * 60),
             CMD_REC_PAUSE_60 => self.pause_recording(util::now_unix() as u64 + 60 * 60),
             CMD_REC_PAUSE_ON => self.pause_recording(config::PAUSED_FOREVER),
             CMD_REC_RESUME => self.pause_recording(0),
@@ -1507,11 +1999,9 @@ impl App {
                 }
             }
             CMD_UNPAIR => {
-                creds::delete(&self.cfg.api_base);
-                self.token = None;
-                self.cfg.discord_uid = None;
-                self.cfg.account_name = None;
-                self.cfg.save();
+                for p in self.cfg.parties.clone() {
+                    self.leave(&p.api);
+                }
                 self.refresh();
             }
             _ => {}
@@ -1535,8 +2025,44 @@ mod tests {
         assert_eq!(klipy(5), "5 klipů");
     }
 
+    #[test]
+    fn clips_go_to_the_folder_of_their_game() {
+        let dir = std::env::temp_dir().join(format!("cs-dir-{}", util::random_hex(4)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("Clipshare 2026.12.16 - 21.25.34.349.mp4");
+        std::fs::write(&file, "x").unwrap();
+        let new = into_folder(file.clone(), "Valorant");
+        let (there, time) = (new.is_file() && !file.exists(), names::clipshare(&new));
+        let missing = into_folder(file.clone(), "Valorant");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(there && new.ends_with("Valorant/Valorant 2026.12.16 - 21.25.34.349.mp4"), "{}", new.display());
+        assert!(time.is_some(), "the time in the name still works");
+        assert_eq!(missing, file, "a failed move keeps the old path");
+    }
+
     /// Uninstall "remove data": the tree goes, also when reached through a junction,
     /// and a junction inside it is removed without touching what it points to.
+    #[test]
+    fn messages_wait_while_the_app_is_in_use() {
+        let text = br#"{"cmd":"upload"}"#;
+        let cds = COPYDATASTRUCT { dwData: 2, cbData: text.len() as u32, lpData: text.as_ptr() as *mut _ };
+        let copy = &cds as *const _ as LPARAM;
+        let none = std::ptr::null_mut();
+        unsafe { assert_eq!(postpone(none, WM_COPYDATA, 0, copy), None, "nobody uses it") };
+        let kept = APP.with(|a| {
+            let _in_use = a.borrow_mut();
+            unsafe {
+                assert_eq!(postpone(none, WM_COPYDATA, 0, copy), Some(1));
+                assert_eq!(postpone(none, msg::WM_CLIP_GONE, 0, 7), Some(0));
+                assert_eq!(postpone(none, WM_CLOSE, 0, 0), None);
+            }
+            LATER.with(|l| std::mem::take(&mut *l.borrow_mut()))
+        });
+        assert_eq!(kept.iter().map(|k| k.1).collect::<Vec<_>>(), [msg::WM_UI_COMMAND, msg::WM_CLIP_GONE]);
+        let command: String = unsafe { msg::take(kept[0].3) };
+        assert_eq!(command, r#"{"cmd":"upload"}"#);
+    }
+
     #[test]
     fn remove_tree_through_junctions() {
         let base = std::env::temp_dir().join(format!("cs-rt-{}", util::random_hex(4)));

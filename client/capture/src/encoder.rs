@@ -13,15 +13,15 @@ use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Variant::VARIANT;
 
-pub const FPS: u32 = 60;
 pub const KEY_INTERVAL: i64 = SEC;
 
 /// D3D11 device shared by the capture, the colour conversion and the encoder.
+#[derive(Clone)]
 pub struct Gpu {
     pub device: ID3D11Device,
     pub context: ID3D11DeviceContext,
     manager: IMFDXGIDeviceManager,
-    luid: LUID,
+    pub luid: LUID,
 }
 
 impl Gpu {
@@ -62,6 +62,7 @@ pub struct Encoder {
     api: ICodecAPI,
     textures: IMFVideoSampleAllocatorEx,
     pub name: String,
+    fps: u32,
 }
 // Asynchronous transforms are free-threaded: input and output run on different threads here.
 unsafe impl Send for Encoder {}
@@ -71,13 +72,23 @@ fn pair(high: u32, low: u32) -> u64 {
     (high as u64) << 32 | low as u64
 }
 
-fn video_type(subtype: &GUID, width: u32, height: u32) -> Result<IMFMediaType> {
+/// What the encoder makes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shape {
+    pub codec: Codec,
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub bitrate: u32,
+}
+
+fn video_type(subtype: &GUID, Shape { width, height, fps, .. }: Shape) -> Result<IMFMediaType> {
     unsafe {
         let t = MFCreateMediaType()?;
         t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
         t.SetGUID(&MF_MT_SUBTYPE, subtype)?;
         t.SetUINT64(&MF_MT_FRAME_SIZE, pair(width, height))?;
-        t.SetUINT64(&MF_MT_FRAME_RATE, pair(FPS, 1))?;
+        t.SetUINT64(&MF_MT_FRAME_RATE, pair(fps, 1))?;
         t.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, pair(1, 1))?;
         t.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
         t.SetUINT32(&MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709.0 as u32)?;
@@ -89,15 +100,15 @@ fn video_type(subtype: &GUID, width: u32, height: u32) -> Result<IMFMediaType> {
 }
 
 impl Encoder {
-    pub fn open(gpu: &Gpu, codec: Codec, width: u32, height: u32, bitrate: u32) -> Result<Self> {
-        let subtype = match codec {
+    pub fn open(gpu: &Gpu, shape: Shape) -> Result<Self> {
+        let subtype = match shape.codec {
             Codec::Av1 => MFVideoFormat_AV1,
             Codec::Hevc => MFVideoFormat_HEVC,
             Codec::H264 => MFVideoFormat_H264,
         };
         let mut error = MF_E_TOPO_CODEC_NOT_FOUND.into();
         for candidate in hardware_encoders(gpu.luid, subtype)? {
-            match Self::configure(gpu, &candidate, codec, subtype, width, height, bitrate) {
+            match Self::configure(gpu, &candidate, subtype, shape) {
                 Ok(encoder) => return Ok(encoder),
                 Err(e) => {
                     let _ = unsafe { candidate.ShutdownObject() };
@@ -108,7 +119,8 @@ impl Encoder {
         Err(error)
     }
 
-    fn configure(gpu: &Gpu, activate: &IMFActivate, codec: Codec, subtype: GUID, width: u32, height: u32, bitrate: u32) -> Result<Self> {
+    fn configure(gpu: &Gpu, activate: &IMFActivate, subtype: GUID, shape: Shape) -> Result<Self> {
+        let Shape { codec, bitrate, fps, .. } = shape;
         unsafe {
             let (mut text, mut len) = (PWSTR::null(), 0);
             activate.GetAllocatedString(&MFT_FRIENDLY_NAME_Attribute, &mut text, &mut len)?;
@@ -119,7 +131,7 @@ impl Encoder {
             mft.GetAttributes()?.SetUINT32(&MF_TRANSFORM_ASYNC_UNLOCK, 1)?;
             mft.ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, gpu.manager.as_raw() as usize)?;
 
-            let output = video_type(&subtype, width, height)?;
+            let output = video_type(&subtype, shape)?;
             output.SetUINT32(&MF_MT_AVG_BITRATE, bitrate)?;
             let profile = match codec {
                 Codec::Av1 => eAVEncAV1VProfile_Main_420_8.0,
@@ -128,7 +140,7 @@ impl Encoder {
             };
             output.SetUINT32(&MF_MT_VIDEO_PROFILE, profile as u32)?;
             mft.SetOutputType(0, &output, 0)?;
-            let input = video_type(&MFVideoFormat_NV12, width, height)?;
+            let input = video_type(&MFVideoFormat_NV12, shape)?;
             mft.SetInputType(0, &input, 0)?;
 
             let api: ICodecAPI = mft.cast()?;
@@ -141,7 +153,7 @@ impl Encoder {
                 (CODECAPI_AVLowLatencyMode, VARIANT::from(true)),
                 (CODECAPI_AVEncMPVDefaultBPictureCount, VARIANT::from(0u32)),
                 // Key frames are forced by time, this is only a fallback.
-                (CODECAPI_AVEncMPVGOPSize, VARIANT::from(FPS * 2)),
+                (CODECAPI_AVEncMPVGOPSize, VARIANT::from(fps * 2)),
             ] {
                 let _ = api.SetValue(&key, &value);
             }
@@ -158,12 +170,20 @@ impl Encoder {
 
             mft.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)?;
             mft.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)?;
-            Ok(Self { events: mft.cast()?, mft, api, textures, name })
+            Ok(Self { events: mft.cast()?, mft, api, textures, name, fps })
         }
     }
 
-    /// Empty NV12 picture in GPU memory. It returns to the pool by itself when the encoder is done with it.
-    pub fn picture(&self) -> Result<(IMFSample, ID3D11Texture2D, u32)> {
+    /// Empty NV12 picture in GPU memory. It returns to the pool by itself when the encoder is done with it; `None` = it
+    /// still holds all of them.
+    pub fn free_picture(&self) -> Result<Option<(IMFSample, ID3D11Texture2D, u32)>> {
+        match self.picture() {
+            Err(e) if e.code() == MF_E_SAMPLEALLOCATOR_EMPTY => Ok(None),
+            other => other.map(Some),
+        }
+    }
+
+    fn picture(&self) -> Result<(IMFSample, ID3D11Texture2D, u32)> {
         unsafe {
             let sample = self.textures.AllocateSample()?;
             let buffer: IMFDXGIBuffer = sample.GetBufferByIndex(0)?.cast()?;
@@ -178,7 +198,7 @@ impl Encoder {
     pub fn submit(&self, sample: &IMFSample, pts: i64, key: bool) -> Result<()> {
         unsafe {
             sample.SetSampleTime(pts)?;
-            sample.SetSampleDuration(SEC / FPS as i64)?;
+            sample.SetSampleDuration(SEC / self.fps as i64)?;
             if key {
                 self.api.SetValue(&CODECAPI_AVEncVideoForceKeyFrame, &VARIANT::from(1u32))?;
             }
@@ -231,8 +251,8 @@ impl Encoder {
     }
 
     /// Encodes one real frame. Drivers list encoders that the card does not have, so asking is not enough.
-    pub fn probe(gpu: &Gpu, codec: Codec, width: u32, height: u32, bitrate: u32) -> Result<String> {
-        let encoder = Self::open(gpu, codec, width, height, bitrate)?;
+    pub fn probe(gpu: &Gpu, shape: Shape) -> Result<String> {
+        let encoder = Self::open(gpu, shape)?;
         let result = std::thread::scope(|scope| {
             let worker = scope.spawn(|| loop {
                 match encoder.step()? {
@@ -250,6 +270,27 @@ impl Encoder {
         });
         result.map(|_| encoder.name.clone())
     }
+}
+
+/// Windows can show a video in this codec. The window of Clipshare and the player of Windows need it: without the HEVC
+/// extension from the Store (Windows 10) such a clip has sound and a black picture.
+pub fn playable(codec: Codec) -> bool {
+    let subtype = match codec {
+        Codec::Av1 => MFVideoFormat_AV1,
+        Codec::Hevc => MFVideoFormat_HEVC,
+        Codec::H264 => return true,
+    };
+    let input = MFT_REGISTER_TYPE_INFO { guidMajorType: MFMediaType_Video, guidSubtype: subtype };
+    let (mut list, mut count) = (std::ptr::null_mut::<Option<IMFActivate>>(), 0);
+    let flags = MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_ASYNCMFT | MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SORTANDFILTER;
+    unsafe {
+        if MFTEnumEx(MFT_CATEGORY_VIDEO_DECODER, flags, Some(&input), None, &mut list, &mut count).is_err() || list.is_null() {
+            return false;
+        }
+        (0..count as usize).for_each(|i| drop(list.add(i).read()));
+        CoTaskMemFree(Some(list as _));
+    }
+    count > 0
 }
 
 fn hardware_encoders(luid: LUID, subtype: GUID) -> Result<Vec<IMFActivate>> {

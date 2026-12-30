@@ -5,7 +5,8 @@
 //!  - Medal:                 `MedalTVLeagueofLegends20251201211329433.mp4` (yyyyMMddHHmmssSSS)
 //!  - SteelSeries Moments:   `Counter-Strike_2_2026-12-07_21-46-00.mp4` (one folder for all games)
 //!  - AMD Adrenalin replay:  `World of Tanks_replay_2026.10.15-22.36.mp4` (in `Videos\Radeon ReLive\<game>`)
-//!  - Clipshare's recorder:  `Clipshare 2026.12.16 - 21.25.34.349.mp4` (the moment of the key press, in `Videos\Clipshare`)
+//!  - Clipshare's recorder:  `Valorant 2026.12.16 - 21.25.34.349.mp4` (the moment of the key press, in `Videos\Clipshare\<game>`,
+//!    `Desktop` without a game; before that `Clipshare 2026…` right in `Videos\Clipshare`)
 //! The time in the name is local time.
 
 use std::path::Path;
@@ -44,10 +45,10 @@ pub fn nvidia(path: &Path) -> Option<Stamp> {
     valid((num(d[0])?, num(d[1])?, num(d[2])?, num(c[0])?, num(c[1])?, num(c[2])?, num(c[3])? * 10))
 }
 
-/// `Clipshare 2026.12.16 - 21.25.34.349`
+/// `Valorant 2026.12.16 - 21.25.34.349` (the recorder writes "Clipshare", the daemon puts the game there)
 pub fn clipshare(path: &Path) -> Option<Stamp> {
     let s = stem(path)?;
-    let (date, time) = s.strip_prefix("Clipshare ")?.split_once(" - ")?;
+    let (date, time) = s.get(s.len().checked_sub(26)?..)?.strip_prefix(' ')?.split_once(" - ")?;
     let d: Vec<&str> = date.split('.').collect();
     let c: Vec<&str> = time.split('.').collect();
     if d.len() != 3 || c.len() != 4 || c[3].len() != 3 {

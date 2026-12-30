@@ -13,6 +13,7 @@ use windows_sys::Win32::System::JobObjects::{
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 
+use crate::tracks::{self, Track, Volumes};
 use crate::util;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -105,6 +106,8 @@ pub struct Info {
     /// Overall bitrate in kbit/s.
     pub kbps: Option<u32>,
     pub duration: Option<f64>,
+    /// Sound tracks for mixing, after the finished one.
+    pub tracks: Vec<Track>,
 }
 
 pub fn probe(path: &Path) -> Option<Info> {
@@ -113,7 +116,7 @@ pub fn probe(path: &Path) -> Option<Info> {
 }
 
 fn parse_info(text: &str) -> Option<Info> {
-    let mut info = Info::default();
+    let mut info = Info { tracks: tracks::read(text), ..Info::default() };
     if let Some(line) = text.lines().map(str::trim_start).find(|l| l.starts_with("Duration:")) {
         let d = line["Duration:".len()..].split(',').next().unwrap_or("");
         let p: Vec<f64> = d.split(':').filter_map(|x| x.trim().parse().ok()).collect();
@@ -244,8 +247,8 @@ pub enum Converted {
 /// - check the output (ffmpeg exit 0, readable, duration within 0.5 s); when that
 ///   fails or the bitrate is far over the cap, try the next encoder,
 /// - the output must be at most 80 % of the original, otherwise the original goes.
-/// Audio tracks are copied (game and mic stay), metadata kept, `+faststart`.
-pub fn convert(input: &Path, id: &str, encoders: &[String], range: Option<(f64, f64)>, progress: &dyn Fn(u8)) -> Converted {
+/// Sound as `sound_args` says, metadata kept, `+faststart`.
+pub fn convert(input: &Path, id: &str, encoders: &[String], range: Option<(f64, f64)>, sound: Option<&Volumes>, progress: &dyn Fn(u8)) -> Converted {
     let Some(mut src) = probe(input) else {
         util::log(&format!("cannot read {}, uploading original", input.display()));
         return Converted::Original;
@@ -279,9 +282,10 @@ pub fn convert(input: &Path, id: &str, encoders: &[String], range: Option<(f64, 
                 .args(&seek)
                 .arg("-i")
                 .arg(input)
-                .args(["-map", "0:v:0", "-map", "0:a?"])
+                .args(["-map", "0:v:0"])
+                .args(sound_args(&src.tracks, sound))
                 .args(video_args(enc, &src))
-                .args(["-c:a", "copy", "-map_metadata", "0", "-movflags", "+faststart"])
+                .args(["-map_metadata", "0", "-movflags", "+faststart"])
                 .arg(&out)
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null()),
@@ -347,16 +351,39 @@ pub fn convert(input: &Path, id: &str, encoders: &[String], range: Option<(f64, 
     Converted::Failed
 }
 
-/// Only `range` of the clip, streams copied (no conversion): starts at the keyframe before `range.0`,
-/// so it can be up to a keyframe interval longer. `None` when ffmpeg fails.
-pub fn cut_copy(input: &Path, id: &str, range: (f64, f64)) -> Option<PathBuf> {
-    let (s, e) = range;
+/// The party gets one sound: the mix, as recorded or as the user changed it in the player. Never the tracks alone, a
+/// friend turned off there would still be in the file. Files of other programs keep all theirs.
+fn sound_args(tracks: &[Track], volumes: Option<&Volumes>) -> Vec<String> {
+    let list = |a: &[&str]| a.iter().map(|s| s.to_string()).collect();
+    if tracks.is_empty() {
+        return list(&["-map", "0:a?", "-c:a", "copy"]);
+    }
+    match tracks::filter(tracks, volumes) {
+        Some(f) => list(&["-filter_complex", &f, "-map", "[a]", "-c:a", "aac", "-b:a", "192k"]),
+        None => list(&["-map", "0:a:0", "-c:a", "copy"]),
+    }
+}
+
+/// Does the file have to be written again before the party may get it?
+pub fn has_tracks(input: &Path) -> bool {
+    probe(input).is_some_and(|i| !i.tracks.is_empty())
+}
+
+/// The clip with the picture copied (no conversion), all of it or only `range`: that starts at the keyframe before
+/// `range.0`, so it can be up to a keyframe interval longer. `None` when ffmpeg fails.
+pub fn cut_copy(input: &Path, id: &str, range: Option<(f64, f64)>, sound: Option<&Volumes>) -> Option<PathBuf> {
+    let part = range.map_or(Vec::new(), |(s, e)| vec!["-ss".to_string(), format!("{s:.3}"), "-t".into(), format!("{:.3}", e - s)]);
+    let tracks = probe(input)?.tracks;
     let out = work_dir().join(format!("{id}-cut.mp4"));
     let ok = output(
         cmd()
-            .args(["-y", "-ss", &format!("{s:.3}"), "-t", &format!("{:.3}", e - s), "-i"])
+            .arg("-y")
+            .args(&part)
+            .arg("-i")
             .arg(input)
-            .args(["-map", "0:v:0", "-map", "0:a?", "-c", "copy", "-map_metadata", "0", "-movflags", "+faststart"])
+            .args(["-map", "0:v:0", "-c:v", "copy"])
+            .args(sound_args(&tracks, sound))
+            .args(["-map_metadata", "0", "-movflags", "+faststart"])
             .arg(&out),
     )
     .map(|o| o.status.success())
@@ -434,7 +461,7 @@ mod tests {
         assert!(ok);
         let t = std::thread::spawn({
             let src = src.clone();
-            move || convert(&src, "stoptest", &["libsvtav1".to_string()], None, &|_| {})
+            move || convert(&src, "stoptest", &["libsvtav1".to_string()], None, None, &|_| {})
         });
         std::thread::sleep(std::time::Duration::from_secs(3));
         let at = std::time::Instant::now();
@@ -473,11 +500,28 @@ mod tests {
         forget();
         let list = encoders_for(None);
         println!("encoders {list:?}, source {:?}", probe(&clip));
-        match convert(&clip, "test", &list, None, &|_| {}) {
+        match convert(&clip, "test", &list, None, None, &|_| {}) {
             Converted::File(f) => println!("converted {:?}", probe(&f)),
             Converted::Original => println!("original"),
             Converted::Failed => println!("failed"),
             Converted::Stopped => println!("stopped"),
+        }
+    }
+
+    /// Clip of the own recorder with more tracks: `CLIPSHARE_TEST_CLIP=<mp4> cargo test -- --ignored party_gets_one`.
+    #[test]
+    #[ignore]
+    fn party_gets_one_sound() {
+        let clip = PathBuf::from(std::env::var("CLIPSHARE_TEST_CLIP").unwrap());
+        let i = probe(&clip).unwrap();
+        println!("{:?}", i.tracks);
+        assert!(has_tracks(&clip));
+        let quiet: Volumes = i.tracks.iter().map(|t| (t.kind.to_string(), 0)).collect();
+        for (name, range, sound) in [("whole", None, None), ("part", Some((1.5, 4.0)), None), ("mixed", Some((1.5, 4.0)), Some(&quiet))] {
+            let out = cut_copy(&clip, &format!("test-{name}"), range, sound).unwrap();
+            let text = String::from_utf8_lossy(&spawn(base_cmd().arg("-i").arg(&out).stderr(Stdio::piped())).unwrap().wait_with_output().unwrap().stderr).into_owned();
+            println!("{name}: {} {:?}", out.display(), probe(&out).unwrap());
+            assert_eq!(text.matches(" Audio:").count(), 1);
         }
     }
 
@@ -489,7 +533,7 @@ mod tests {
     }
 
     fn info(codec: &str, height: u32, fps: f64, kbps: u32) -> Info {
-        Info { codec: codec.into(), width: height * 16 / 9, height, fps, kbps: Some(kbps), duration: Some(60.0) }
+        Info { codec: codec.into(), width: height * 16 / 9, height, fps, kbps: Some(kbps), duration: Some(60.0), ..Info::default() }
     }
 
     /// A big AV1/HEVC recording (AMD Adrenalin: 1080p120 AV1, 32 Mbit/s) is converted, a small one is not.

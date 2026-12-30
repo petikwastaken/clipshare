@@ -9,11 +9,15 @@ use windows::Win32::System::Threading::{CreateEventW, SetEvent, WaitForSingleObj
 pub const SEC: i64 = 10_000_000;
 
 pub fn now() -> i64 {
-    let (mut count, mut freq) = (0, 0);
-    unsafe {
-        let _ = QueryPerformanceFrequency(&mut freq);
-        let _ = QueryPerformanceCounter(&mut count);
-    }
+    let mut count = 0;
+    let _ = unsafe { QueryPerformanceCounter(&mut count) };
+    from_qpc(count)
+}
+
+/// Time that Windows gives as a raw counter.
+pub fn from_qpc(count: i64) -> i64 {
+    let mut freq = 0;
+    let _ = unsafe { QueryPerformanceFrequency(&mut freq) };
     (count as i128 * SEC as i128 / freq.max(1) as i128) as i64
 }
 
