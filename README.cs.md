@@ -1,10 +1,12 @@
 <div align="center">
 
-<a href="https://clipshare.tech/"><img src="docs/images/banner.webp" alt="Clipshare: klipneš jako vždycky, klip se po hře nahraje sám a má ho celá parta" width="100%"></a>
+<h3><a href="README.md">🇬🇧 English</a> &nbsp;|&nbsp; 🇨🇿 Česky</h3>
+
+<a href="https://clipshare.tech/"><img src="docs/images/banner.cs.webp" alt="Clipshare: klipneš jako vždycky, klip se po hře nahraje sám a má ho celá parta" width="100%"></a>
 
 <h3>Herní klipy celé party na vlastním serveru</h3>
 
-<a href="https://clipshare.tech/">Web</a> · <a href="docs/DEPLOYMENT.md">Návod k instalaci (anglicky)</a> · <a href="docs/DEVELOPMENT.md">Vývoj</a> · <a href="API.md">Dokumentace API</a> · <a href="README.md">English</a>
+<a href="https://clipshare.tech/">Web</a> · <a href="docs/DEPLOYMENT.md">Návod k instalaci (anglicky)</a> · <a href="docs/DEVELOPMENT.md">Vývoj</a> · <a href="API.md">Dokumentace API</a>
 
 </div>
 

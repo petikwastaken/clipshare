@@ -1,10 +1,12 @@
 <div align="center">
 
+<h3>🇬🇧 English &nbsp;|&nbsp; <a href="README.cs.md">🇨🇿 Česky</a></h3>
+
 <a href="https://clipshare.tech/en/"><img src="docs/images/banner.webp" alt="Clipshare: clip like you always do, the clip uploads itself after the game and your whole party has it" width="100%"></a>
 
 <h3>Self-hosted game clips for your whole party</h3>
 
-<a href="https://clipshare.tech/en/">Website</a> · <a href="docs/DEPLOYMENT.md">Self-hosting guide</a> · <a href="docs/DEVELOPMENT.md">Development</a> · <a href="API.md">API reference (Czech)</a> · <a href="README.cs.md">Česky</a>
+<a href="https://clipshare.tech/en/">Website</a> · <a href="docs/DEPLOYMENT.md">Self-hosting guide</a> · <a href="docs/DEVELOPMENT.md">Development</a> · <a href="API.md">API reference (Czech)</a>
 
 </div>
 

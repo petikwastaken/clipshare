@@ -161,7 +161,7 @@
       if (!reduced) video.play().catch(() => {});
     }, { once: true });
     video.addEventListener("error", () => video.remove(), { once: true });
-    video.src = `/${VIDEO}`; // from the root, the page runs on /en/ too
+    video.src = `/${VIDEO}${version}`; // from the root, the page runs on /en/ too
     hclip.prepend(video); // invisible, but in the page: otherwise some phones don't play it
   }
 
