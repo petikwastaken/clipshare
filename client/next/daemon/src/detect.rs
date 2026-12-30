@@ -1,4 +1,4 @@
-//! Which recording program fills a clip folder the user picked (Clipshare Next records by itself by default,
+//! Which recording program fills a clip folder the user picked (Clipshare records by itself by default,
 //! the window offers the folders of the other programs). Where each program saves clips (and how it names them, see `names.rs`):
 //!  - NVIDIA: `Videos\<game>\<game> 2026.12.05 - 22.20.18.07.DVR.mp4`; only such names
 //!    count, so other videos in Videos do not look like NVIDIA clips.
@@ -10,39 +10,12 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-#[cfg(test)]
-use std::time::SystemTime;
 
 use crate::config::{Source, SourceKind};
 use crate::names;
-#[cfg(test)]
-use crate::util;
 
 /// Folders inside Videos that belong to other programs (not NVIDIA game folders).
 pub const NVIDIA_IGNORE: &[&str] = &["Medal", "SteelSeries Moments", "Clips", "Captures", "Radeon ReLive"];
-
-#[cfg(test)]
-fn newest_clip(dir: &Path, depth: u32, ignore: &[&str], matches: fn(&Path) -> bool) -> Option<SystemTime> {
-    let mut best: Option<SystemTime> = None;
-    let entries = fs::read_dir(dir).ok()?;
-    for e in entries.flatten() {
-        let path = e.path();
-        let Ok(meta) = e.metadata() else { continue };
-        if meta.is_dir() {
-            let name = e.file_name().to_string_lossy().to_string();
-            if depth > 0 && !ignore.iter().any(|i| i.eq_ignore_ascii_case(&name)) {
-                if let Some(t) = newest_clip(&path, depth - 1, ignore, matches) {
-                    best = Some(best.map_or(t, |b| b.max(t)));
-                }
-            }
-        } else if is_clip(&path) && matches(&path) {
-            if let Ok(t) = meta.modified() {
-                best = Some(best.map_or(t, |b| b.max(t)));
-            }
-        }
-    }
-    best
-}
 
 pub fn is_clip(path: &Path) -> bool {
     path.extension()
@@ -111,6 +84,7 @@ pub fn name_filter(source: &Source) -> fn(&Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::util;
 
     /// A folder picked by hand is recognized as AMD, and its full recordings are not clips.
     #[test]
@@ -122,10 +96,8 @@ mod tests {
         fs::write(&replay, "").unwrap();
         fs::write(&recording, "").unwrap();
         let kind = classify(&dir);
-        let found = newest_clip(&dir, 2, &[], names::is_amd).is_some();
         let _ = fs::remove_dir_all(&dir);
         assert_eq!(kind, SourceKind::Amd);
-        assert!(found);
         let filter = name_filter(&Source { kind, folder: dir });
         assert!(filter(&replay) && !filter(&recording));
     }

@@ -29,6 +29,7 @@ pub struct Watcher {
 impl Watcher {
     pub fn start(hwnd: usize, folder: PathBuf, ignore: Vec<PathBuf>, only: fn(&Path) -> bool) -> Option<Watcher> {
         let wide = w(&folder.to_string_lossy());
+        // SAFETY: the path ends with zero and lives through the call; the other pointers may be null.
         let h = unsafe {
             CreateFileW(
                 wide.as_ptr(),
@@ -64,6 +65,7 @@ impl Drop for Watcher {
         // Taking the handle tells the thread it was stopped on purpose.
         let h = self.handle.swap(0, Ordering::SeqCst);
         if h != 0 {
+            // SAFETY: no memory is passed. When the thread has closed the handle meanwhile, the call only fails.
             unsafe {
                 CancelIoEx(h as _, std::ptr::null());
             }
@@ -77,8 +79,11 @@ fn run(hwnd: usize, handle: Arc<AtomicIsize>, folder: PathBuf, ignore: Vec<PathB
     let mut buf = vec![0u32; 16 * 1024];
     let mut seen: HashSet<PathBuf> = HashSet::new();
     let filter = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE;
-    loop {
+    // `Drop` cancels only a wait that already runs, so it is also asked for before each one.
+    while handle.load(Ordering::SeqCst) != 0 {
         let mut got: u32 = 0;
+        // SAFETY: the handle is open until the end of this thread. `buf` has the size that is passed (its items have
+        // four bytes), and `got` is a valid place for the result.
         let ok = unsafe {
             ReadDirectoryChangesW(
                 h as _,
@@ -102,8 +107,11 @@ fn run(hwnd: usize, handle: Arc<AtomicIsize>, folder: PathBuf, ignore: Vec<PathB
         // The two halves of a rename come right after each other.
         let mut renamed: Option<PathBuf> = None;
         loop {
+            // SAFETY: Windows filled `buf` with a chain of these records. `offset` comes from the chain, so it is
+            // inside of `buf` and aligned to four bytes, as `buf` is.
             let info = unsafe { &*(base.add(offset) as *const FILE_NOTIFY_INFORMATION) };
             let name_len = info.FileNameLength as usize / 2;
+            // SAFETY: the name lies right behind its record in `buf` and has `FileNameLength` bytes.
             let name = unsafe { std::slice::from_raw_parts(info.FileName.as_ptr(), name_len) };
             let action = info.Action;
             if action == FILE_ACTION_RENAMED_NEW_NAME {
@@ -150,6 +158,7 @@ fn run(hwnd: usize, handle: Arc<AtomicIsize>, folder: PathBuf, ignore: Vec<PathB
     }
     // Handle still here: not stopped by Drop, the folder went away (deleted, drive unplugged).
     let lost = handle.swap(0, Ordering::SeqCst) != 0;
+    // SAFETY: the handle is ours, open, and nobody uses it after this.
     unsafe {
         CloseHandle(h as _);
     }

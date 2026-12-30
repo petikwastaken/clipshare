@@ -61,6 +61,7 @@ fn en() -> bool {
     match EN.load(Relaxed) {
         0 => {
             let en = chosen_lang().map_or_else(
+                // SAFETY: no conditions, the language comes back by value.
                 || !matches!(unsafe { GetUserDefaultUILanguage() } & 0x3ff, 0x05 | 0x1b), // LANG_CZECH, LANG_SLOVAK
                 |l| l == "en",
             );
@@ -80,6 +81,8 @@ fn set_language(language: String) -> Result<(), String> {
         return Err("language".into());
     }
     let data = w(&language);
+    // SAFETY: the texts end with zero and live until the end of the statement, and the length is that of `data` in
+    // bytes.
     let r = unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, w(LANG_KEY).as_ptr(), w("Language").as_ptr(), REG_SZ, data.as_ptr() as *const _, (data.len() * 2) as u32) };
     EN.store(0, Relaxed);
     if r == 0 { Ok(()) } else { Err(std::io::Error::from_raw_os_error(r as i32).to_string()) }
@@ -91,13 +94,14 @@ fn chosen_lang() -> Option<String> {
     let (key, name) = (w(LANG_KEY), w("Language"));
     let mut buf = [0u16; 8];
     let mut size = std::mem::size_of_val(&buf) as u32;
+    // SAFETY: the texts end with zero, and `size` is the size of the buffer in bytes. Everything lives through the
+    // call.
     let ok = unsafe { RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), buf.as_mut_ptr() as *mut _, &mut size) } == 0;
     // (Too long a value: `size` says how big a buffer it needs.)
     let text = String::from_utf16_lossy(&buf[..(size as usize / 2).saturating_sub(1).min(buf.len())]);
     Some(text).filter(|t| ok && (t == "cs" || t == "en"))
 }
 
-/// Text in the system language: Czech, else English.
 const LANG_CS: &str = include_str!("../../lang/cs.json");
 const LANG_EN: &str = include_str!("../../lang/en.json");
 
@@ -111,7 +115,8 @@ fn lang() -> Value {
     })
 }
 
-/// Text by key from `client/next/lang/cs.json` / `en.json` (one file per language for the whole client).
+/// Text by key from `client/next/lang/cs.json` / `en.json` (one file per language for the whole client), in the language of
+/// the window.
 fn t(key: &'static str) -> &'static str {
     static PACKS: [std::sync::OnceLock<std::collections::HashMap<String, String>>; 2] = [const { std::sync::OnceLock::new() }; 2];
     let en = en();
@@ -130,11 +135,18 @@ fn env_dir(var: &str) -> PathBuf {
     std::env::var_os(var).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
 }
 
+/// `%LOCALAPPDATA%\Clipshare Next`: the queue, logs and lists of the daemon (`util::data_dir` there).
+fn data_dir() -> PathBuf {
+    env_dir("LOCALAPPDATA").join("Clipshare Next")
+}
+
 /// The user's Videos folder, also when it was moved to another drive (the same as the daemon's `util::videos_dir`).
 fn videos_dir() -> PathBuf {
     use windows_sys::Win32::System::Com::CoTaskMemFree;
     use windows_sys::Win32::UI::Shell::{FOLDERID_Videos, SHGetKnownFolderPath};
     let mut out: *mut u16 = std::ptr::null_mut();
+    // SAFETY: after a success `out` is a text ended by zero. It is copied and then freed once; freeing null does
+    // nothing.
     let found = unsafe {
         let ok = SHGetKnownFolderPath(&FOLDERID_Videos, 0, std::ptr::null_mut(), &mut out) >= 0 && !out.is_null();
         let len = if ok { (0..).take_while(|i| *out.add(*i) != 0).count() } else { 0 };
@@ -172,9 +184,11 @@ fn api_base() -> String {
 
 fn token(api: &str) -> Option<String> {
     let t = w(&format!("Clipshare Next:{api}"));
+    // SAFETY: `CredReadW` succeeded, so `cred` is a valid credential and its blob has `CredentialBlobSize` bytes. It is
+    // copied and then freed once.
     unsafe {
         let mut cred: *mut CREDENTIALW = std::ptr::null_mut();
-        if CredReadW(t.as_ptr(), CRED_TYPE_GENERIC, 0, &mut cred) == 0 || cred.is_null() {
+        if CredReadW(t.as_ptr(), CRED_TYPE_GENERIC, 0, &mut cred) == 0 || cred.is_null() || (*cred).CredentialBlob.is_null() {
             return None;
         }
         let c = &*cred;
@@ -207,6 +221,7 @@ fn capture_cmd() -> Option<std::process::Command> {
 /// after the recorder gave its own key up (`key_capture`), so ours never counts as taken.
 #[tauri::command]
 async fn key_free(modifiers: u32, vk: u32) -> bool {
+    // SAFETY: no pointers are passed.
     tauri::async_runtime::spawn_blocking(move || unsafe {
         // Registered and released on the same thread, as Windows wants it.
         let ok = RegisterHotKey(std::ptr::null_mut(), 1, modifiers | MOD_NOREPEAT, vk) != 0;
@@ -263,7 +278,8 @@ fn levels(app: tauri::AppHandle, on: bool, microphone: Option<String>) {
     let Some(out) = child.stdout.take() else { return };
     std::thread::spawn(move || {
         for line in std::io::BufRead::lines(std::io::BufReader::new(out)).map_while(Result::ok) {
-            if let Ok(v) = serde_json::from_str::<Value>(&line) {
+            // Lines with `ev` are its messages, not levels.
+            if let Some(v) = serde_json::from_str::<Value>(&line).ok().filter(|v| v.get("ev").is_none()) {
                 let _ = app.emit("levels", v);
             }
         }
@@ -407,6 +423,8 @@ fn nvidia_folder() -> Option<PathBuf> {
     let name = w("DefaultPathW");
     let mut buf = [0u16; 512];
     let mut size = std::mem::size_of_val(&buf) as u32;
+    // SAFETY: the texts end with zero, and `size` is the size of the buffer in bytes. Everything lives through the
+    // call.
     let ok = unsafe { RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_BINARY, std::ptr::null_mut(), buf.as_mut_ptr() as *mut _, &mut size) } == 0;
     let text = String::from_utf16_lossy(&buf[..(size as usize / 2).min(buf.len())]);
     let text = text.trim_end_matches('\0').trim();
@@ -430,7 +448,7 @@ async fn own_sound(path: String) -> Result<Value, String> {
                 _ => t("settings.soundUnreadable").to_string(),
             });
         }
-        let dir = env_dir("LOCALAPPDATA").join("Clipshare Next").join("sounds");
+        let dir = data_dir().join("sounds");
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let file = keep_sound(&PathBuf::from(&path), &dir).map_err(|e| e.to_string())?;
         Ok(json!({ "file": file, "ms": v["ms"] }))
@@ -487,6 +505,7 @@ fn keep_sound(src: &std::path::Path, dir: &std::path::Path) -> std::io::Result<S
 
 fn daemon_running() -> bool {
     let class = w(DAEMON_CLASS);
+    // SAFETY: the class name ends with zero and lives through the call.
     unsafe { !FindWindowW(class.as_ptr(), std::ptr::null()).is_null() }
 }
 
@@ -539,6 +558,7 @@ fn is_web(address: &str) -> bool {
 fn shell_open(target: &str) {
     let t = w(target);
     let op = w("open");
+    // SAFETY: the texts end with zero and live through the call; the others may be null.
     unsafe {
         ShellExecuteW(std::ptr::null_mut(), op.as_ptr(), t.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL);
     }
@@ -667,7 +687,7 @@ fn candidates() -> Vec<Value> {
 #[tauri::command(async)]
 fn get_state(app: tauri::AppHandle, known: Option<String>) -> Value {
     let cfg = config();
-    let data = env_dir("LOCALAPPDATA").join("Clipshare Next");
+    let data = data_dir();
     // Parties with a sign-in.
     let signed: Vec<&str> = cfg["parties"].as_array().into_iter().flatten().filter_map(|p| p["api"].as_str()).filter(|a| token(a).is_some()).collect();
     // Before reading: what is written meanwhile will be seen the next time.
@@ -693,10 +713,10 @@ fn get_state(app: tauri::AppHandle, known: Option<String>) -> Value {
         "language": chosen_lang(),
         "version": env!("CARGO_PKG_VERSION"),
         // Working AV1 encoders the daemon detected (null = not probed yet).
-        "encoders": read_json(env_dir("LOCALAPPDATA").join("Clipshare Next").join("encoders.json")),
+        "encoders": read_json(data_dir().join("encoders.json")),
         // What the own recorder does now (the daemon writes it on every change).
-        "recorder": read_json(env_dir("LOCALAPPDATA").join("Clipshare Next").join("recorder.json")),
-        "sounds_dir": env_dir("LOCALAPPDATA").join("Clipshare Next").join("sounds"),
+        "recorder": read_json(data_dir().join("recorder.json")),
+        "sounds_dir": data_dir().join("sounds"),
     })
 }
 
@@ -706,12 +726,14 @@ fn get_state(app: tauri::AppHandle, known: Option<String>) -> Value {
 fn daemon(cmd: Value) -> Result<(), String> {
     ensure_daemon();
     let class = w(DAEMON_CLASS);
+    // SAFETY: the class name ends with zero and lives through the call.
     let hwnd = unsafe { FindWindowW(class.as_ptr(), std::ptr::null()) };
     if hwnd.is_null() {
         return Err(t("app.notRunningBackground").into());
     }
     let bytes = cmd.to_string().into_bytes();
     let cds = COPYDATASTRUCT { dwData: 2, cbData: bytes.len() as u32, lpData: bytes.as_ptr() as *mut _ };
+    // SAFETY: `cds` and `bytes` live until the call returns, and Windows gives the other program its own copy.
     let done = unsafe { SendMessageTimeoutW(hwnd, WM_COPYDATA, 0, &cds as *const _ as isize, SMTO_NORMAL, 20_000, std::ptr::null_mut()) };
     if done != 0 { Ok(()) } else { Err(t("app.notRunningBackground").into()) }
 }
@@ -758,7 +780,7 @@ async fn discord_games(q: String, ids: Option<Vec<String>>) -> Vec<Value> {
         if q.is_empty() && ids.is_none() {
             return Vec::new();
         }
-        let text = std::fs::read_to_string(env_dir("LOCALAPPDATA").join("Clipshare Next").join("games-ids.txt")).unwrap_or_default();
+        let text = std::fs::read_to_string(data_dir().join("games-ids.txt")).unwrap_or_default();
         let (mut starts, mut contains) = (Vec::new(), Vec::new());
         for line in text.lines() {
             let mut cols = line.split('\t');
@@ -860,14 +882,6 @@ async fn clip_info(path: String) -> Option<Value> {
     tauri::async_runtime::spawn_blocking(move || info::read(&p)).await.ok()?
 }
 
-/// Open the clip in the system's default media player.
-#[tauri::command]
-fn open_clip(path: String) -> Result<(), String> {
-    let p = clip_file(&path)?;
-    shell_open(&p.to_string_lossy());
-    Ok(())
-}
-
 /// Explorer with the clip selected.
 #[tauri::command]
 fn reveal_clip(path: String) -> Result<(), String> {
@@ -888,48 +902,29 @@ fn is_hex_color(c: &str) -> bool {
     c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit())
 }
 
-/// New tag, same fields as the web's tag dialog (category, colors; API.md tags).
-#[tauri::command]
-async fn create_tag(api: Option<String>, label: String, category: String, background_color: String, text_color: String) -> Result<Value, String> {
+/// The fields of a tag as the backend wants them, checked the way the web's tag dialog does it (category, colors; API.md tags).
+fn tag_fields(label: &str, category: &str, background_color: &str, text_color: &str) -> Result<Value, String> {
     let label: String = label.trim().chars().take(32).collect();
     if label.is_empty() {
         return Err(t("app.tagNeedsName").into());
     }
-    if !TAG_CATEGORIES.contains(&category.as_str()) || !is_hex_color(&background_color) || !is_hex_color(&text_color) {
+    if !TAG_CATEGORIES.contains(&category) || !is_hex_color(background_color) || !is_hex_color(text_color) {
         return Err(t("app.invalidTagCategoryColor").into());
     }
-    tauri::async_runtime::spawn_blocking(move || {
-        api_call(
-            &api,
-            "POST",
-            "/api/tags",
-            Some(json!({ "label": label, "category": category, "text_color": text_color, "background_color": background_color })),
-        )
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    Ok(json!({ "label": label, "category": category, "text_color": text_color, "background_color": background_color }))
 }
 
-/// Edit a tag: all fields, like the web's tag dialog (API.md 10.4). Changing the category drops links of the old kind.
+#[tauri::command]
+async fn create_tag(api: Option<String>, label: String, category: String, background_color: String, text_color: String) -> Result<Value, String> {
+    let tag = tag_fields(&label, &category, &background_color, &text_color)?;
+    tauri::async_runtime::spawn_blocking(move || api_call(&api, "POST", "/api/tags", Some(tag))).await.map_err(|e| e.to_string())?
+}
+
+/// Edit a tag: all fields (API.md 10.4). Changing the category drops links of the old kind.
 #[tauri::command]
 async fn update_tag(api: Option<String>, id: i64, label: String, category: String, background_color: String, text_color: String) -> Result<Value, String> {
-    let label: String = label.trim().chars().take(32).collect();
-    if label.is_empty() {
-        return Err(t("app.tagNeedsName").into());
-    }
-    if !TAG_CATEGORIES.contains(&category.as_str()) || !is_hex_color(&background_color) || !is_hex_color(&text_color) {
-        return Err(t("app.invalidTagCategoryColor").into());
-    }
-    tauri::async_runtime::spawn_blocking(move || {
-        api_call(
-            &api,
-            "PUT",
-            &format!("/api/tag?t={id}"),
-            Some(json!({ "label": label, "category": category, "text_color": text_color, "background_color": background_color })),
-        )
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    let tag = tag_fields(&label, &category, &background_color, &text_color)?;
+    tauri::async_runtime::spawn_blocking(move || api_call(&api, "PUT", &format!("/api/tag?t={id}"), Some(tag))).await.map_err(|e| e.to_string())?
 }
 
 /// Delete a tag everywhere: from all clips and its Discord links (API.md 10.5).
@@ -1056,7 +1051,7 @@ async fn check_server(url: String) -> Result<(), String> {
 
 #[tauri::command]
 fn open_logs() {
-    shell_open(&env_dir("LOCALAPPDATA").join("Clipshare Next").join("logs").to_string_lossy());
+    shell_open(&data_dir().join("logs").to_string_lossy());
 }
 
 // ---------- custom games ----------
@@ -1078,6 +1073,8 @@ unsafe extern "system" fn collect_window(hwnd: HWND, list: LPARAM) -> BOOL {
 }
 
 fn exe_path(pid: u32) -> Option<String> {
+    // SAFETY: the handle is checked and closed once. `len` is the size of `buf`, and after the call the number of
+    // characters written.
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if h.is_null() {
@@ -1096,6 +1093,8 @@ fn exe_path(pid: u32) -> Option<String> {
 /// Running processes as (pid, lowercase exe name).
 fn processes() -> Vec<(u32, String)> {
     let mut out = Vec::new();
+    // SAFETY: zeros are a valid PROCESSENTRY32W, and its size is filled in. The snapshot handle is checked and closed
+    // once.
     unsafe {
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if snap == INVALID_HANDLE_VALUE {
@@ -1123,7 +1122,7 @@ fn game_matches(list: &[String], exe: &str, full_path: Option<&str>) -> bool {
     let path = full_path.map(|p| format!("/{}", p.to_lowercase().replace('\\', "/")));
     list.iter().any(|entry| {
         let name = entry.rsplit('/').next().unwrap_or(entry);
-        name == exe && path.as_ref().map_or(true, |p| p.ends_with(&format!("/{entry}")))
+        name == exe && path.as_ref().is_none_or(|p| p.ends_with(&format!("/{entry}")))
     })
 }
 
@@ -1136,9 +1135,11 @@ async fn current_game(waiting: Vec<u32>) -> Option<Value> {
     tauri::async_runtime::spawn_blocking(move || {
         let procs = processes();
         let mut titles: Vec<(u32, String)> = Vec::new();
+        // SAFETY: `EnumWindows` calls the function only before it returns, and that one casts the pointer back to the
+        // same `Vec`.
         unsafe { EnumWindows(Some(collect_window), &mut titles as *mut _ as LPARAM) };
         // games.txt from the daemon: "<exe pattern>\t<game name>" per line.
-        let named: Vec<(String, String)> = std::fs::read_to_string(env_dir("LOCALAPPDATA").join("Clipshare Next").join("games.txt"))
+        let named: Vec<(String, String)> = std::fs::read_to_string(data_dir().join("games.txt"))
             .map(|s| {
                 s.lines()
                     .map(|l| {
@@ -1172,6 +1173,7 @@ async fn current_game(waiting: Vec<u32>) -> Option<Value> {
             .as_array()
             .map(|a| a.iter().filter_map(|g| g.as_str()).map(|g| g.to_lowercase().replace('\\', "/")).collect())
             .unwrap_or_default();
+        // SAFETY: `pid` is a valid place for the result; without a window in front it stays zero.
         let fg = unsafe {
             let mut pid = 0u32;
             GetWindowThreadProcessId(GetForegroundWindow(), &mut pid);
@@ -1196,6 +1198,8 @@ async fn current_game(waiting: Vec<u32>) -> Option<Value> {
 /// Icon of an exe as 64x64 RGBA pixels (the window draws it on a canvas).
 #[tauri::command]
 async fn exe_icon(path: String) -> Option<Value> {
+    // SAFETY: zeros are valid structures. The buffers have the sizes that are passed. The icon and its bitmaps belong
+    // to us and are freed once.
     tauri::async_runtime::spawn_blocking(move || unsafe {
         let wide = w(&path);
         let mut icon = std::ptr::null_mut();
@@ -1258,6 +1262,8 @@ async fn exe_icon(path: String) -> Option<Value> {
 #[tauri::command(async)]
 fn running_apps() -> Vec<Value> {
     let mut windows: Vec<(u32, String)> = Vec::new();
+    // SAFETY: `EnumWindows` calls the function only before it returns, and that one casts the pointer back to the same
+    // `Vec`.
     unsafe { EnumWindows(Some(collect_window), &mut windows as *mut _ as LPARAM) };
     let own = std::process::id();
     let mut seen = std::collections::HashSet::new();
@@ -1318,6 +1324,7 @@ fn autostart_enabled() -> bool {
     let key = w(RUN_KEY);
     let val = w(RUN_VALUE);
     let mut size: u32 = 0;
+    // SAFETY: the texts end with zero. Without a buffer only the size is asked for.
     unsafe {
         RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), val.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), std::ptr::null_mut(), &mut size) == 0
             && !turned_off_in_windows()
@@ -1329,6 +1336,7 @@ fn turned_off_in_windows() -> bool {
     let (key, val) = (w(RUN_OFF_KEY), w(RUN_VALUE));
     let mut data = [0u8; 64];
     let mut size = data.len() as u32;
+    // SAFETY: the texts end with zero, and `size` is the size of `data` in bytes.
     unsafe {
         RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), val.as_ptr(), RRF_RT_REG_BINARY, std::ptr::null_mut(), data.as_mut_ptr() as *mut _, &mut size) == 0
             && data[0] & 1 == 1
@@ -1339,6 +1347,7 @@ fn turned_off_in_windows() -> bool {
 fn set_autostart(enabled: bool) -> Result<(), String> {
     let key = w(RUN_KEY);
     let val = w(RUN_VALUE);
+    // SAFETY: the texts end with zero and live through the calls, and the length is that of `data` in bytes.
     unsafe {
         if enabled {
             let exe = daemon_exe().ok_or(t("app.exeNotFound"))?;
@@ -1369,6 +1378,7 @@ fn set_autostart(enabled: bool) -> Result<(), String> {
 fn already_running() -> bool {
     let name = w("Local\\ClipshareNextUI");
     // The mutex lives as long as this process; Windows frees it on exit.
+    // SAFETY: the name ends with zero and lives through the call. The handle is closed at most once.
     let first = || unsafe {
         let m = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
         let first = !m.is_null() && GetLastError() != ERROR_ALREADY_EXISTS;
@@ -1387,17 +1397,23 @@ fn already_running() -> bool {
         }
     }
     let mut windows: Vec<(u32, String)> = Vec::new();
+    // SAFETY: `EnumWindows` calls the function only before it returns, and that one casts the pointer back to the same
+    // `Vec`.
     unsafe { EnumWindows(Some(collect_window), &mut windows as *mut _ as LPARAM) };
     let own = std::process::id();
     let mut handles: Vec<HWND> = Vec::new();
+    // SAFETY: `EnumWindows` calls the function only before it returns, and that one casts the pointer back to the same
+    // `Vec`.
     unsafe { EnumWindows(Some(collect_hwnd), &mut handles as *mut _ as LPARAM) };
     for hwnd in handles {
         let mut pid = 0u32;
+        // SAFETY: `pid` is a valid place for the result; when the window is gone, it stays zero.
         unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
         let ours = pid != own
             && windows.iter().any(|(p, title)| *p == pid && title == "Clipshare Client")
             && exe_path(pid).is_some_and(|e| e.to_lowercase().ends_with("clipshare-next-ui.exe"));
         if ours {
+            // SAFETY: no pointers are passed, and when the window is gone, the calls only fail.
             unsafe {
                 if IsIconic(hwnd) != 0 {
                     ShowWindow(hwnd, SW_RESTORE);
@@ -1418,7 +1434,7 @@ unsafe extern "system" fn collect_hwnd(hwnd: HWND, list: LPARAM) -> BOOL {
     1
 }
 
-/// Windows "Open" dialog. `kind` = "video" (several mp4/webm) or "image" (one thumbnail).
+/// Windows "Open" dialog. `kind` = "video" (several mp4/webm), "image" (one thumbnail) or "sound" (one own sound).
 #[tauri::command]
 async fn pick_files(window: tauri::WebviewWindow, kind: String) -> Result<Vec<String>, String> {
     let owner = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
@@ -1470,6 +1486,8 @@ fn open_dialog(owner: isize, kind: &str) -> Vec<String> {
     };
     let title = w(if kind == "sound" { t("app.chooseSound") } else if image { t("app.chooseThumbnailImage") } else { t("app.chooseClipsUpload") });
     let mut buf = vec![0u16; 32 * 1024];
+    // SAFETY: zeros are a valid OPENFILENAMEW, and its size is filled in. The texts end with zero, `nMaxFile` is the
+    // size of `buf`, and all live until the dialog is closed. This thread is a new one, only for the dialog.
     unsafe {
         CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
         let mut ofn: OPENFILENAMEW = std::mem::zeroed();
@@ -1501,7 +1519,7 @@ fn open_dialog(owner: isize, kind: &str) -> Vec<String> {
 
 /// What the tray wants to see (`--view=`), handed over in a file: the window may already be open, in another process.
 fn view_file() -> PathBuf {
-    env_dir("LOCALAPPDATA").join("Clipshare Next").join("view.txt")
+    data_dir().join("view.txt")
 }
 
 fn ask_view() {
@@ -1565,7 +1583,6 @@ fn main() {
             remote_clips,
             set_fullscreen,
             set_language,
-            open_clip,
             reveal_clip,
             update::update_check,
             update::update_install,

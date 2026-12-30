@@ -1,6 +1,6 @@
 //! Discord's list of games: the same public list the Discord app uses to detect
 //! what you play (`/applications/detectable`). Only the Windows exe names are
-//! kept, one per line as `<exe>\t<game name>`, in `%LOCALAPPDATA%\Clipshare\games.txt`
+//! kept, one per line as `<exe>\t<game name>`, in `%LOCALAPPDATA%\Clipshare Next\games.txt`
 //! (the window shows the name, e.g. "R.E.P.O." instead of the changing window title).
 //! Downloaded once a day: at start (when no known game runs) and after an upload run,
 //! never while a game is waiting to end. Read only when a clip appears.
@@ -202,7 +202,7 @@ pub fn matches(list: &[String], exe: &str, full_path: Option<&str>) -> bool {
     let path = full_path.map(|p| format!("/{}", p.to_lowercase().replace('\\', "/")));
     list.iter().any(|entry| {
         let name = entry.rsplit('/').next().unwrap_or(entry);
-        name == exe && path.as_ref().map_or(true, |p| p.ends_with(&format!("/{entry}")))
+        name == exe && path.as_ref().is_none_or(|p| p.ends_with(&format!("/{entry}")))
     })
 }
 

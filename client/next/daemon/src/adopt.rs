@@ -18,6 +18,7 @@ const OLD_CLASS: &str = "ClipshareDaemonWindow";
 pub fn take_over() {
     use windows_sys::Win32::System::Registry::{RegDeleteKeyValueW, HKEY_CURRENT_USER};
     crate::quit_window(OLD_CLASS);
+    // SAFETY: both texts end with zero and live until the end of the statement.
     unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, w("Software\\Microsoft\\Windows\\CurrentVersion\\Run").as_ptr(), w(OLD).as_ptr()) };
     // Already used: what is set here wins.
     if Config::path().exists() {

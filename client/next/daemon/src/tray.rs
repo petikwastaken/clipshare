@@ -39,6 +39,7 @@ pub struct Tray {
 
 impl Tray {
     pub fn new(hwnd: HWND) -> Tray {
+        // SAFETY: no pointers are passed.
         let size = unsafe { GetSystemMetrics(SM_CXSMICON) }.clamp(16, 64) as u32;
         let icons = COLORS.map(|c| icons::make_icon(size, c, false));
         let rec_icons = COLORS.map(|c| icons::make_icon(size, c, true));
@@ -54,6 +55,7 @@ impl Tray {
     }
 
     fn data(&self) -> NOTIFYICONDATAW {
+        // SAFETY: zeros are a valid NOTIFYICONDATAW.
         let mut d: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
         d.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
         d.hWnd = self.hwnd;
@@ -68,6 +70,7 @@ impl Tray {
         d.uCallbackMessage = WM_TRAY;
         d.hIcon = self.icon();
         copy_w(&mut d.szTip, &self.tip);
+        // SAFETY: `d` has its size filled in and lives through the call, which copies it.
         unsafe {
             Shell_NotifyIconW(NIM_ADD, &d);
         }
@@ -84,6 +87,7 @@ impl Tray {
         d.uFlags = NIF_ICON | NIF_TIP;
         d.hIcon = self.icon();
         copy_w(&mut d.szTip, tip);
+        // SAFETY: `d` has its size filled in and lives through the call, which copies it.
         unsafe {
             Shell_NotifyIconW(NIM_MODIFY, &d);
         }
@@ -94,12 +98,16 @@ impl Tray {
         let mut d = self.data();
         d.uFlags = NIF_INFO;
         // The app icon (resource 1 in clipshare.exe), not the current tray state color.
+        // SAFETY: no pointers are passed.
         let size = unsafe { GetSystemMetrics(SM_CXICON) };
+        // SAFETY: the first resource of this exe is asked for by its number, not by a pointer. When it is missing, the
+        // icon is null, which is checked.
         let icon = unsafe { LoadImageW(GetModuleHandleW(std::ptr::null()), 1 as _, IMAGE_ICON, size, size, 0) } as HICON;
         d.dwInfoFlags = if icon.is_null() { NIIF_NONE } else { NIIF_USER | NIIF_LARGE_ICON };
         d.hBalloonIcon = icon;
         copy_w(&mut d.szInfoTitle, title);
         copy_w(&mut d.szInfo, text);
+        // SAFETY: `d` has its size filled in and lives through the call. The icon is ours and is destroyed once.
         unsafe {
             Shell_NotifyIconW(NIM_MODIFY, &d);
             // The shell keeps its own copy.
@@ -113,6 +121,8 @@ impl Tray {
 impl Drop for Tray {
     fn drop(&mut self) {
         let d = self.data();
+        // SAFETY: `d` has its size filled in and lives through the call. The icons are ours, checked, and nobody uses
+        // them after this.
         unsafe {
             Shell_NotifyIconW(NIM_DELETE, &d);
             for i in self.icons.into_iter().chain(self.rec_icons) {

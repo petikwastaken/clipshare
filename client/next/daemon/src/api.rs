@@ -179,7 +179,7 @@ impl Api {
         uid.map(|u| Me { discord_uid: u.to_string(), name }).ok_or_else(|| ApiError::Parse("no discord_uid in /api/me".into()))
     }
 
-    /// Name of the party from `/health`. The backend does not send it yet (docs/recorder.md part 11), then `None`.
+    /// Name of the party from `/health` (docs/backend-zmeny.md part 4). An older server does not send it, then `None`.
     pub fn party_name(&self) -> Option<String> {
         let v: serde_json::Value = self.req("GET", "/health").call().ok()?.into_json().ok()?;
         v["name"].as_str().map(|n| n.trim().chars().take(40).collect::<String>()).filter(|n| !n.is_empty())
@@ -229,7 +229,8 @@ impl Api {
             .ok_or_else(|| ApiError::Parse("R2 did not return ETag".into()))
     }
 
-    /// `public`: the backend does not read it yet (docs/backend-zmeny.md part 7), then the edit right after it decides.
+    /// `public`: who may see the clip from its first moment (docs/backend-zmeny.md part 7). An older server ignores it, there
+    /// the edit right after this decides.
     pub fn complete(&self, upload_id: &str, key: &str, etags: &[String], public: bool) -> Result<String, ApiError> {
         let parts: Vec<Part> = etags
             .iter()
@@ -257,7 +258,7 @@ impl Api {
     // ---------- thumbnail (API.md 12) ----------
 
     pub fn thumbnail(&self, public_id: &str, img: &[u8], ext: &str) -> Result<(), ApiError> {
-        // Jeden požadavek: backend obrázek zkontroluje, uloží do R2 a sám mu vymyslí jméno.
+        // One request: the backend checks the picture, stores it and gives it a name.
         let boundary = format!("----clipshare{}", crate::util::new_id());
         let mut body = Vec::with_capacity(img.len() + 512);
         body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"public_id\"\r\n\r\n{public_id}\r\n").as_bytes());

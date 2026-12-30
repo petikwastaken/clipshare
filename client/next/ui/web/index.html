@@ -6,18 +6,18 @@
 <title>Clipshare</title>
 <link rel="stylesheet" href="fonts/fonts.css">
 <style>
-/* Desktop window. Dark brand look from clipshare.tech; the clip thumbnail sits on the
+/* Desktop window. Dark look as on the website; the clip thumbnail sits on the
    right of each row and dissolves into the surface with a grain fade. */
 :root {
   /* Brand v2: neutral greys carry the UI. Violet only means "Clipshare is working"
-     (progress, loading, sliders, focus), yellow is the main action, orange a warning. */
+     (progress, loading, sliders, focus), yellow is the main action. */
   --maxw: 1100px;
   --primary: #7C5CFF; --primary-soft: #241D45; --primary-tint: #A894FF;
-  --accent: #EFE521; --accent-soft: rgba(239,229,33,.12); --warn: #FF9548;
+  --accent: #EFE521; --accent-soft: rgba(239,229,33,.12);
   --bg: #0F0F10; --sidebar: #121213; --surface: #1A1A1C; --elevated: #232326;
   --border: #2E2E33; --border-hover: #46464C; --text: #F2F2F3; --text2: #B0B0B6; --muted: #8E8E95;
   --sel: rgba(255,255,255,.08);
-  --success: #42D9A0; --success-bg: #15352C; --info: #80A7FF; --danger: #FF647C; --danger-bg: #3A2029;
+  --success: #42D9A0; --success-bg: #15352C; --danger: #FF647C; --danger-bg: #3A2029;
   --font-sans: "Onest", "Segoe UI", system-ui, sans-serif; --font-mono: "IBM Plex Mono", Consolas, monospace;
   --spring: cubic-bezier(.34, 1.56, .64, 1); --smooth: cubic-bezier(.2, 0, 0, 1);
   --noise: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
@@ -57,7 +57,7 @@ input, textarea { user-select: text; }
 .ctl.off .dot, .ctl.bad .dot { background: var(--muted); animation: none; }
 .ctl.off .st { color: var(--text2); }
 .ctl.bad .st, .ctlbox em.bad { color: var(--danger); font-style: normal; }
-.ctlbox { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: 340px; background: var(--elevated); border: 1px solid var(--border-hover); border-radius: 14px; padding: 4px 16px; box-shadow: 0 14px 36px rgba(0,0,0,.55); animation: fadein .12s backwards; }
+.ctlbox { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: 340px; max-width: calc(100vw - 16px); background: var(--elevated); border: 1px solid var(--border-hover); border-radius: 14px; padding: 4px 16px; box-shadow: 0 14px 36px rgba(0,0,0,.55); animation: fadein .12s backwards; }
 .ctlbox.still { animation: none; }
 .ctlbox section { padding: 13px 0; }
 .ctlbox section + section { border-top: 1px solid var(--border); }
@@ -211,6 +211,7 @@ select, .inp, textarea { background: var(--elevated); color: var(--text); border
 #clipMenu .mi svg { width: 16px; height: 16px; flex: none; color: var(--text2); }
 #clipMenu dl { display: grid; grid-template-columns: auto auto; justify-content: space-between; gap: 5px 22px; margin: 6px 0 0; padding: 10px 9px 6px; border-top: 1px solid var(--border); font-size: 12.5px; }
 #clipMenu dt { color: var(--text2); } #clipMenu dd { margin: 0; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#clipMenu .whose { display: block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
 #clipMenu .mi.bad, #clipMenu .mi.bad svg { color: var(--danger); }
 #clipMenu .ask { display: grid; gap: 12px; max-width: 270px; padding: 8px; } #clipMenu .ask p { margin: 0; } #clipMenu .ask span { display: flex; justify-content: flex-end; gap: 8px; }
 #clipMenu .ask .three { flex-direction: column-reverse; } #clipMenu .ask .three .btn { justify-content: center; }
@@ -218,10 +219,10 @@ select, .inp, textarea { background: var(--elevated); color: var(--text); border
 #copyMenu { position: fixed; right: auto; top: auto; z-index: 60; min-width: 250px; }
 /* Playback speed: "1×" next to the volume, a short list above it. */
 .vol .rate { min-width: 34px; padding: 2px 4px; font: 500 12.5px var(--font-mono); border-radius: 6px; }
-.vol .rate.on { color: var(--purple); }
+.vol .rate.on { background: var(--sel); color: var(--text); }
 #rateMenu { position: fixed; right: auto; top: auto; z-index: 60; min-width: 96px; }
 #rateMenu .mi { font: 500 13px var(--font-mono); display: flex; justify-content: space-between; gap: 12px; }
-#rateMenu .mi[aria-checked="true"] { color: var(--purple); }
+#rateMenu .mi[aria-checked="true"] { background: var(--surface); }
 #copyMenu .mi { display: flex; justify-content: space-between; gap: 18px; }
 #copyMenu .mi span { color: var(--text2); }
 #copyMenu .mi[aria-checked="true"] { background: var(--surface); }
@@ -263,7 +264,7 @@ select, .inp, textarea { background: var(--elevated); color: var(--text); border
 #axis .y:hover, #axis .m:hover { color: var(--text); }
 #axis .knob { position: absolute; right: 2px; width: 4px; height: 30px; margin-top: -15px; border-radius: 4px; background: rgba(255,255,255,.5); transition: background .15s, width .15s; }
 #axis:hover .knob { width: 5px; background: var(--text); }
-#axis.on .knob, #axis:focus-visible .knob { width: 5px; background: var(--purple); }
+#axis.on .knob, #axis:focus-visible .knob { width: 5px; background: var(--primary); }
 #axis .say { position: absolute; right: 40px; transform: translateY(-50%); padding: 7px 12px; border-radius: 10px; background: var(--elevated); border: 1px solid var(--border-hover); box-shadow: 0 10px 30px rgba(0,0,0,.5); font-size: 13px; line-height: 1.35; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .12s; }
 #axis:hover .say, #axis.on .say, #axis:focus-visible .say { opacity: 1; }
 #axis .say b { display: block; font-size: 14.5px; font-weight: 600; } #axis .say span { color: var(--text2); }
@@ -282,14 +283,14 @@ select, .inp, textarea { background: var(--elevated); color: var(--text); border
 .look { display: flex; align-items: center; gap: 12px; margin: 0 0 18px; }
 .look .find { flex: 1 1 560px; margin: 0; }
 .look:has(.gamebar) .find, .look:has(.webbar) .find { flex: 0 1 290px; min-width: 200px; }
-.look:has(.all) { align-items: flex-start; }
+.look:has(.all) { flex-wrap: wrap; }
 .gamebar { display: flex; flex: 1; min-width: 0; align-items: center; gap: 6px; overflow: hidden; padding: 3px; margin: -3px; }
 .webbar { display: flex; flex: none; gap: 6px; }
 .webbar .t { gap: 7px; padding: 4px 12px; border: 0; font-size: 12.5px; background: var(--elevated); color: var(--text2); transition: color .15s, background .15s; }
 .webbar .t:not(.on):hover { background: var(--border); color: var(--text); } .webbar .t.on { background: var(--text); color: var(--bg); }
 .webbar svg { width: 15px; height: 15px; flex: none; } .webbar i { font-style: normal; font-size: 10.5px; opacity: .75; }
 @media (max-width: 1080px) { .webbar .t:not(.on) { padding: 4px 9px; } .webbar .t:not(.on) span { display: none; } }
-.gamebar.all { flex-wrap: wrap; padding-top: 7px; }
+.gamebar.all { flex: 1 1 100%; flex-wrap: wrap; }
 .gamebar .t { flex: none; max-width: 210px; padding: 4px 12px; border: 0; font-size: 12.5px; background: var(--elevated); color: var(--text2); transition: color .15s, background .15s, opacity .15s, filter .15s; }
 .gamebar .t > span { overflow: hidden; text-overflow: ellipsis; }
 .gamebar .t:not([style]):not(.on):hover { background: var(--border); color: var(--text); } .gamebar .t[style]:not(.on):hover { filter: brightness(1.15); }
@@ -483,7 +484,6 @@ body.sorting .clip:not(.dragging) { pointer-events: none; }
 .opt .dot { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--border-hover); flex: none; }
 .opt[aria-pressed="true"] .dot { border: 4px solid var(--text); }
 .opt small { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-.thumbimg { max-width: 180px; max-height: 110px; border-radius: 6px; display: block; margin-top: 6px; }
 .whenrow { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .x { background: none; border: 0; font-size: 20px; color: var(--text2); padding: 4px 8px; border-radius: 6px; }
 .x:hover { background: var(--elevated); color: var(--text); }
@@ -634,7 +634,7 @@ textarea { width: 100%; resize: vertical; min-height: 72px; }
 .keydlg .desk { height: 168px; display: grid; place-items: center; container-type: inline-size; }
 .keydlg .desk .caps { font-size: min(38px, calc(100cqi / var(--w))); }
 .keydlg .desk.no .caps { animation: shake .38s var(--smooth); }
-.keydlg .desk.no .cap:not(.mod) { --side: #8d3341; background: var(--danger); }
+.keydlg .desk.no .cap:not(.mod, .ghost) { --side: #8d3341; background: var(--danger); }
 .keydlg .say { min-height: 42px; margin: 0 auto 18px; max-width: 380px; color: var(--text2); text-wrap: balance; }
 .keydlg .say.good { color: var(--success); }
 .keydlg .say.no { color: var(--danger); }
@@ -786,7 +786,7 @@ textarea { width: 100%; resize: vertical; min-height: 72px; }
 /* Quality: two ready settings and the own one */
 .desks { position: relative; margin: 14px auto 0; max-width: 100%; }
 .desks button { position: absolute; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 1px; padding: 4px; border: 3px solid var(--surface); border-radius: 13px; background: var(--elevated); overflow: hidden; transition: background .15s; }
-.desks button:hover { background: var(--hover); }
+.desks button:hover { background: var(--border); }
 .desks b, .desks span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .desks b { font-size: 14px; font-weight: 600; }
 .desks span { color: var(--text2); font-size: 12px; }
@@ -954,7 +954,6 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
   }
 
   var PART = 8 * 1024 * 1024;
-  // Tray colors: violet = working (brand v2), yellow = ready, gray = off, red = problem.
   // Language: Czech on a Czech/Slovak Windows, else English (get_state confirms it).
   var EN = !/^(cs|sk)\b/i.test(navigator.language || '');
   /* All texts are in client/next/lang/cs.json and en.json (key -> text), one file per language for the
@@ -974,6 +973,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
   }
   // English also on a Czech Windows (its days and months were Czech in an English window).
   function LOC() { return !EN ? 'cs-CZ' : /^en\b/i.test(navigator.language) ? navigator.language : 'en-GB'; }
+  // The dot of the logo: violet = working (brand v2), yellow = ready, gray = off, red = problem.
   var COLORS = { gray: '#8E8E95', yellow: '#EFE521', blue: '#7C5CFF', red: '#FF647C' };
   var ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.5 4.5v15l12-7.5z"/></svg>';
   var ICON_WRENCH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>';
@@ -992,7 +992,6 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
   var ICON_NOTAG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.500 3H12l8.600 8.600a2 2 0 0 1 0 2.800l-2.400 2.400M15.400 19.600l-1 1a2 2 0 0 1-2.800 0L3 12V5M3 3l18 18"/></svg>';
   var ICON_X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
   var ICON_FOLDER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 18V6.500a1.500 1.500 0 0 1 1.500-1.500h4.200l2 2.500H19a1.500 1.500 0 0 1 1.500 1.500v9a1.500 1.500 0 0 1-1.500 1.500H5A1.500 1.500 0 0 1 3.500 18z"/></svg>';
-  var ICON_UNDO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.500 5 4 9.500 8.500 14M4 9.500h10a5.500 5.500 0 0 1 0 11h-3"/></svg>';
   var ICON_SPARK = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.1 6.4L20.5 10l-6.4 2.1L12 18.5l-2.1-6.4L3.5 10l6.4-1.6zM19 15l.9 2.6 2.6.9-2.6.9L19 22l-.9-2.6-2.6-.9 2.6-.9z"/></svg>';
   var ICON_FLASK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6M10 3v6.500L4.700 18a2 2 0 0 0 1.700 3h11.200a2 2 0 0 0 1.700-3L14 9.500V3"/><path d="M7.200 15h9.600"/></svg>';
   var ICON_DOWN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.500l5 5 5-5M5 20h14"/></svg>';
@@ -1061,8 +1060,13 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     return '<span class="time flip"><span>' + name + '</span><span aria-hidden="true">' + date + '</span></span>';
   }
   // One after another: the daemon has to get them in the order the user did things.
+  // When one fails, the user is told here and what should follow it ("Saved") does not happen.
   var line = Promise.resolve();
-  function cmd(c) { return line = line.then(function () { return invoke('daemon', { cmd: c }); }).catch(function (e) { toast(String(e), true); }); }
+  function cmd(c) {
+    var done = line.then(function () { return invoke('daemon', { cmd: c }); });
+    line = done.catch(function (e) { S.stamp = null; toast(String(e), true); }); // the next refresh shows what is really set
+    return done;
+  }
 
   // ---------- motion setting (per window, stored locally) ----------
   function motion() { try { return localStorage.getItem('motion') || 'on'; } catch (e) { return 'on'; } }
@@ -1104,6 +1108,11 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
   function mainParty() { return (S.data && S.data.config.api_base) || ''; }
   function at() { return (S.draft && S.draft.api) || (S.panel === 'tags' && signedIn(S.tagsApi) && S.tagsApi) || mainParty(); }
   function partyOf(c) { return c.api || mainParty(); }
+  // An uploaded clip stays with its party also after the user left it. Without that party the clip is only a file here:
+  // no cloud, no link, nothing to change or delete there. Back in the party it is as before.
+  function inParty(c) { return !solo() && parties().some(function (p) { return p.api === partyOf(c); }); }
+  function linked(c) { return !!c.public_id && inParty(c); }
+  function left(c) { return c.state === 'Done' && !inParty(c); }
   function many() { return parties().length > 1; }
   function bare(u) { return String(u || '').replace(/^https?:\/\//, ''); }
   function partyName(api) { var p = parties().filter(function (x) { return x.api === api; })[0]; return (p && p.name) || bare(api).replace(/^api\./, ''); }
@@ -1112,7 +1121,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
   function isPaused() { return S.data && S.data.config.paused_until * 1000 > Date.now(); }
   // The daemon's "until I turn it on" is u64::MAX.
   function pausedForever() { return S.data && S.data.config.paused_until > 1e12; }
-  function untagged() { return clips().filter(function (c) { return c.state === 'Done' && !c.title && !c.no_tags; }); }
+  function untagged() { return clips().filter(function (c) { return c.state === 'Done' && !c.title && !c.no_tags && !left(c); }); }
 
   // Clips only for themselves: nothing is sent, there is no sign-in and nothing to wait for.
   function solo() { return !!(S.data && S.data.config.solo && !S.data.paired); }
@@ -1172,9 +1181,9 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
       '<div class="actions">' +
       (S.data.paired ? '<button class="quiet" data-act="pickVideos" title="' + tx('status.pickOlderClipFrom') + '" aria-label="' + tx('status.uploadManually') + '">' + ICON_UPLOAD + '<span class="wide">' + tx('status.uploadManually') + '</span></button>' : '') +
       ctlHtml() +
-      '<div class="tabs" role="tablist"><button data-view="queue" aria-selected="' + (S.view === 'queue') + '"' + '>' + (solo() ? tx('queue.library') : tx('status.queue')) + '<' + '/button><button class="ic" data-view="settings" aria-selected="' + (S.view === 'settings') + '" title="' + tx('status.settings') + '" aria-label="' + tx('status.settings') + '">' + ICON_WRENCH + '</button></div>' +
+      '<div class="tabs" role="tablist"><button data-view="queue" aria-selected="' + (S.view === 'queue') + '">' + (solo() ? tx('queue.library') : tx('status.queue')) + '</button><button class="ic" data-view="settings" aria-selected="' + (S.view === 'settings') + '" title="' + tx('status.settings') + '" aria-label="' + tx('status.settings') + '">' + ICON_WRENCH + '</button></div>' +
       '</div></div>' +
-      (S.data.daemon ? '' : '<div class="banner"><span>' + tx('status.clipshareNotRunningBackground') + '</span><button class="btn small" data-act="startDaemon"' + '>' + tx('status.start') + '<' + '/button></div>') +
+      (S.data.daemon ? '' : '<div class="banner"><span>' + tx('status.clipshareNotRunningBackground') + '</span><button class="btn small" data-act="startDaemon">' + tx('status.start') + '</button></div>') +
       (S.data.paired ? parties().filter(function (p) { return !signedIn(p.api); }).map(function (p) {
         return '<div class="banner"><span>' + tx('party.expired', { party: esc(partyName(p.api)) }) + '</span><button class="btn small" data-act="partyLogin" data-api="' + esc(p.api) + '">' + tx('settings.sign') + '</button></div>';
       }).join('') : '') +
@@ -1189,7 +1198,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     attachPics();
     afterMove(was);
     watchLevels();
-    fitRoll();
+    fitRoll(); fitCtl();
   }
 
   // ---------- a long library ----------
@@ -1430,6 +1439,8 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     var still = S.ctlShown; S.ctlShown = true;
     return '<div class="ctlbox' + (still ? ' still' : '') + '" role="dialog" aria-label="' + (rec && up ? tx('ctl.title') : rec ? tx('ctl.titleRec') : tx('ctl.titleUp')) + '">' + html + '</div>';
   }
+  // In a narrow window the button is far on the left: its panel moves right, so that none of it is cut off.
+  function fitCtl() { var b = $('.ctlbox'), left = b ? b.getBoundingClientRect().left : 8; if (left < 8) b.style.right = left - 8 + 'px'; }
   function closeCtl() { S.ctl = S.ctlShown = false; }
   // The next key rolls in from below, every 3 seconds.
   setInterval(function () {
@@ -1618,11 +1629,13 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
   }
   function hangPic(b) { var img = pics.get(b.dataset.pic); if (img) putPic(b, img); else near.observe(b); }
 
+  // The colors come from the server of the party, so they are escaped like every other text from there.
+  function tagStyle(t) { return 'background-color:' + esc(t.background_color) + ';color:' + esc(t.text_color); }
   // Looks of a tag. One only for this user is hatched and says why when the mouse is over it. An own one that a party has
   // by the same name is theirs too: it goes up as that one.
   function tagLook(t, cls) {
     var own = t.id < 0 && !solo() && !Object.keys(TAGS).some(function (api) { return TAGS[api].some(function (x) { return same(x, t); }); });
-    return ' class="' + [cls, own ? 'own' : ''].filter(Boolean).join(' ') + '"' + (own ? ' data-tip="' + esc(tx('tags.mineTitle')) + '"' : '') + ' style="background-color:' + t.background_color + ';color:' + t.text_color + '"';
+    return ' class="' + [cls, own ? 'own' : ''].filter(Boolean).join(' ') + '"' + (own ? ' data-tip="' + esc(tx('tags.mineTitle')) + '"' : '') + ' style="' + tagStyle(t) + '"';
   }
   function tagChip(id, removable, pop, api) {
     var t = tagById(id, api);
@@ -1700,12 +1713,13 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
   // How big the clip is; on the way to Clipshare also how much smaller the optimized one is.
   function shrunkText(c) { var was = c.orig_size, now = c.size; return was && now && now < was ? tx('queue.shrunk', { from: mbText(was), to: mbText(now), pct: Math.round((1 - now / was) * 100) }) : ''; }
   function shrunk(c) { var s = shrunkText(c); return s ? '<span class="sz">' + s + '</span>' : ''; }
-  function partyPill(c) { return many() && c.api ? '<span class="kind at">' + esc(partyName(c.api)) + '</span>' : ''; }
+  // Where a clip on its way goes. A card says it on its cloud (`onWebTip`).
+  function partyPill(c) { return many() && c.api && !left(c) ? '<span class="kind at">' + esc(partyName(c.api)) + '</span>' : ''; }
   function chips(c, n) { var l = tagsOf(c); return (n ? l.slice(0, n) : l).map(function (id) { return tagChip(id, false, false, partyOf(c)); }).join(''); }
   // A card of the library has one line: what does not fit is in the tip.
   function fewChips(c) {
-    var l = tagsOf(c), rest = l.slice(2).map(function (id) { var t = tagById(id, partyOf(c)); return t ? cap(t.label) : ''; }).filter(Boolean);
-    return chips(c, 2) + (rest.length ? '<span class="rest" data-tip="' + esc(rest.join(', ')) + '">+' + rest.length + '</span>' : '');
+    var l = tagsOf(c), room = c.slot === 'long' ? 0 : 2, rest = l.slice(room).map(function (id) { var t = tagById(id, partyOf(c)); return t ? cap(t.label) : ''; }).filter(Boolean);
+    return (room ? chips(c, room) : '') + (rest.length ? '<span class="rest" data-tip="' + esc(rest.join(', ')) + '">+' + rest.length + '</span>' : '');
   }
   function keyOfClip(c) { return String(c.path || c.id).toLowerCase(); }
   // A clip on its way to Clipshare: a line with its progress, in the order it goes.
@@ -1729,7 +1743,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
         main = '<div class="acts"><button class="btn cta small" data-act="upload" data-id="' + c.id + '">' + tx('queue.tryAgain') + '</button></div>';
       } else if (!next && !c.upload_now) hov.push(upBtn(c, '', tx('queue.uploadNow'), tx('queue.uploadsRightAwayEven')));
       if (!c.title) hov.unshift('<button class="btn small" data-edit="' + c.id + '">' + tx('queue.addTitleTags') + '</button>');
-      // Only running work gets "Zastavit"; a waiting clip has just "Odebrat z fronty" (two similar buttons confuse).
+      // Only running work can be stopped; a waiting clip can just be removed (two similar buttons confuse).
       hov.push('<button class="btn small" data-act="ignore" data-id="' + c.id + '" title="' + tx('queue.clipMovesRemovedWhere') + '">' + tx('queue.removeFromQueue') + '</button>');
     }
     return '<div class="clip' + (next ? ' drag' : '') + '" tabindex="0" role="button" data-edit="' + c.id + '" data-id="' + c.id + '" data-key="' + esc(keyOfClip(c)) + '">' +
@@ -1801,7 +1815,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
   // What the file is. `{}` = being read (a moment): the rows are already there, so the menu does not jump.
   function infoRows(c, v) {
     var wait = v && !v.size, size = v && v.size || c.size, len = v && v.duration || c.duration, row = function (name, value) { return value || wait ? '<dt>' + name + '</dt><dd>' + (value || '&nbsp;') + '</dd>' : ''; }; v = v || {};
-    return row(tx('info.picture'), v.width && v.width + ' × ' + v.height) + row(tx('info.fps'), v.fps && (Math.abs(v.fps - v.average) > 1 ? tx('info.fpsAverage', { fps: v.fps, average: v.average }) : v.fps + ' FPS')) + row(tx('info.codec'), v.codec && esc(v.codec)) +
+    return row(tx('info.web'), !c.file && onWeb(c) && '<span class="whose">' + esc(partyName(partyOf(c))) + '</span>') + row(tx('info.picture'), v.width && v.width + ' × ' + v.height) + row(tx('info.fps'), v.fps && (Math.abs(v.fps - v.average) > 1 ? tx('info.fpsAverage', { fps: v.fps, average: v.average }) : v.fps + ' FPS')) + row(tx('info.codec'), v.codec && esc(v.codec)) +
       row(tx('info.rate'), size && len && !wait && num(Math.max(.1, size * 8 / len / 1e6 >= 10 ? Math.round(size * 8 / len / 1e6) : size * 8 / len / 1e6)) + ' Mbit/s') + row(tx('info.size'), size && mbText(size)) + row(tx('info.length'), len && fmt(len));
   }
   function closeClipMenu() { var m = $('#clipMenu'); if (m) m.remove(); }
@@ -1812,10 +1826,10 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     // Only what the clip itself does not offer: playing, editing, copying and sending are one click on it.
     var tagging = !c.file && tabOf(c) === 'tag';
     if (tagging) item('cmNoTag', ICON_NOTAG, tx('menu.noTags'), false, tx('menu.noTagsSub'));
-    if (!c.file && c.state !== 'Finalizing' && /^(tag|lib)$/.test(tabOf(c))) item('cmHide', ICON_HIDE, tx('menu.hide'), false, c.state === 'Done' ? tx('menu.hideSub') : tx('queue.clipMovesRemovedWhere'));
+    if (!c.file && c.state !== 'Finalizing' && /^(tag|lib)$/.test(tabOf(c))) item('cmHide', ICON_HIDE, tx('menu.hide'), false, onWeb(c) ? tx('menu.hideSub') : tx('queue.clipMovesRemovedWhere'));
     if (here) item('reveal', ICON_FOLDER, tx('editor.showFolder'));
     if (c.file || canDelete(c)) item('cmDel', ICON_TRASH, tx('queue.delete'), true);
-    else if (c.public_id && !solo() && !here) item('cmWeb', ICON_CLOUD_OFF, tx('queue.webDelete'), true);
+    else if (linked(c) && !here) item('cmWeb', ICON_CLOUD_OFF, tx('queue.webDelete'), true);
     var m = document.createElement('div'); m.id = 'clipMenu'; m.className = 'pmenu'; m.setAttribute('role', 'menu'); m.setAttribute('aria-label', tx('menu.clip'));
     m.innerHTML = '<div role="group">' + out.join('') + '</div><dl>' + infoRows(c, here ? {} : null) + '</dl>';
     if (here) invoke('clip_info', { path: c.path }).catch(function () { return null; }).then(function (v) { var dl = $('dl', m); if (dl) dl.innerHTML = infoRows(c, v); });
@@ -1826,7 +1840,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
   }
   // Deleting a clip that is on Clipshare too: the user says from where.
   function webAsk(c) { return inFolder(c) ? tx('queue.webDeleteAsk') : tx('queue.webDeleteAskGone'); }
-  function alsoWeb(c) { return onWeb(c) && !!c.public_id && !solo(); }
+  function alsoWeb(c) { return onWeb(c) && linked(c); }
   function clipMenuAsk(web) {
     var m = $('#clipMenu'), c = S.menu && S.menu.clip; if (!m || !c) return;
     var both = !web && alsoWeb(c);
@@ -1898,20 +1912,21 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
   // A clip to tag or in the library: the picture matters most.
   function webCard(c) {
     if (c.file) return fileCard(c);
-    var done = c.state === 'Done', hov = [], mine = solo() || ownClip(c), kept = mine || tabOf(c) === 'lib' && /^(Solo|Manual)/.test(c.decision || '');
-    if (c.public_id) hov.push('<button class="btn small" data-act="copy" data-id="' + c.id + '">' + tx('queue.copyLink') + '</button>');
+    var done = onWeb(c), hov = [], mine = solo() || ownClip(c), kept = mine || tabOf(c) === 'lib' && /^(Solo|Manual)/.test(c.decision || '');
+    if (linked(c)) hov.push('<button class="btn small" data-act="copy" data-id="' + c.id + '">' + tx('queue.copyLink') + '</button>');
     // In the library it is a clip of the user's own: uploading it is in its detail.
-    if (!done && !mine && c.state !== 'Finalizing' && tabOf(c) !== 'lib') hov.push(upBtn(c, '', c.title ? tx('queue.upload') : tx('queue.uploadNow')));
+    if (!done && !mine && c.state !== 'Finalizing' && tabOf(c) !== 'lib') hov.push(upBtn(c, '', tx('queue.uploadNow')));
     return '<div class="wclip" tabindex="0" role="button" data-edit="' + c.id + '" data-id="' + c.id + '" data-key="' + esc(keyOfClip(c)) + '"><div class="pic">' + thumbBox(c) +
-      (done ? '<span class="onweb" title="' + tx('queue.onWeb') + '" role="img" aria-label="' + tx('queue.onWeb') + '">' + ICON_CLOUD + '</span>' : '') +
+      (done ? '<span class="onweb" data-tip="' + esc(onWebTip(c)) + '" role="img" aria-label="' + esc(onWebTip(c)) + '">' + ICON_CLOUD + '</span>' : '') +
       (mine ? canDelete(c) ? copyHov(c.path) : '' : hov.length ? '<div class="hov">' + hov.join('') + '</div>' : '') + '</div>' +
-      '<div class="in">' + clipTitle(c) + '<div class="line">' + dayTime(c.end_unix) + partyPill(c) + slotPill(c) + (S.tab === 'lib' ? fewChips(c) : chips(c, 3)) + '</div>' +
+      '<div class="in">' + clipTitle(c) + '<div class="line">' + dayTime(c.end_unix) + slotPill(c) + (S.tab === 'lib' ? fewChips(c) : chips(c, 3)) + '</div>' +
       (S.tab === 'lib' ? '' : c.state === 'Manual' && !kept && c.decision !== 'Picked' && tabOf(c) !== 'lib' ? '<p class="why">' + reason(c) + '</p>' : deciding(c) ? '<p class="why">' + tx('queue.deciding') + '</p>' : '') + '</div>' +
       (c.title || kept || c.no_tags ? '' : '<div class="acts"><button class="btn cta small" data-edit="' + c.id + '">' + tx('queue.addTitleTags') + '</button></div>') + '</div>';
   }
+  function onWebTip(c) { return tx('queue.onWeb', { party: partyName(partyOf(c)) }); }
   // A clip that is only a file here: saved before Clipshare watched the folder. A click plays it.
-  // Not for the party: no autotag, not uploaded. The editor and the card offer a copy for a chat, like clipping alone.
-  function ownClip(c) { return c.file || (!c.public_id && c.state === 'Manual' && tabOf(c) === 'lib'); }
+  // Not for the party: no autotag, not uploaded (or to one the user left). The editor and the card offer a copy for a chat, like clipping alone.
+  function ownClip(c) { return c.file || left(c) || (!c.public_id && c.state === 'Manual' && tabOf(c) === 'lib'); }
   function fileCard(f) {
     var path = ' data-path="' + esc(f.path) + '"';
     return '<div class="wclip" tabindex="0" role="button" data-act="play"' + path + ' data-key="' + esc(f.path.toLowerCase()) + '"><div class="pic">' + thumbBox(f) +
@@ -1991,7 +2006,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
   }
   function keysOf(c) { var g = untaggedGame(c); return labels(c).map(function (t) { return oneGame(t).label; }).concat(g ? g.label : []).filter(Boolean).map(function (x) { return x.trim().toLowerCase(); }); }
   // The same clips that carry the cloud: a started upload has its id already, but it is not there yet.
-  function onWeb(c) { return c.state === 'Done'; }
+  function onWeb(c) { return c.state === 'Done' && inParty(c); }
   function tagged(list) {
     if (S.libWeb) list = list.filter(function (c) { return onWeb(c) === (S.libWeb === 'on'); });
     return S.libTags.length ? list.filter(function (c) { var k = keysOf(c); return S.libTags.every(function (x) { return k.indexOf(x) >= 0; }); }) : list;
@@ -2174,7 +2189,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
   function tabOf(c) {
     if (c.state === 'Ignored') return 'removed';
     // Kept on this PC on purpose (saved in the player, clipped alone, deleted from Clipshare): nothing to tag for a party.
-    if (solo() || (c.decision === 'Solo' && /^(Manual|Finalizing)$/.test(c.state))) return 'lib';
+    if (solo() || left(c) || (c.decision === 'Solo' && /^(Manual|Finalizing)$/.test(c.state))) return 'lib';
     // Nothing tells whose moment it was (no call, alone in it...): it is just the user's clip, not a task.
     // Nor is one whose upload the user has stopped: they do not want to send it, so nothing is asked.
     if (c.state === 'Manual' && /^(Manual|Stopped)/.test(c.decision || '')) return 'lib';
@@ -2774,28 +2789,39 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
       return { tag: t, there: there.some(function (x) { return same(x, t); }), clips: clips().filter(function (c) { return waits(c) && (c.user_tags || []).indexOf(t.id) >= 0; }).length };
     }).filter(function (x) { return !x.there || x.clips; });
   }
-  function openMyTags(api) {
+  // `alone`: it has opened by itself after joining. The party would keep the tags, so then "not now" is the main button
+  // and sending waits a few seconds, long enough to read what it is about.
+  var READ_S = 5;
+  function openMyTags(api, alone) {
     var list = ownTags(api);
     if (!list.length) return;
-    S.mytags = { api: api, on: {}, send: false };
+    var m = S.mytags = { api: api, on: {}, send: false, wait: alone ? READ_S : 0 };
     list.forEach(function (x) { S.mytags.on[x.tag.id] = true; });
     $('#askHost').innerHTML = '<div class="modal"><div class="keydlg wide" role="dialog" aria-modal="true" aria-label="' + tx('mytags.title') + '"><h2>' + tx('mytags.title') + '</h2><p>' + tx('mytags.sub', { party: esc(partyName(api)) }) + '</p>' +
       '<div class="maptags">' + list.map(function (x) {
         var t = x.tag;
-        return '<label><input type="checkbox" data-mytag="' + t.id + '" checked><span><span class="t" style="background-color:' + t.background_color + ';color:' + t.text_color + '">' + esc(cap(t.label)) + '</span></span>' +
+        return '<label><input type="checkbox" data-mytag="' + t.id + '" checked><span><span class="t" style="' + tagStyle(t) + '">' + esc(cap(t.label)) + '</span></span>' +
           (x.there ? '<small>' + tx('mytags.there') + '</small>' : '') + '</label>';
       }).join('') + '</div><label class="sw1" id="myTagsSend"></label><p class="after">' + tx('mytags.merge') + '</p>' +
-      '<div class="btns"><button class="btn ghost" data-act="myTagsNo">' + tx('mytags.keep') + '</button><button class="btn primary" id="myTagsGo" data-act="myTagsGo">' + tx('mytags.go') + '</button></div></div></div>';
+      '<div class="btns"><button class="btn ' + (alone ? 'primary' : 'ghost') + '" data-act="myTagsNo">' + tx('mytags.keep') + '</button><button class="btn' + (alone ? '' : ' primary') + '" id="myTagsGo" data-act="myTagsGo"></button></div></div></div>';
     drawMyTags();
+    if (!alone) return;
+    $('[data-act="myTagsNo"]').focus({ preventScroll: true });
+    var tick = setInterval(function () { if (S.mytags !== m || !--m.wait) clearInterval(tick); if (S.mytags === m) drawGo(); }, 1000);
   }
   // Clips here with one of the picked tags.
   function clipsToGive() {
     var on = S.mytags.on;
     return clips().filter(function (c) { return waits(c) && (c.user_tags || []).some(function (id) { return on[id]; }); });
   }
+  function drawGo() {
+    var m = S.mytags, b = $('#myTagsGo');
+    b.disabled = m.wait > 0 || !Object.keys(m.on).some(function (k) { return m.on[k]; });
+    b.textContent = m.wait > 0 ? tx('mytags.goIn', { n: m.wait }) : tx('mytags.go');
+  }
   function drawMyTags() {
     var m = S.mytags, n = clipsToGive().length, box = $('#myTagsSend');
-    $('#myTagsGo').disabled = !Object.keys(m.on).some(function (k) { return m.on[k]; });
+    drawGo();
     box.hidden = !n;
     box.innerHTML = '<span><b>' + tx('mytags.send', { n: n }) + '</b><span>' + tx('mytags.sendSub') + '</span></span><span class="tog"><input type="checkbox" id="myTagsClips"' + (m.send ? ' checked' : '') + '><i></i></span>';
   }
@@ -3152,31 +3178,31 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
         '<button class="btn ' + (alone || manual ? 'primary' : 'cta') + '" data-save="' + (manual ? 'keep' : '1') + '">' + (!manual && S.ring && S.ring.indexOf(id) < S.ring.length - 1 ? tx('editor.saveNext') : tx('editor.save2')) + '</button></div>' +
       '<div class="eb' + (play ? ' view' : '') + '"><div class="col">' +
         '<div id="player"><div class="prev" id="prev"><video id="pv" preload="auto" src="' + playSrc(c.path) + '" disablepictureinpicture></video><button class="play" id="playBtn" title="' + tx('editor.play') + '" aria-label="' + tx('editor.play') + '">' + ICON_PLAY + '</button>' +
-          '' + browseArrows() + '<button class="fs" data-act="vfull" title="' + tx('editor.fullscreenF') + '" aria-label="' + tx('editor.fullscreen') + '">' + ICON_FS + '</button></div>' +
+          browseArrows() + '<button class="fs" data-act="vfull" title="' + tx('editor.fullscreenF') + '" aria-label="' + tx('editor.fullscreen') + '">' + ICON_FS + '</button></div>' +
           '<div class="tl" id="tl" style="margin-top:8px"><div class="dim" id="dimL"></div><div class="dim" id="dimR"></div>' +
             '<div class="off" id="offL" data-tip="' + tx('editor.partOff') + '"></div><div class="off" id="offR" data-tip="' + tx('editor.partOff') + '"></div><div class="sel" id="sel"></div><div class="head" id="phd"></div>' +
           '<input type="range" id="t0" min="0" max="' + S.draft.dur + '" step="0.1" aria-label="' + tx('editor.trimStart') + '"><input type="range" id="t1" min="0" max="' + S.draft.dur + '" step="0.1" aria-label="' + tx('editor.trimEnd') + '"></div>' +
           (S.draft.parted ? '<div class="parts"><div class="rail" id="rail"></div><input type="range" id="p0" min="0" max="' + S.draft.dur + '" step="0.1" aria-label="' + tx('editor.partStart') + '" data-tip="' + tx('editor.partTip') + '">' +
             '<input type="range" id="p1" min="0" max="' + S.draft.dur + '" step="0.1" aria-label="' + tx('editor.partEnd') + '" data-tip="' + tx('editor.partTip') + '"></div>' : '') +
-          '<div class="trimtxt" style="margin-top:6px"><span id="cur">0:00</span><button class="lnk" data-act="resetTrim" id="resetTrim"' + '>' + tx('editor.wholeClip') + '<' + '/button>' +
+          '<div class="trimtxt" style="margin-top:6px"><span id="cur">0:00</span><button class="lnk" data-act="resetTrim" id="resetTrim">' + tx('editor.wholeClip') + '</button>' +
             '<span class="sndrow"><button class="lnk mixbtn" id="mixBtn" data-act="mixer" aria-expanded="false" hidden>' + ICON_MIX + tx('editor.mix') + '</button><span class="vol"><button class="rate" data-act="rate" id="rateBtn" aria-haspopup="menu" aria-expanded="false"></button><button data-act="mute" id="muteBtn"></button><input type="range" class="sl" id="pvVol" min="0" max="1" step="0.02" aria-label="' + tx('editor.volume') + '"></span></span></div>' +
           '<div id="desk"></div></div>' +
       '</div><div class="col">' +
         '<div><input class="inp title" id="fTitle" maxlength="120" placeholder="' + tx('editor.clipTitle') + '" value="' + esc(S.draft.title) + '"></div>' +
-        '<div><span class="lbl"' + '>' + tx('editor.tags') + '<' + '/span><div class="tagrow" id="tagRow"></div>' + (S.tagErr ? '<p class="err">' + tx('editor.couldNotLoadTags', { error: esc(S.tagErr) }) + '</p>' : '') + '</div>' +
-        '<div><label class="lbl" for="fDesc"' + '>' + tx('editor.description') + '<' + '/label><textarea id="fDesc" placeholder="' + tx('editor.clipContextWhoPlayed') + '">' + esc(S.draft.description) + '</textarea></div>' +
+        '<div><span class="lbl">' + tx('editor.tags') + '</span><div class="tagrow" id="tagRow"></div>' + (S.tagErr ? '<p class="err">' + tx('editor.couldNotLoadTags', { error: esc(S.tagErr) }) + '</p>' : '') + '</div>' +
+        '<div><label class="lbl" for="fDesc">' + tx('editor.description') + '</label><textarea id="fDesc" placeholder="' + tx('editor.clipContextWhoPlayed') + '">' + esc(S.draft.description) + '</textarea></div>' +
         (S.data.paired && (S.data.signed || []).length > 1 && !c.public_id ? '<div><span class="lbl">' + tx('party.which') + '</span><div class="seg2" id="whichParty"></div></div>' : '') +
-        '<div' + (alone ? ' class="locked" inert' : '') + '>' + (alone ? stamp() : '') + '<span class="lbl"' + '>' + tx('editor.visibility') + '<' + '/span><div class="vis2"><button data-vis="1"' + '>' + tx('settings.public') + '<' + '/button><button data-vis="0"' + '>' + tx('settings.private') + '<' + '/button></div><p class="hint" id="visHint" style="margin:8px 0 0"></p></div>' +
+        '<div' + (alone ? ' class="locked" inert' : '') + '>' + (alone ? stamp() : '') + '<span class="lbl">' + tx('editor.visibility') + '</span><div class="vis2"><button data-vis="1">' + tx('settings.public') + '</button><button data-vis="0">' + tx('settings.private') + '</button></div><p class="hint" id="visHint" style="margin:8px 0 0"></p></div>' +
         // Why it did not go by itself, only when it says something new (not "you stopped it", not "you added it").
         (manual ? '<div class="sendrow"><button class="btn wico" data-save="1">' + ICON_UPLOAD + tx('editor.uploadToParty') + '</button>' + (/^Manual/.test(c.decision || '') ? '<span class="hint">' + tx('editor.uploadWhy', { why: reason(c) }) + '</span>' : '') + '</div>' : '') +
       '</div>' +
-      '<details class="adv"' + (S.advOpen ? ' open' : '') + '><summary' + '>' + tx('editor.advancedOptions') + '<' + '/summary><div class="in">' +
-        '<div class="full' + (alone ? ' locked" inert>' + stamp() : '">') + '<span class="lbl"' + '>' + tx('editor.thumbnail') + '<' + '/span><div id="thumbOpts"></div></div>' +
-        '<div><label class="lbl" for="fWhen"' + '>' + tx('editor.recordedAt') + '<' + '/label><div class="whenrow"><input type="datetime-local" step="1" class="inp" id="fWhen" value="' + localInput(S.draft.when) + '"><button class="lnk" data-act="resetWhen"' + '>' + tx('editor.fromFile') + '<' + '/button></div>' +
+      '<details class="adv"' + (S.advOpen ? ' open' : '') + '><summary>' + tx('editor.advancedOptions') + '</summary><div class="in">' +
+        '<div class="full' + (alone ? ' locked" inert>' + stamp() : '">') + '<span class="lbl">' + tx('editor.thumbnail') + '</span><div id="thumbOpts"></div></div>' +
+        '<div><label class="lbl" for="fWhen">' + tx('editor.recordedAt') + '</label><div class="whenrow"><input type="datetime-local" step="1" class="inp" id="fWhen" value="' + localInput(S.draft.when) + '"><button class="lnk" data-act="resetWhen">' + tx('editor.fromFile') + '</button></div>' +
           '<p class="hint" style="margin:6px 0 0">' + tx('editor.clipsAreSortedBy') + '</p></div>' +
-        '<div><span class="lbl"' + '>' + tx('editor.file') + '<' + '/span><p class="path">' + esc(c.path) + '</p>' +
-          '<p class="hint" style="margin:4px 0 8px">' + [c.orig_size || c.size ? mbText(c.orig_size || c.size) : '', shrunkText(c) && tx('editor.onClipshareSize', { size: shrunkText(c) })].filter(Boolean).join('. ') + '</p><div class="filerow">' +
-          '<button class="btn small" data-act="revealFile"' + '>' + tx('editor.showFolder') + '<' + '/button>' +
+        '<div><span class="lbl">' + tx('editor.file') + '</span><p class="path">' + esc(c.path) + '</p>' +
+          '<p class="hint" style="margin:4px 0 8px">' + [c.orig_size || c.size ? mbText(c.orig_size || c.size) : '', !left(c) && shrunkText(c) && tx('editor.onClipshareSize', { size: shrunkText(c) })].filter(Boolean).join('. ') + '</p><div class="filerow">' +
+          '<button class="btn small" data-act="revealFile">' + tx('editor.showFolder') + '</button>' +
 '</div></div>' +
       '</div></details><div class="efoot" id="editDel"></div>' +
       '</div><div id="pickerHost"></div></section>';
@@ -3242,7 +3268,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
   // Deleting is only here, in the detail. `sure` = what the user is asked about: 'file', 'web', or nothing.
   function drawEditDel(sure) {
     var box = $('#editDel'), c = clipById(S.edit); if (!box || !c) return;
-    var shared = c.public_id && !solo(), ask = function (text, act, yes, no, more) {
+    var shared = linked(c), ask = function (text, act, yes, no, more) {
       return '<span class="ask">' + text + '</span><button class="btn danger" data-act="' + act + '">' + yes + '</button>' + (more || '') + '<button class="btn ghost" data-act="editDelNo">' + no + '</button>';
     };
     box.innerHTML = sure === 'file' ? alsoWeb(c) ? ask(tx('queue.deleteAskWeb'), 'editDelYes', tx('queue.deleteHere'), tx('queue.deleteNo'), '<button class="btn danger" data-act="bothDelYes">' + tx('queue.deleteBoth') + '</button>')
@@ -3329,7 +3355,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     box.innerHTML = !S.deskOpen ? '' : !d.tracks.length ? noMix() : d.tracks.map(function (t) {
       var v = loud(t), name = mixName(t.kind);
       return '<label' + (v ? '' : ' class="off"') + '><span>' + name + '</span><input type="range" class="sl" data-mix="' + t.kind + '" min="0" max="200" step="5" value="' + v + '" style="--f:' + v / 200 + '" aria-valuetext="' + v + ' %"><output>' + v + ' %</output></label>';
-    }).join('') + '<p class="hint">' + (c && c.public_id ? tx('editor.mixUploaded') : tx('editor.mixSub')) + ' <button class="lnk" data-act="mixReset"' + (d.sound ? '' : ' hidden') + '>' + tx('editor.mixReset') + '</button></p>' + (solo() && c && (c.file || canDelete(c)) ? copyBox(c.path, true) : '');
+    }).join('') + '<p class="hint">' + (c && linked(c) ? tx('editor.mixUploaded') : tx('editor.mixSub')) + ' <button class="lnk" data-act="mixReset"' + (d.sound ? '' : ' hidden') + '>' + tx('editor.mixReset') + '</button></p>' + (solo() && c && (c.file || canDelete(c)) ? copyBox(c.path, true) : '');
   }
   function setMix(kind, v) {
     var d = S.draft, next = {};
@@ -3403,17 +3429,17 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
         '<b>' + tx('editor.gifFrom', { from: fmt(a), to: fmt(b) }) + '</b>' +
         (th && th.gif != null ? '<span class="hint">' + tx('editor.customStartSameQuality') + '</span>' : '') +
         '<div class="row"><button class="btn small" data-act="thumbNow">' + tx('editor.startGifAt', { time: now }) + '</button>' +
-        (th && th.gif != null ? '<button class="lnk" data-act="thumbDefault"' + '>' + tx('editor.sameAsWeb') + '<' + '/button>' : '') + '</div>' +
+        (th && th.gif != null ? '<button class="lnk" data-act="thumbDefault">' + tx('editor.sameAsWeb') + '</button>' : '') + '</div>' +
         '<span class="hint">' + tx('editor.movePlayerWhereGif') + '</span></div>';
     } else if (k === 'frame') {
       panel = '<video id="tprev" muted playsinline src="' + playSrc(c.path) + '"></video><div class="tinfo">' +
         '<b>' + tx('editor.frameAt', { time: fmt(th.frame) }) + '</b>' +
         '<div class="row"><button class="btn small" data-act="thumbNow">' + tx('editor.useFrameAt', { time: now }) + '</button>' +
-        '<button class="lnk" data-act="thumbGo"' + '>' + tx('editor.goFrame') + '<' + '/button></div>' +
+        '<button class="lnk" data-act="thumbGo">' + tx('editor.goFrame') + '</button></div>' +
         '<span class="hint">' + tx('editor.findFrameWantPlayer') + '</span></div>';
     } else {
       panel = '<img alt="" src="' + fileSrc(th.image) + '"><div class="tinfo"><b>' + esc(th.image.split(/[\\/]/).pop()) + '</b>' +
-        '<button class="btn small" data-thumb="image"' + '>' + tx('editor.chooseAnotherImage') + '<' + '/button></div>';
+        '<button class="btn small" data-thumb="image">' + tx('editor.chooseAnotherImage') + '</button></div>';
     }
     box.innerHTML = '<div class="opts">' +
       opt('gif', tx('editor.animatedGif'), tx('editor.5SClipAs')) +
@@ -3542,7 +3568,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     if (!$('#tagSearch')) {
       setTimeout(hush);
       h.innerHTML = '<div class="modal" id="tagModal"><div class="picker" role="dialog" aria-modal="true" aria-label="' + tx('tags.clipTags') + '">' +
-        '<div class="mhead"><b>' + tx('tags.clipTags') + '</b><button class="btn primary small" data-picker="1"' + '>' + tx('queue.done') + '<' + '/button></div>' +
+        '<div class="mhead"><b>' + tx('tags.clipTags') + '</b><button class="btn primary small" data-picker="1">' + tx('queue.done') + '</button></div>' +
         '<div class="tagrow mtags" id="mTags"></div>' +
         '<input class="inp" id="tagSearch" maxlength="32" placeholder="' + tx('tags.searchCreateTag') + '"><div class="plist" id="tagList"></div><div id="tagNew"></div><div class="hint"><span class="kbd">↑</span> <span class="kbd">↓</span>' + tx('tags.choose') + '<span class="kbd">Enter</span>' + tx('tags.addRemove') + '<span class="kbd">Esc</span>' + ' ' + tx('tags.hintDone') + '</div></div></div>';
       $('#tagSearch').focus();
@@ -3559,19 +3585,19 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
       '<input class="inp" id="tnLabel" maxlength="32" value="' + esc(n.label) + '" aria-label="' + tx('tags.tagName') + '">' +
       (solo() || n.id || !signedIn(at()) ? '' : '<div><span class="lbl">' + tx('tags.forWho') + '</span><div class="seg2"><button data-seg="tagFor" data-v="party" aria-pressed="' + !n.mine + '">' + esc(many() ? partyName(at()) : tx('tags.forParty')) + '</button><button data-seg="tagFor" data-v="me" aria-pressed="' + !!n.mine + '">' + tx('tags.forMe') + '</button></div>' +
         (n.mine ? '<p class="hint" style="margin:6px 0 0">' + tx('tags.forMeSub') + '</p>' : '') + '</div>') +
-      '<div><span class="lbl"' + '>' + tx('tags.category') + '<' + '/span><div class="cats">' + tagCats().map(function (k) {
+      '<div><span class="lbl">' + tx('tags.category') + '</span><div class="cats">' + tagCats().map(function (k) {
         return '<button class="cat" data-cat="' + k[0] + '" aria-pressed="' + (n.category === k[0]) + '"><b>' + k[1] + '</b><small>' + k[2] + '</small></button>';
       }).join('') + '</div></div>' + linkHtml(n) +
-      '<div><span class="lbl">' + tx('tags.colorLooksOnly') + '</span><div class="sw">' + TAG_COLORS.map(function (c) {
+      '<div><span class="lbl">' + tx('tags.colorLabel') + '</span><div class="sw">' + TAG_COLORS.map(function (c) {
         return '<button data-color="' + c + '" style="background:' + c + '" aria-label="' + tx('tags.color', { color: c }) + '" aria-pressed="' + (color === c) + '"></button>';
       }).join('') + '</div></div>' +
-      '<div class="tnrow"><span class="hint"' + '>' + tx('tags.preview') + '<' + '/span><span class="t" id="tnPrev" style="background:' + color + ';color:' + textColorFor(color) + '">' + esc(cap(n.label) || 'Tag') + '</span><span class="grow"></span>' +
-        '<button class="btn ghost small" data-act="tnCancel"' + '>' + tx('settings.cancel') + '<' + '/button><button class="btn primary small" data-act="tnCreate"' + (n.category && n.label.trim() && !n.busy ? '' : ' disabled') + '>' +
+      '<div class="tnrow"><span class="hint">' + tx('tags.preview') + '</span><span class="t" id="tnPrev" style="' + tagStyle({ background_color: color, text_color: textColorFor(color) }) + '">' + esc(cap(n.label) || 'Tag') + '</span><span class="grow"></span>' +
+        '<button class="btn ghost small" data-act="tnCancel">' + tx('settings.cancel') + '</button><button class="btn primary small" data-act="tnCreate"' + (n.category && n.label.trim() && !n.busy ? '' : ' disabled') + '>' +
         (n.busy ? '<span class="spin"></span> ' : '') + (n.id ? tx('editor.save2') : tx('tags.createTag')) + '</button></div>' +
       (n.id ? (n.delAsk
         ? '<div class="tdel"><span>' + (n.mine ? tx('tags.deleteMine', { name: esc(cap(n.orig.label)) }) : tx('tags.deleteTag', { name: esc(cap(n.orig.label)) })) + '</span>' +
-          '<button class="btn ghost small" data-act="tnDelNo"' + '>' + tx('tags.keep') + '<' + '/button><button class="btn danger small" data-act="tnDelYes"' + '>' + tx('tags.delete') + '<' + '/button></div>'
-        : '<div><button class="lnk danger" data-act="tnDel"' + '>' + tx('tags.deleteTag2') + '<' + '/button></div>') : '') +
+          '<button class="btn ghost small" data-act="tnDelNo">' + tx('tags.keep') + '</button><button class="btn danger small" data-act="tnDelYes">' + tx('tags.delete') + '</button></div>'
+        : '<div><button class="lnk danger" data-act="tnDel">' + tx('tags.deleteTag2') + '</button></div>') : '') +
       (n.category ? '' : '<p class="hint" style="margin:0">' + tx('tags.chooseCategorySoTag') + '</p>') +
       (n.err ? '<p class="err" style="margin:0">' + esc(n.err) + '</p>' : '') + '</div>';
     if (n.category === 'games' || !n.mine && n.category === 'members') renderLinkList();
@@ -3853,13 +3879,6 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     var s = $('#tagSearch'); if (s) s.value = '';
     renderTags(i < 0 ? pid : null);
   }
-  function addTag(label) {
-    var ex = allTags().filter(function (t) { return t.label.toLowerCase() === label.toLowerCase(); })[0];
-    if (!ex) return startNewTag(label);
-    if (S.draft.tags.indexOf(ex.id) < 0) S.draft.tags.push(ex.id);
-    var s = $('#tagSearch'); if (s) s.value = '';
-    renderTags(ex.id);
-  }
 
   // Tags from the Discord bot for this clip (API.md 20.3): end = recording time, start = end - length.
   function autotag() {
@@ -3915,7 +3934,8 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     var btn = $('[data-save]'); if (btn) btn.disabled = true;
     // What is on Clipshare may be only a part of this file: times there count from its beginning, and it ends sooner.
     var from = d.sent ? d.sent[0] : 0, tail = d.sent ? Math.max(0, d.dur - d.sent[1]) : 0;
-    var p = c.public_id
+    // Not in its party (any more): what is written here stays here.
+    var p = linked(c)
       ? ask('save_uploaded', { edit: { public_id: c.public_id, title: d.title, description: d.description, tag_ids: d.tags.filter(function (x) { return x > 0; }), can_be_public: d.vis, start: Math.max(0, d.trim[0] - from), end: d.trim[1] - from,
           clipped_at: d.whenTouched ? new Date((d.when - tail) * 1000).toISOString() : null } }, partyOf(c))
       : Promise.resolve();
@@ -3957,7 +3977,9 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
 
   // ---------- feedback ----------
   function toast(msg, bad) {
-    var el = document.createElement('div'); el.className = 'tmsg' + (bad ? ' bad' : ''); el.textContent = (bad ? '' : '✓ ') + msg;
+    var text = (bad ? '' : '✓ ') + msg;
+    if ($$('#fx .tmsg:not(.out)').some(function (x) { return x.textContent === text; })) return; // it is there already
+    var el = document.createElement('div'); el.className = 'tmsg' + (bad ? ' bad' : ''); el.textContent = text;
     $('#fx').appendChild(el);
     var stay = Math.max(bad ? 3500 : 1900, msg.length * 60); // long enough to read it
     setTimeout(function () { el.classList.add('out'); }, stay);
@@ -4152,7 +4174,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
         S.join = false; S.fresh = true; render();
       }
       var joined = came && !(old.config.parties || []).some(function (p) { return p.api === came; });
-      if (came) loadTags().then(function () { if (joined && S.onb === null && !S.edit) openMyTags(came); });
+      if (came) loadTags().then(function () { if (joined && S.onb === null && !S.edit) openMyTags(came, true); });
       if (came) { S.syncedAt = 0; syncRemote(); }
     });
   }
@@ -4265,7 +4287,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     if (a === 'thumbNow') thumbNow();
     if (a === 'thumbDefault') { S.draft.thumb = null; renderThumb(); }
     if (a === 'thumbGo') { var pg = $('#pv'); if (pg && S.draft.thumb) { pg.pause(); pg.currentTime = S.draft.thumb.frame; updateHead(); } }
-    if (a === 'openFile' || a === 'revealFile') { var cf = clipById(S.edit); if (cf) invoke(a === 'openFile' ? 'open_clip' : 'reveal_clip', { path: cf.path }).catch(function (err) { toast(String(err), true); }); }
+    if (a === 'revealFile') { var cf = clipById(S.edit); if (cf) invoke('reveal_clip', { path: cf.path }).catch(function (err) { toast(String(err), true); }); }
     if (a === 'ctl') { if (S.ctl) closeCtl(); else S.ctl = true; render(); var sw1 = $('.ctlbox input:enabled'); if (sw1) sw1.focus({ preventScroll: true }); }
     if (a === 'ctlBack') { if (t.dataset.what === 'up') pauseUntil(+t.dataset.at); else cmd({ cmd: 'rec_pause', until: +t.dataset.at }).then(settle); }
     if (a === 'libBack') { S.tab = 'lib'; S.fresh = true; render(); }
@@ -4397,7 +4419,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
             setTimeout(wait, 1000);
           });
         })();
-      });
+      }, function () { S.probing = false; render(); });
     }
     if (a === 'listApps') invoke('running_apps').then(function (l) { S.apps = l; render(); }).catch(function (err) { toast(String(err), true); });
     if (a === 'cancelApps') { S.apps = null; render(); }
@@ -4598,7 +4620,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     if (!fresh.length) {
       var c0 = known[paths[0].toLowerCase()];
       toast(paths.length > 1 ? tx('queue.theseClipsAreAlready')
-        : c0.state === 'Done' ? tx('queue.clipAlreadyUploaded') : tx('queue.clipAlreadyQueue'));
+        : onWeb(c0) ? tx('queue.clipAlreadyUploaded') : tx('queue.clipAlreadyQueue'));
       S.view = 'queue'; S.tab = tabOf(known[paths[0].toLowerCase()]); render(); return;
     }
     Promise.all(dirs.map(function (d) { return invoke('allow_folder', { folder: d }); })).then(function () {
@@ -4656,7 +4678,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
   });
   // Back in the window: a clip deleted in Explorer meanwhile is gone from the library too.
   window.addEventListener('focus', function () { if (S.data) { loadLib(); S.stamp = null; refresh(); } });
-  // While the window is open, follow the daemon's queue. The window process ends on close.
+  // ---------- dragging the upload order ----------
   // Upload order by dragging (like Steam downloads). Pointer events, not HTML5 drag and drop:
   // in Tauri on Windows the webview's file drop takes over HTML5 dragging.
   // The card follows the pointer; the others slide out of its way (FLIP).
@@ -4741,6 +4763,7 @@ html.calm *, html.calm *::before, html.calm *::after { animation-duration: .001m
     if (S.dragClickUntil && Date.now() < S.dragClickUntil) { e.stopPropagation(); e.preventDefault(); S.dragClickUntil = 0; }
   }, true);
 
+  // While the window is open, it follows the daemon's queue. The window process ends on close.
   setInterval(function () { if (document.visibilityState === 'visible') refresh(); }, 1500);
   setInterval(pollGame, 3000);
   setTimeout(pollGame, 300);

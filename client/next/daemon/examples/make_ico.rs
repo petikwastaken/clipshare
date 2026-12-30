@@ -1,5 +1,5 @@
 //! Writes ui/icons/icon.ico (the exe icon) from the same logo renderer the tray uses.
-//! Run: cargo run -p clipshare-daemon --example make_ico
+//! Run: cargo run -p clipshare-next-daemon --example make_ico
 
 #[path = "../src/icons.rs"]
 #[allow(dead_code)]

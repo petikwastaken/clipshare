@@ -1,6 +1,6 @@
-# Clipshare Capture: vlastní nahrávání (návrh)
+# Vlastní nahrávání: návrh, rozhodnutí a skutečný stav
 
-Stav: návrh z 2026-12-14, upravený 2026-12-17 (rozhodnutí autora: nahrává se vždycky, autoupload jen ze hry a jen posledních N s, výběr zvuku). Hotový je jen zkušební recorder (`client/capture/`, výsledky v 13), zbytek implementovaný není. Vyvíjí se odděleně ve větvi `capture` (viz 10), klikací UX demo je `prototype/capture.html`. Současný klient (sledování složek Medal, NVIDIA a SteelSeries a upload) zůstává. Vlastní recorder je **volitelný režim** „Clipshare Capture“, ne povinnost.
+Dokument vznikal postupně od 2026-12-14 a **platí v něm nejnovější zápis**. Části 1 až 12 jsou původní návrh, část 13 měření prvního recorderu, část 14 pravidla pro hry a **část 15 skutečný stav** po verzích. Klient s vlastním nahráváním je hotový a od 2026-12-30 jediný. Klipovat jde dál i jiným programem (Medal, NVIDIA, SteelSeries, AMD). Party clip čeká na backend (viz 6).
 
 ## 1. Proč vlastní recorder
 
@@ -456,7 +456,7 @@ Měřeno 2026-12-16 na jednom počítači: RTX 3050, Ryzen 5 5500, Windows 11 (2
 - **Disk, nebo RAM pro buffer:** 7 GB za hodinu je při 4 hodinách denně asi 10 TB za rok. Na běžném SSD v pořádku, na malém starším je to znát. 30 s v RAM by stálo asi 56 MB navíc a cíl 100 MB by byl těsný. Doporučení: nechat disk.
 - **HDR zatím ne:** recorder nahrává v 8bitovém SDR. Na monitoru se zapnutým HDR budou barvy špatně.
 - **Hluboké pípnutí při neúspěchu je zrušené** (2026-12-17): zkušební recorder pípá jen po uložení.
-- Texty recorderu jsou zatím česky přímo v kódu. Při spojení s klientem patří do `lang/` (pravidlo 15).
+- Texty recorderu pro člověka u konzole jsou česky přímo v kódu. Daemonu posílá jen kódy, texty k nim jsou v `lang/` (pravidlo 15).
 
 ## 14. Hry: co se počítá jako hra
 
@@ -562,7 +562,7 @@ Rozsah odsouhlasil autor 2026-12-19 (varianta se zvuky a posledními N sekundami
 Do milníku 1 nepatří: stránka Hry, party clip, nová knihovna, SQLite, Win10 (DDA). Měřit: RAM daemonu a recorderu po 2 hodinách hraní, FPS proti NVIDIA jako v 13.
 
 **Stav 2026-12-19:** body 1–5 a 7 jsou hotové a vyzkoušené naživo (start a restart recorderu po pádu za 2 s, nastavení, pauza a obnovení přes okno, F9 → klip ve frontě bez hry s předvybranými posledními N s, řez kopií i převodem do AV1 na přesnou délku). Z bodu 6 chybí jen zpráva v okně, že se recorder restartoval (chybu, kvůli které nejde spustit, okno ukáže). Neověřené: odeslání na server (Next má vlastní přihlášení, zkouška proběhla bez něj) a okno po přihlášení (karta „Nahrávání“ ověřená v prohlížeči se skutečným stavem daemonu). Jak to je v kódu:
-- Daemon (`next/daemon/src/recorder.rs`, `main.rs`): zdroj `Clipshare` nesleduje složku. Klip z recorderu jde rovnou do fronty s příznakem `cut` (posílá se jen ořez) a `no_game` (neběžela hra ze seznamu, bez hádání podle okna v popředí). Stav recorderu zapisuje do `%LOCALAPPDATA%\Clipshare Next\recorder.json` pro okno.
+- Daemon (`next/daemon/src/recorder.rs`, `recording.rs`): zdroj `Clipshare` nesleduje složku. Klip z recorderu jde rovnou do fronty s příznakem `cut` (posílá se jen ořez) a `no_game` (neběžela hra ze seznamu, bez hádání podle okna v popředí). Stav recorderu zapisuje do `%LOCALAPPDATA%\Clipshare Next\recorder.json` pro okno.
 - Rozhodnutí (`pipeline::decide`): s polem `voice` z backendu přesně podle pravidla výše, bez něj odhad podle aspoň 2 tagů `members`. Nové stavy `ManualAlone` a `ManualNoGame`.
 - Řez (`transcode::convert` s rozsahem, `transcode::cut_copy` bez převodu): na server jde jen ořez, `start_time` je pak 0. Když řez selže, jde celý klip s ořezem na serveru.
 - Okno: povely `play_sound` (recorder `--play-sound`) a `own_sound` (`--probe-sound`, kopie do `sounds\`).
@@ -785,6 +785,11 @@ Zpětná vazba testerů a autora 2026-12-23 (0.2.10):
 ### 0.2.23: celá obrazovka v přehrávači, jednotky rychlosti
 
 - **Filtr v knihovně:** vedle hledání jsou „Nahrané“ a „Nenahrané“ (podle stavu `Done`, stejně jako mráček na kartě). Ukážou se jen s partou a jen když jsou v knihovně oba druhy. Jdou spojit s hledáním i hrou.
+- **Na kterou partu je klip nahraný:** říká to mráček po najetí myší („Nahráno na …“ a název party) i nabídka pravého tlačítka. Nahraný klip patří své partě (`linked`, `inParty`): kdo v ní není, vidí ho jako obyčejný klip v počítači, bez mráčku, odkazu a mazání z webu, a úpravy se uloží jen u něj. Po návratu do party je všechno zpátky. Vypršelé přihlášení na tom nic nemění, uživatel v partě pořád je.
+- **Výběr tagů po připojení k partě** (`openMyTags`): hlavní tlačítko je „Teď ne“, „Nahrát“ jde zmáčknout až po 5 s (`READ_S`), ať si člověk nejdřív přečte, že tagy uvidí celá parta. Z nastavení, kde si o to řekl sám, se nečeká.
+- **Neuložená změna** už netvrdí „Uloženo“: když ji daemon nepřevezme, okno ukáže chybu a editor zůstane otevřený (`cmd`).
+- **Komentáře `SAFETY`:** u každého `unsafe` je napsané, proč je v pořádku. Hlídá to `cargo clippy` (`[workspace.lints]` v `client/Cargo.toml`).
+- **Daemon po částech:** příkazy okna jsou v `commands.rs`, vlastní nahrávání v `recording.rs`, v `main.rs` zůstal hlavní cyklus, tray a cesta klipu.
 - **Skrýt z knihovny** je jen v nabídce pravého tlačítka, na kartě už není.
 - **Ignorovat tagování** je v nabídce pravého tlačítka jen u klipů k tagování. Klip dostane `no_tags` (`Clip::edit`), přesune se do knihovny a na název se neptá.
 - **Smazat klip**, který je i na Clipsharu, se zeptá odkud: „Jen z počítače“, nebo „Smazat i z Clipsharu“ (`deleteBoth`). Nejdřív se maže na serveru. Když to odmítne nebo není připojení, zůstane i soubor.

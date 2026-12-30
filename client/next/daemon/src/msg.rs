@@ -12,8 +12,6 @@ pub const WM_GAME_ENDED: u32 = WM_APP + 4;
 pub const WM_WORKER: u32 = WM_APP + 5;
 pub const WM_PAIR: u32 = WM_APP + 6;
 pub const WM_FOREGROUND: u32 = WM_APP + 7;
-/// Posted by a second `clipshare.exe` (Start menu): open the window.
-pub const WM_SHOW_UI: u32 = WM_APP + 8;
 /// The watched clip folder went away; the daemon tries again every minute.
 pub const WM_WATCH_LOST: u32 = WM_APP + 9;
 /// A line from the own recorder: `(run, recorder::Event)`.
@@ -55,9 +53,11 @@ pub enum Pair {
 /// Post a message with a boxed payload. `hwnd` is the window handle as usize so it can cross threads.
 pub fn post<T>(hwnd: usize, msg: u32, payload: T) {
     let ptr = Box::into_raw(Box::new(payload));
+    // SAFETY: `ptr` is a leaked `Box`; whoever gets the message takes it back with `take`.
     let ok = unsafe { PostMessageW(hwnd as _, msg, 0, ptr as isize) };
     if ok == 0 {
         // Window is gone; take the payload back so it is dropped.
+        // SAFETY: the message was not sent, so the pointer from `Box::into_raw` still belongs only to us.
         drop(unsafe { Box::from_raw(ptr) });
     }
 }
@@ -71,6 +71,7 @@ pub unsafe fn take<T>(lp: isize) -> T {
 }
 
 pub fn post_plain(hwnd: usize, msg: u32, wparam: usize) {
+    // SAFETY: no pointers are passed, and when the window is gone, the call only fails.
     unsafe {
         PostMessageW(hwnd as _, msg, wparam, 0);
     }

@@ -32,7 +32,7 @@ pub fn is_again() -> bool {
 }
 
 pub fn log(text: &str) {
-    let dir = crate::env_dir("LOCALAPPDATA").join("Clipshare Next").join("logs");
+    let dir = crate::data_dir().join("logs");
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join("window.log");
     if std::fs::metadata(&path).is_ok_and(|m| m.len() > 200_000) {
@@ -45,6 +45,7 @@ pub fn log(text: &str) {
 
 /// UTC as in `daemon.log`.
 fn now() -> String {
+    // SAFETY: zeros are a valid SYSTEMTIME, and `t` is a valid place for the result.
     let t = unsafe {
         let mut t = std::mem::zeroed();
         windows_sys::Win32::System::SystemInformation::GetSystemTime(&mut t);
@@ -56,6 +57,8 @@ fn now() -> String {
 pub fn watch(app: &tauri::App) {
     let Some(window) = app.get_webview_window("main") else { return };
     let handle = app.handle().clone();
+    // SAFETY: Tauri runs this on the thread of the window, the only one that may use WebView2. The handlers are kept
+    // alive by their own reference counts.
     let _ = window.with_webview(move |view| unsafe {
         let Ok(core) = view.controller().CoreWebView2() else { return };
         let mut token = 0;

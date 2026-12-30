@@ -1,4 +1,4 @@
-//! Local clip queue, persisted to %LOCALAPPDATA%\Clipshare\queue.json so nothing
+//! Local clip queue, persisted to %LOCALAPPDATA%\Clipshare Next\queue.json so nothing
 //! is lost when the PC restarts mid-upload.
 
 use std::fs;

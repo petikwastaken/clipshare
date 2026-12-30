@@ -84,6 +84,8 @@ pub fn to_recycle_bin(path: &std::path::Path) -> bool {
     // The list of files ends with an empty one: two zeros.
     let mut from = w(&path.to_string_lossy());
     from.push(0);
+    // SAFETY: zeros are a valid SHFILEOPSTRUCTW. `from` ends with two zeros, as the list of files has to, and lives
+    // through the call.
     unsafe {
         let mut op: SHFILEOPSTRUCTW = std::mem::zeroed();
         op.wFunc = FO_DELETE;
@@ -93,14 +95,14 @@ pub fn to_recycle_bin(path: &std::path::Path) -> bool {
     }
 }
 
-/// %APPDATA%\Clipshare (settings).
+/// %APPDATA%\Clipshare Next (settings).
 pub fn config_dir() -> PathBuf {
     let p = env_dir("APPDATA").join("Clipshare Next");
     let _ = fs::create_dir_all(&p);
     p
 }
 
-/// %LOCALAPPDATA%\Clipshare (queue, game list, logs).
+/// %LOCALAPPDATA%\Clipshare Next (queue, game list, logs).
 pub fn data_dir() -> PathBuf {
     let p = env_dir("LOCALAPPDATA").join("Clipshare Next");
     let _ = fs::create_dir_all(&p);
@@ -109,6 +111,7 @@ pub fn data_dir() -> PathBuf {
 
 /// The user's Videos folder, also when it was moved to another drive.
 pub fn videos_dir() -> PathBuf {
+    // SAFETY: after a success `out` is a text ended by zero. It is copied and then freed once.
     unsafe {
         let mut out: *mut u16 = std::ptr::null_mut();
         let hr = SHGetKnownFolderPath(&FOLDERID_Videos, 0, std::ptr::null_mut(), &mut out);
@@ -163,6 +166,7 @@ pub fn iso(unix: f64) -> String {
 pub fn random_hex(bytes: usize) -> String {
     use windows_sys::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
     let mut buf = vec![0u8; bytes];
+    // SAFETY: `buf` has exactly `bytes` bytes.
     let ok = unsafe { BCryptGenRandom(std::ptr::null_mut(), buf.as_mut_ptr(), bytes as u32, BCRYPT_USE_SYSTEM_PREFERRED_RNG) } == 0;
     assert!(ok, "system RNG failed");
     buf.iter().map(|b| format!("{b:02x}")).collect()
@@ -210,6 +214,7 @@ pub fn en() -> bool {
     match EN.load(Relaxed) {
         0 => {
             // LANG_CZECH, LANG_SLOVAK
+            // SAFETY: no conditions, the language comes back by value.
             let en = chosen_lang().unwrap_or_else(|| !matches!(unsafe { GetUserDefaultUILanguage() } & 0x3ff, 0x05 | 0x1b));
             EN.store(1 + en as u8, Relaxed);
             en
@@ -233,6 +238,7 @@ fn chosen_lang() -> Option<bool> {
     let (key, name) = (w("Software\\Clipshare Next"), w("Language"));
     let mut buf = [0u16; 8];
     let mut size = std::mem::size_of_val(&buf) as u32;
+    // SAFETY: the texts end with zero, and `size` is the size of `buf` in bytes. Everything lives through the call.
     let ok = unsafe { RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), buf.as_mut_ptr() as *mut _, &mut size) } == 0;
     let text = from_w(if ok { &buf } else { &[] });
     match text.as_str() {
@@ -314,8 +320,9 @@ mod tests {
         let (cs, en) = (json("lang/cs.json"), json("lang/en.json"));
         assert_eq!(cs, en, "lang/cs.json and en.json differ");
         let mut rust = BTreeSet::new();
-        for f in ["daemon/src/main.rs", "daemon/src/pipeline.rs", "ui/src/main.rs", "ui/src/copy.rs", "ui/src/update.rs"] {
-            let src = read(f);
+        let sources = ["daemon/src", "ui/src"].iter().flat_map(|d| fs::read_dir(root.join(d)).unwrap().flatten());
+        for f in sources.filter(|f| f.path().extension().is_some_and(|e| e == "rs")) {
+            let src = fs::read_to_string(f.path()).unwrap();
             rust.extend(used(&src, "t(\"", '"'));
             rust.extend(used(&src, "tf(\"", '"'));
         }

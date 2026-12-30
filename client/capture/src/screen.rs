@@ -74,19 +74,23 @@ pub fn open(gpu: &Gpu, monitor: HMONITOR, frame: i64, dda: bool) -> Res<Box<dyn 
 }
 
 pub struct Timer(pub HANDLE);
+// SAFETY: a handle is only a number for Windows, any thread may use it.
 unsafe impl Send for Timer {}
 
 impl Timer {
     /// Ordinary waits have 15 ms steps, that is a whole frame.
     pub fn new() -> windows::core::Result<Self> {
+        // SAFETY: no pointers are passed.
         Ok(Self(unsafe { CreateWaitableTimerExW(None, None, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS.0)? }))
     }
     pub fn set(&self, delay: i64) {
+        // SAFETY: the handle is open as long as `self`, and the time lives through the call.
         let _ = unsafe { SetWaitableTimer(self.0, &-delay.max(1), 0, None, None, false) };
     }
 }
 impl Drop for Timer {
     fn drop(&mut self) {
+        // SAFETY: the handle is ours, open, and nobody uses it after this.
         let _ = unsafe { CloseHandle(self.0) };
     }
 }
@@ -220,6 +224,7 @@ struct Wgc {
 }
 
 fn item_for(monitor: HMONITOR) -> Res<GraphicsCaptureItem> {
+    // SAFETY: `monitor` comes from Windows; when it was unplugged meanwhile, the call only fails.
     Ok(unsafe { factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?.CreateForMonitor(monitor)? })
 }
 
@@ -227,6 +232,7 @@ impl Wgc {
     fn open(gpu: &Gpu, monitor: HMONITOR, frame: i64) -> Res<Self> {
         let item = item_for(monitor)?;
         let size = item.Size()?;
+        // SAFETY: the device is alive and the call takes its own reference to it.
         let device: IDirect3DDevice = unsafe { CreateDirect3D11DeviceFromDXGIDevice(&gpu.device.cast::<IDXGIDevice>()?)?.cast()? };
         let session = Session::new(&device, &item, size)?;
         Ok(Self { device, monitor, item, size, now: session, closed: Arc::new(Event::new(true)?), buffers: Buffers::new(frame)?, patience: Patience::new(now()), last: None })
@@ -311,6 +317,8 @@ impl Screen for Wgc {
 
     fn picture(&self) -> Res<Option<(ID3D11Texture2D, i64)>> {
         let Some(frame) = &self.last else { return Ok(None) };
+        // SAFETY: calls on live COM objects; the surface of a captured frame always is a D3D11 texture, otherwise the
+        // call fails.
         let texture = unsafe { frame.Surface()?.cast::<IDirect3DDxgiInterfaceAccess>()?.GetInterface()? };
         Ok(Some((texture, frame.SystemRelativeTime()?.Duration)))
     }
@@ -355,6 +363,7 @@ mod tests {
     #[test]
     #[ignore]
     fn a_dead_session_is_replaced() {
+        // SAFETY: starting COM and Media Foundation has no conditions; the rest are calls on live COM objects.
         unsafe {
             use windows::Win32::{Media::MediaFoundation::*, System::Com::*};
             CoInitializeEx(None, COINIT_MULTITHREADED).unwrap();

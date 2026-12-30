@@ -2,7 +2,7 @@
 name = "clipshare-capture"
 version = "0.0.1"
 edition = "2021"
-description = "Trial recorder: keeps the last seconds of the screen and saves them as MP4 on a key press."
+description = "Recorder of Clipshare: keeps the last seconds of the screen and saves them as MP4 on a key press."
 
 [[bin]]
 name = "clipshare-capture"
@@ -49,3 +49,6 @@ features = [
     "Win32_UI_Shell_PropertiesSystem",
     "Win32_UI_WindowsAndMessaging",
 ]
+
+[lints]
+workspace = true

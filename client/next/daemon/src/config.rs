@@ -1,4 +1,4 @@
-//! User settings, stored as JSON in %APPDATA%\Clipshare\config.json.
+//! User settings, stored as JSON in %APPDATA%\Clipshare Next\config.json.
 
 use std::fs;
 use std::path::PathBuf;
@@ -14,11 +14,13 @@ pub enum SourceKind {
     SteelSeries,
     Amd,
     Custom,
-    /// Clipshare's own recorder (`clipshare-capture.exe`, docs/recorder.md part 15): clips come from it, no folder is watched.
+    /// Clipshare's own recorder (`clipshare-capture.exe`, docs/recorder.md part 15): it reports new clips itself, the folder
+    /// is watched only for deleted and renamed ones.
     Clipshare,
 }
 
-/// Settings of the own recorder. Changing them restarts the recorder (its buffer starts again).
+/// Settings of the own recorder. Most of them change while it runs (`recorder::live_changes`), the others start it again
+/// with an empty buffer.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Recording {
@@ -35,7 +37,7 @@ pub struct Recording {
     pub party_key: Option<String>,
     /// Seconds at the end of the clip that auto-upload sends; `None` = the whole clip.
     pub send_len: Option<u32>,
-    /// "clip" = as the screen (size and refresh rate), "game" = 720p, 60 FPS, 7 Mbit/s, "custom" = the four settings below.
+    /// "clip" = the size of the screen at 60 FPS, "game" = 720p, 60 FPS, 7 Mbit/s, "custom" = `fps` to `codec` below.
     pub prefer: String,
     /// Windows id of the monitor to record; `None` = the primary one, also while this one is not connected.
     pub monitor: Option<String>,

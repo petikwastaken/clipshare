@@ -67,7 +67,7 @@ fn mallet(hz: f32, t: f32, fade: f32) -> f32 {
 const DROPS: [f32; 3] = [293.66, 440.0, 659.26];
 
 /// A drop of water: the tone slides up into its note while it starts, then only a round sine is left.
-fn drop(hz: f32, t: f32, fade: f32) -> f32 {
+fn water(hz: f32, t: f32, fade: f32) -> f32 {
     const BEND: f32 = 0.34;
     const QUICK: f32 = 46.0;
     let turns = hz * (t + BEND / QUICK * ((-t * QUICK).exp() - 1.0));
@@ -112,7 +112,7 @@ fn shuffled(number: u32) -> Vec<f32> {
         _ => (first + i * 2) % 5,
     };
     let play = |hz: f32, t: f32, fade: f32| match voice {
-        0 => drop(hz, t, fade),
+        0 => water(hz, t, fade),
         1 => mallet(hz, t, fade),
         2 => struck(hz, t, &[(1.0, 1.0, fade), (2.76, 0.3, fade * 1.6), (5.4, 0.12, fade * 2.6)]),
         3 => warm(hz, t) * 0.7 * (t * 200.0).min(1.0) * (-t * fade * 1.4).exp(),
@@ -153,7 +153,7 @@ fn synth(id: &str) -> Option<Vec<f32>> {
         // Two quick drops and the third one that stays, with air around it: "saved".
         "clipshare" => {
             for (i, (start, strength, fade)) in [(0.0, 0.7, 15.0), (0.09, 0.8, 12.0), (0.19, 0.85, 6.5)].into_iter().enumerate() {
-                lay(&mut out, start, 0.74 - start, |t| drop(DROPS[i], t, fade) * strength);
+                lay(&mut out, start, 0.74 - start, |t| water(DROPS[i], t, fade) * strength);
             }
             // The body under the last one: the first note an octave lower, and a hair of detuning that makes it float.
             lay(&mut out, 0.19, 0.55, |t| sine(DROPS[0] / 2.0, t) * 0.55 * (t * 60.0).min(1.0) * (-t * 7.0).exp());
@@ -210,17 +210,17 @@ fn synth(id: &str) -> Option<Vec<f32>> {
             }
             // The call...
             for (i, hz) in DROPS.into_iter().enumerate() {
-                lay(&mut out, i as f32 * STEP, 0.4, |t| drop(hz, t, 13.0) * 0.6);
+                lay(&mut out, i as f32 * STEP, 0.4, |t| water(hz, t, 13.0) * 0.6);
             }
             // ...the others, each a step later and in another voice...
             for (i, (hz, strength)) in [(DROPS[1] * 1.5, 0.34), (DROPS[0] * 2.0, 0.42), (DROPS[1] * 2.0, 0.3)].into_iter().enumerate() {
-                lay(&mut out, (i as f32 + 1.5) * STEP, 0.36, |t| drop(hz, t, 15.0) * strength);
+                lay(&mut out, (i as f32 + 1.5) * STEP, 0.36, |t| water(hz, t, 15.0) * strength);
             }
             // ...and all of them at once, breathing in after the second beat.
             for hz in [DROPS[0] / 2.0, DROPS[1] / 2.0, DROPS[0], DROPS[2] / 2.0 * 1.12246, DROPS[1]] {
                 lay(&mut out, 3.0 * STEP, 0.63, |t| warm(hz, t) * 0.3 * (t * 9.0).min(1.0) * (1.0 - (t / 0.63).powi(2)));
             }
-            lay(&mut out, 4.0 * STEP, 0.5, |t| drop(DROPS[2], t, 6.0) * 0.5);
+            lay(&mut out, 4.0 * STEP, 0.5, |t| water(DROPS[2], t, 6.0) * 0.5);
         }
         _ => return None,
     }
@@ -306,6 +306,7 @@ pub fn cut(path: &str, from_ms: u64, len_ms: u64) -> Result<Vec<u8>, Problem> {
 /// How long the sound of the file is, in ms.
 pub fn length(path: &str) -> Result<u64, Problem> {
     let bad = |e: windows::core::Error| Problem::Unreadable(e.message());
+    // SAFETY: Media Foundation is started by the caller (`start_media`). The path lives through the call.
     unsafe {
         let reader = MFCreateSourceReaderFromURL(&HSTRING::from(path), None).map_err(bad)?;
         let v = reader.GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE.0 as u32, &MF_PD_DURATION).map_err(bad)?;
@@ -316,6 +317,8 @@ pub fn length(path: &str) -> Result<u64, Problem> {
 /// 16-bit samples from `from_ms`, at most `most_ms` of them, with the rate and channels. `true` = the sound goes on.
 fn decode(path: &str, from_ms: u64, most_ms: u64) -> Result<(Vec<i16>, u32, u16, bool), Problem> {
     let bad = |e: windows::core::Error| Problem::Unreadable(e.message());
+    // SAFETY: Media Foundation is started by the caller (`run` or `start_media`). A locked buffer gives `len` readable
+    // bytes, which are copied before `Unlock`.
     unsafe {
         let reader = MFCreateSourceReaderFromURL(&HSTRING::from(path), None).map_err(bad)?;
         let audio = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
@@ -391,6 +394,7 @@ static SOUNDS: Mutex<[Option<Vec<u8>>; 2]> = Mutex::new([None, None]);
 pub fn set(slot: Slot, sound: Option<Vec<u8>>) {
     let mut sounds = SOUNDS.lock().unwrap();
     // Windows plays right from the memory: it has to stop before the old sound goes away.
+    // SAFETY: no sound is passed, this only stops the one that plays.
     let _ = unsafe { PlaySoundW(PCWSTR::null(), None, SND_ASYNC) };
     sounds[slot as usize] = sound;
 }
@@ -398,12 +402,15 @@ pub fn set(slot: Slot, sound: Option<Vec<u8>>) {
 /// Plays after a saved clip, so it is never inside it.
 pub fn play(slot: Slot) {
     if let Some(sound) = SOUNDS.lock().unwrap()[slot as usize].as_ref() {
+        // SAFETY: `sound` is a whole WAV that stays in `SOUNDS` while it plays: `set` stops the playing before it
+        // changes it.
         let _ = unsafe { PlaySoundW(PCWSTR(sound.as_ptr() as _), None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT) };
     }
 }
 
 /// Plays a sound and waits for its end (`--play-sound`).
 pub fn play_now(wav: &[u8]) -> bool {
+    // SAFETY: `wav` is a whole WAV, and the call returns only after it has been played.
     unsafe { PlaySoundW(PCWSTR(wav.as_ptr() as _), None, SND_MEMORY | SND_SYNC | SND_NODEFAULT).as_bool() }
 }
 
@@ -480,6 +487,7 @@ mod tests {
         let samples: Vec<i16> = (0..(seconds * 22_050.0) as usize).map(|i| ((i as f32 * 0.05).sin() * 9000.0) as i16).collect();
         let path = std::env::temp_dir().join(name);
         std::fs::write(&path, wav(&samples, 22_050, 1)).unwrap();
+        // SAFETY: starting Media Foundation has no conditions.
         unsafe { MFStartup(MF_VERSION, MFSTARTUP_LITE).unwrap() };
         let result = load(&path.to_string_lossy(), 100);
         let _ = std::fs::remove_file(path);

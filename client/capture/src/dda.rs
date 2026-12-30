@@ -54,12 +54,14 @@ unsafe extern "system" fn on_desktop_switch(_: HWINEVENTHOOK, _: u32, _: windows
 
 /// Only from a thread that handles window messages.
 pub fn watch_desktop() {
+    // SAFETY: `on_desktop_switch` has the signature Windows wants and is a function, so it never goes away.
     let _ = unsafe { SetWinEventHook(EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_DESKTOPSWITCH, None, Some(on_desktop_switch), 0, 0, WINEVENT_OUTOFCONTEXT) };
 }
 
 /// Duplication of the monitor. Everything is asked again each time: the old answers are wrong after a change of the
 /// resolution.
 fn duplicate(gpu: &Gpu, monitor: HMONITOR) -> Result<(IDXGIOutputDuplication, (u32, u32)), Refused> {
+    // SAFETY: only calls on live COM objects; the descriptions come back by value.
     unsafe {
         let factory: IDXGIFactory1 = CreateDXGIFactory1()?;
         let adapter = (0..)
@@ -89,15 +91,16 @@ struct Copy {
 
 impl Copy {
     fn new(device: &ID3D11Device, (width, height): (u32, u32)) -> windows::core::Result<Self> {
-        let (texture, _) = texture(device, width, height, D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0, None)?;
+        let texture = texture(device, width, height, D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0, None)?;
         let mut target = None;
+        // SAFETY: `texture` belongs to `device`, and `target` is a valid place for the result.
         unsafe { device.CreateRenderTargetView(&texture, None, Some(&mut target))? };
         Ok(Self { texture, target: target.ok_or(E_FAIL)?, time: 0 })
     }
 }
 
 /// BGRA texture, with `pixels` or empty.
-fn texture(device: &ID3D11Device, width: u32, height: u32, bind: i32, pixels: Option<&[u8]>) -> windows::core::Result<(ID3D11Texture2D, u32)> {
+fn texture(device: &ID3D11Device, width: u32, height: u32, bind: i32, pixels: Option<&[u8]>) -> windows::core::Result<ID3D11Texture2D> {
     let desc = D3D11_TEXTURE2D_DESC {
         Width: width,
         Height: height,
@@ -111,8 +114,10 @@ fn texture(device: &ID3D11Device, width: u32, height: u32, bind: i32, pixels: Op
     };
     let data = pixels.map(|p| D3D11_SUBRESOURCE_DATA { pSysMem: p.as_ptr() as *const c_void, SysMemPitch: width * 4, SysMemSlicePitch: 0 });
     let mut made = None;
+    // SAFETY: `data` points to `pixels`, at least `width * height * 4` bytes, and both live through the call. `made` is
+    // a valid place for the result.
     unsafe { device.CreateTexture2D(&desc, data.as_ref().map(|d| d as *const _), Some(&mut made))? };
-    Ok((made.ok_or(E_FAIL)?, width * 4))
+    Ok(made.ok_or(E_FAIL)?)
 }
 
 /// What the grabber and the recorder share: three copies go round, one is being written, one is the newest, one is in use.
@@ -130,8 +135,9 @@ struct Shared {
     closed: Event,
     quit: Event,
 }
-// The device is protected for more threads (`Gpu::new`), so its textures may be used from any of them.
+// SAFETY: the device is protected for more threads (`Gpu::new`), so its textures may be used from any of them.
 unsafe impl Send for Shared {}
+// SAFETY: as above; what changes is behind a lock.
 unsafe impl Sync for Shared {}
 
 pub struct Dda {
@@ -175,6 +181,7 @@ impl Screen for Dda {
     fn start(&mut self) -> Res<()> {
         let Some(mut grabber) = self.grabber.take() else { return Ok(()) };
         let work = move || {
+            // SAFETY: the pseudo handle of the current thread is always valid.
             let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
             if let Err(e) = grabber.run() {
                 grabber.shared.round.lock().unwrap().problem = Some(e.to_string());
@@ -229,6 +236,7 @@ struct Grabber {
     timer: Timer,
     shared: Arc<Shared>,
 }
+// SAFETY: it is moved to its thread once, before it starts, and the COM objects in it are free-threaded.
 unsafe impl Send for Grabber {}
 
 impl Grabber {
@@ -254,6 +262,7 @@ impl Grabber {
                 continue;
             };
             let (mut info, mut picture) = (DXGI_OUTDUPL_FRAME_INFO::default(), None);
+            // SAFETY: `info` and `picture` are valid places for the result and live through the call.
             match unsafe { source.AcquireNextFrame(WAIT_MS, &mut info, &mut picture) } {
                 Ok(()) => {}
                 Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => continue,
@@ -284,8 +293,10 @@ impl Grabber {
             // Windows does not copy anything for us while the picture is held. A game with 300 FPS would otherwise mean
             // 300 copies per second.
             self.timer.set(taken + self.frame / 2 - now());
+            // SAFETY: both handles are open: `shared` and `timer` own them.
             unsafe { WaitForMultipleObjects(&[self.shared.quit.0, self.timer.0], false, 1000) };
             // A lost screen shows in the next `AcquireNextFrame`.
+            // SAFETY: a call on a live COM object. The picture is not used after this.
             let _ = unsafe { source.ReleaseFrame() };
         }
         Ok(())
@@ -302,6 +313,8 @@ impl Grabber {
         };
         let Some(mut copy) = copy else { return Err("došly kopie obrazu".into()) };
         copy.time = time;
+        // SAFETY: both textures are alive and belong to the device of this context. When their sizes differ, Direct3D
+        // only ignores the call.
         unsafe { self.gpu.context.CopyResource(&copy.texture, screen) };
         self.cursor.draw(&self.gpu.context, &copy.target);
         let mut round = self.shared.round.lock().unwrap();
@@ -330,6 +343,7 @@ impl Grabber {
                 Err(_) => {}
             }
             let pause = if attempt < 6 { 25 << attempt } else { 10_000 };
+            // SAFETY: both handles are open: `shared` owns one, the other is never closed.
             let woke = unsafe { WaitForMultipleObjects(&[self.shared.quit.0, desktop_switch().0], false, pause) };
             if woke == WAIT_OBJECT_0 {
                 return Ok(false);
@@ -364,6 +378,8 @@ impl Cursor {
     fn new(device: &ID3D11Device) -> windows::core::Result<Self> {
         let [vs, ps] = compile(SHADERS, [(s!("vs"), s!("vs_4_0")), (s!("ps"), s!("ps_4_0"))])?;
         let (mut vertex, mut pixel) = (None, None);
+        // SAFETY: the shaders are whole compiled programs from `compile`; `vertex` and `pixel` are valid places for the
+        // results.
         unsafe {
             device.CreateVertexShader(&vs, None, Some(&mut vertex))?;
             device.CreatePixelShader(&ps, None, Some(&mut pixel))?;
@@ -395,6 +411,8 @@ impl Cursor {
         if info.PointerShapeBufferSize > 0 {
             let mut bytes = vec![0u8; info.PointerShapeBufferSize as usize];
             let (mut needed, mut shape) = (0, DXGI_OUTDUPL_POINTER_SHAPE_INFO::default());
+            // SAFETY: `bytes` has exactly the size that is passed, and `needed` and `shape` are valid places for the
+            // results.
             unsafe { source.GetFramePointerShape(bytes.len() as u32, bytes.as_mut_ptr() as *mut c_void, &mut needed, &mut shape)? };
             let layers = layers(&shape, &bytes);
             self.size = layers.size;
@@ -416,6 +434,8 @@ impl Cursor {
             MinDepth: 0.0,
             MaxDepth: 1.0,
         };
+        // SAFETY: all objects belong to the device of `context`, and only this thread uses it now. The slices live
+        // through the calls.
         unsafe {
             context.OMSetRenderTargets(Some(&[Some(target.clone())]), None);
             context.RSSetViewports(Some(&[place]));
@@ -424,7 +444,7 @@ impl Cursor {
             context.PSSetShader(&self.pixel, None);
             for (layer, blend) in [(&self.over, &self.over_blend), (&self.invert, &self.invert_blend)] {
                 if layer.is_some() {
-                    context.PSSetShaderResources(0, Some(&[layer.clone()]));
+                    context.PSSetShaderResources(0, Some(std::slice::from_ref(layer)));
                     context.OMSetBlendState(blend, None, u32::MAX);
                     context.Draw(4, 0);
                 }
@@ -437,8 +457,9 @@ impl Cursor {
 
 fn layer(device: &ID3D11Device, (width, height): (u32, u32), pixels: Option<Vec<u8>>) -> windows::core::Result<Option<ID3D11ShaderResourceView>> {
     let Some(pixels) = pixels else { return Ok(None) };
-    let (texture, _) = texture(device, width, height, D3D11_BIND_SHADER_RESOURCE.0, Some(&pixels))?;
+    let texture = texture(device, width, height, D3D11_BIND_SHADER_RESOURCE.0, Some(&pixels))?;
     let mut view = None;
+    // SAFETY: `texture` belongs to `device`, and `view` is a valid place for the result.
     unsafe { device.CreateShaderResourceView(&texture, None, Some(&mut view))? };
     Ok(view)
 }
@@ -456,6 +477,7 @@ fn blend(device: &ID3D11Device, source: D3D11_BLEND, target: D3D11_BLEND) -> win
         RenderTargetWriteMask: D3D11_COLOR_WRITE_ENABLE_ALL.0 as u8,
     };
     let mut made = None;
+    // SAFETY: `desc` lives through the call, and `made` is a valid place for the result.
     unsafe { device.CreateBlendState(&desc, Some(&mut made))? };
     made.ok_or_else(|| E_FAIL.into())
 }
@@ -468,9 +490,12 @@ fn compile<const N: usize>(text: &str, parts: [(PCSTR, PCSTR); N]) -> windows::c
     struct Library(HMODULE);
     impl Drop for Library {
         fn drop(&mut self) {
+            // SAFETY: the library was loaded once by `LoadLibraryExW`, and nothing from it is used after this.
             let _ = unsafe { FreeLibrary(self.0) };
         }
     }
+    // SAFETY: `D3DCompile` has the signature of the documentation of d3dcompiler_47.dll. The library outlives `run`,
+    // which is dropped first. The compiled program is copied before its blob is released.
     unsafe {
         let library = Library(LoadLibraryExW(w!("d3dcompiler_47.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32)?);
         let run: D3DCompile = std::mem::transmute(GetProcAddress(library.0, s!("D3DCompile")).ok_or(E_FAIL)?);
@@ -573,6 +598,7 @@ mod tests {
         use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP;
         const SCREEN: [u8; 4] = [10, 100, 200, 255];
         let (mut device, mut context) = (None, None);
+        // SAFETY: `device` and `context` are valid places for the results.
         unsafe {
             D3D11CreateDevice(None, D3D_DRIVER_TYPE_WARP, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut device), None, Some(&mut context)).unwrap();
         }
@@ -584,12 +610,14 @@ mod tests {
         (cursor.size, cursor.visible) = (made.size, true);
         let draw = |cursor: &Cursor| -> Vec<[u8; 4]> {
             let copy = Copy::new(&device, (6, 3)).unwrap();
-            let (screen, _) = texture(&device, 6, 3, D3D11_BIND_SHADER_RESOURCE.0, Some(&SCREEN.repeat(18))).unwrap();
+            let screen = texture(&device, 6, 3, D3D11_BIND_SHADER_RESOURCE.0, Some(&SCREEN.repeat(18))).unwrap();
             let desc = D3D11_TEXTURE2D_DESC {
                 Width: 6, Height: 3, MipLevels: 1, ArraySize: 1, Format: DXGI_FORMAT_B8G8R8A8_UNORM,
                 SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, Usage: D3D11_USAGE_STAGING, CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32, ..Default::default()
             };
             let (mut back, mut map) = (None, D3D11_MAPPED_SUBRESOURCE::default());
+            // SAFETY: `Map` succeeded, so `pData` points to three rows of `RowPitch` bytes, at least 24 each. They are
+            // copied before the texture is released.
             unsafe {
                 context.CopyResource(&copy.texture, &screen);
                 cursor.draw(&context, &copy.target);

@@ -27,6 +27,7 @@ pub struct Gpu {
 impl Gpu {
     pub fn new(adapter: &IDXGIAdapter1) -> Result<Self> {
         let (mut device, mut context, mut manager, mut token) = (None, None, None, 0);
+        // SAFETY: all places for results live through the calls, and `manager` gets the device only after it was made.
         unsafe {
             D3D11CreateDevice(
                 adapter,
@@ -64,8 +65,9 @@ pub struct Encoder {
     pub name: String,
     fps: u32,
 }
-// Asynchronous transforms are free-threaded: input and output run on different threads here.
+// SAFETY: asynchronous transforms are free-threaded: input and output run on different threads here.
 unsafe impl Send for Encoder {}
+// SAFETY: as above.
 unsafe impl Sync for Encoder {}
 
 fn pair(high: u32, low: u32) -> u64 {
@@ -83,6 +85,7 @@ pub struct Shape {
 }
 
 fn video_type(subtype: &GUID, Shape { width, height, fps, .. }: Shape) -> Result<IMFMediaType> {
+    // SAFETY: Media Foundation is running (`run` in main.rs). Only calls on the object made here.
     unsafe {
         let t = MFCreateMediaType()?;
         t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
@@ -111,6 +114,7 @@ impl Encoder {
             match Self::configure(gpu, &candidate, subtype, shape) {
                 Ok(encoder) => return Ok(encoder),
                 Err(e) => {
+                    // SAFETY: a call on a live COM object, without pointers.
                     let _ = unsafe { candidate.ShutdownObject() };
                     error = e;
                 }
@@ -121,6 +125,8 @@ impl Encoder {
 
     fn configure(gpu: &Gpu, activate: &IMFActivate, subtype: GUID, shape: Shape) -> Result<Self> {
         let Shape { codec, bitrate, fps, .. } = shape;
+        // SAFETY: `text` is a valid text from `GetAllocatedString` and is freed once, after it was copied.
+        // `gpu.manager` outlives the transform, which holds its own reference to it.
         unsafe {
             let (mut text, mut len) = (PWSTR::null(), 0);
             activate.GetAllocatedString(&MFT_FRIENDLY_NAME_Attribute, &mut text, &mut len)?;
@@ -184,6 +190,8 @@ impl Encoder {
     }
 
     fn picture(&self) -> Result<(IMFSample, ID3D11Texture2D, u32)> {
+        // SAFETY: `GetResource` succeeded, so `raw` is a texture with a reference that belongs to us, and `from_raw`
+        // takes it over.
         unsafe {
             let sample = self.textures.AllocateSample()?;
             let buffer: IMFDXGIBuffer = sample.GetBufferByIndex(0)?.cast()?;
@@ -196,6 +204,7 @@ impl Encoder {
 
     /// Only after a `NeedInput` step.
     pub fn submit(&self, sample: &IMFSample, pts: i64, key: bool) -> Result<()> {
+        // SAFETY: calls on live COM objects; the value lives through the call.
         unsafe {
             sample.SetSampleTime(pts)?;
             sample.SetSampleDuration(SEC / self.fps as i64)?;
@@ -209,6 +218,7 @@ impl Encoder {
     /// Waits for the encoder. Fails after `close`.
     #[allow(non_upper_case_globals)]
     pub fn step(&self) -> Result<Step> {
+        // SAFETY: calls on live COM objects, without pointers.
         unsafe {
             let event = self.events.GetEvent(MF_EVENT_FLAG_NONE)?;
             event.GetStatus()?.ok()?;
@@ -221,6 +231,8 @@ impl Encoder {
     }
 
     fn output(&self) -> Result<Step> {
+        // SAFETY: `ProcessOutput` leaves a sample and events in `out`, or nothing. Each is taken exactly once and `out`
+        // is not used after it.
         unsafe {
             let mut out = [MFT_OUTPUT_DATA_BUFFER::default()];
             let result = self.mft.ProcessOutput(0, &mut out, &mut 0);
@@ -246,6 +258,7 @@ impl Encoder {
 
     pub fn close(&self) {
         if let Ok(shutdown) = self.mft.cast::<IMFShutdown>() {
+            // SAFETY: a call on a live COM object. Nothing is given to the encoder after this.
             let _ = unsafe { shutdown.Shutdown() };
         }
     }
@@ -283,6 +296,8 @@ pub fn playable(codec: Codec) -> bool {
     let input = MFT_REGISTER_TYPE_INFO { guidMajorType: MFMediaType_Video, guidSubtype: subtype };
     let (mut list, mut count) = (std::ptr::null_mut::<Option<IMFActivate>>(), 0);
     let flags = MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_ASYNCMFT | MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SORTANDFILTER;
+    // SAFETY: `MFTEnumEx` succeeded, so `list` has `count` objects. Each is read (and released) once, then the list
+    // itself is freed once.
     unsafe {
         if MFTEnumEx(MFT_CATEGORY_VIDEO_DECODER, flags, Some(&input), None, &mut list, &mut count).is_err() || list.is_null() {
             return false;
@@ -294,6 +309,8 @@ pub fn playable(codec: Codec) -> bool {
 }
 
 fn hardware_encoders(luid: LUID, subtype: GUID) -> Result<Vec<IMFActivate>> {
+    // SAFETY: `raw` covers exactly the bytes of `luid`, which lives through the call. `MFTEnum2` gives a list of
+    // `count` objects; each is read once, then the list is freed once.
     unsafe {
         let mut attributes = None;
         MFCreateAttributes(&mut attributes, 1)?;

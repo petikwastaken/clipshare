@@ -6,7 +6,7 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{CreateIconIndirect, HICON, ICONINFO};
 
-/// Logo shape from clipshare.tech/favicon.svg (viewBox 0 0 85 85), without the dot.
+/// Logo shape from the favicon.svg of the website (viewBox 0 0 85 85), without the dot.
 const LOGO: &str = "M56.7,70.9c0,7.8-5.7,14.2-12.8,14.2s-12.8-6.4-12.8-14.2-7-14.2-15.6-14.2S0,50.3,0,42.5s7-14.2,15.6-14.2,15.6-6.3,15.6-14.2S36.9,0,43.9,0s12.8,6.3,12.8,14.2-5.7,14.2-12.8,14.2-12.8,6.3-12.8,14.2,5.7,14.2,12.8,14.2,12.8,6.4,12.8,14.2Z";
 const DOT: (f32, f32, f32) = (70.9, 42.5, 14.2);
 const BG: u32 = 0x1d1d1b;
@@ -35,10 +35,7 @@ fn flatten(d: &str) -> Vec<(f32, f32)> {
             cmd = ch;
         } else if ch == ',' || ch == ' ' {
             flush(&mut cur, &mut nums);
-        } else if ch == '-' {
-            flush(&mut cur, &mut nums);
-            cur.push(ch);
-        } else if ch == '.' && cur.contains('.') {
+        } else if ch == '-' || (ch == '.' && cur.contains('.')) {
             flush(&mut cur, &mut nums);
             cur.push(ch);
         } else {
@@ -51,7 +48,7 @@ fn flatten(d: &str) -> Vec<(f32, f32)> {
     let mut pts = Vec::new();
     let (mut x, mut y) = (0.0f32, 0.0f32);
     let (mut cx2, mut cy2) = (0.0f32, 0.0f32); // last second control point
-    let push_curve =|pts: &mut Vec<(f32, f32)>, p0: (f32, f32), c1: (f32, f32), c2: (f32, f32), p3: (f32, f32)| {
+    let push_curve = |pts: &mut Vec<(f32, f32)>, p0: (f32, f32), c1: (f32, f32), c2: (f32, f32), p3: (f32, f32)| {
         for i in 1..=12 {
             let t = i as f32 / 12.0;
             let u = 1.0 - t;
@@ -218,6 +215,8 @@ pub fn make_icon(size: u32, dot_rgb: u32, recording: bool) -> HICON {
     if recording {
         add_rec_dot(&mut pixels, size);
     }
+    // SAFETY: zeros are a valid BITMAPINFO. `CreateDIBSection` gives `size * size` pixels of four bytes, as many as
+    // `pixels` has. The bitmaps are deleted once, the icon has its own copy.
     unsafe {
         let mut bi: BITMAPINFO = std::mem::zeroed();
         bi.bmiHeader = BITMAPINFOHEADER {

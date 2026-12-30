@@ -5,6 +5,7 @@
 //!  - size and fps bisected over the same list, the best setting that fits wins,
 //!  - one shared palette (median cut), unchanged pixels transparent, frames
 //!    cropped to the changed area, "lossy" LZW (a near colour may extend a match).
+//!
 //! Only the frame source differs: ffmpeg decodes and scales instead of a canvas.
 
 use std::path::Path;

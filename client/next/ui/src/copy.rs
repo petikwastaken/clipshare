@@ -140,6 +140,8 @@ fn ffmpeg() -> Command {
 /// The converter ends with the window.
 fn tie(child: &std::process::Child) {
     static JOB: OnceLock<usize> = OnceLock::new();
+    // SAFETY: zeros are a valid JOBOBJECT_EXTENDED_LIMIT_INFORMATION, and its real size is passed. The job is never
+    // closed on purpose: it ends its programs when the window ends.
     let job = *JOB.get_or_init(|| unsafe {
         let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
         let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
@@ -147,6 +149,7 @@ fn tie(child: &std::process::Child) {
         SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info as *const _ as _, std::mem::size_of_val(&info) as u32);
         job as usize
     });
+    // SAFETY: the job is never closed, and `child` keeps its handle open.
     unsafe { AssignProcessToJobObject(job as _, child.as_raw_handle() as _) };
 }
 
@@ -214,7 +217,7 @@ fn file_name(name: &str) -> String {
 }
 
 fn folder() -> PathBuf {
-    crate::env_dir("LOCALAPPDATA").join("Clipshare Next").join("copies")
+    crate::data_dir().join("copies")
 }
 
 /// Copies older than a day go away, and the oldest ones while all together take more than `MAX_COPIES`.
@@ -321,6 +324,9 @@ fn to_clipboard(owner: isize, file: &Path) -> bool {
     use std::os::windows::ffi::OsStrExt;
     const CF_HDROP: u32 = 15;
     let path: Vec<u16> = file.as_os_str().encode_wide().chain([0, 0]).collect();
+    // SAFETY: the memory has room for the header and the whole path, and `at` is checked before anything is written
+    // there. It belongs to Windows after `SetClipboardData` succeeds, otherwise it is freed here. The clipboard is
+    // closed on every way out.
     unsafe {
         // Another program can have it open for a moment.
         if !(0..20).any(|n| OpenClipboard(owner as HWND) != 0 || { std::thread::sleep(Duration::from_millis(n * 5)); false }) {

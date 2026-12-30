@@ -1,4 +1,4 @@
-//! Device token in Windows Credential Manager, one entry per server.
+//! The session keys in Windows Credential Manager, one entry for each party (its server).
 
 use windows_sys::Win32::Security::Credentials::{
     CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_PERSIST_LOCAL_MACHINE,
@@ -21,9 +21,11 @@ pub fn load_from(app: &str, api_base: &str) -> Option<String> {
 }
 
 fn read(t: Vec<u16>) -> Option<String> {
+    // SAFETY: `CredReadW` succeeded, so `cred` is a valid credential and its blob has `CredentialBlobSize` bytes. It is
+    // copied and then freed once.
     unsafe {
         let mut cred: *mut CREDENTIALW = std::ptr::null_mut();
-        if CredReadW(t.as_ptr(), CRED_TYPE_GENERIC, 0, &mut cred) == 0 || cred.is_null() {
+        if CredReadW(t.as_ptr(), CRED_TYPE_GENERIC, 0, &mut cred) == 0 || cred.is_null() || (*cred).CredentialBlob.is_null() {
             return None;
         }
         let c = &*cred;
@@ -38,6 +40,8 @@ pub fn store(api_base: &str, token: &str) -> bool {
     let mut t = target(api_base);
     let mut user = w("clipshare-client");
     let mut blob = token.as_bytes().to_vec();
+    // SAFETY: zeros are a valid CREDENTIALW. The texts end with zero, and they and `blob` live through the call, which
+    // copies them.
     unsafe {
         let mut cred: CREDENTIALW = std::mem::zeroed();
         cred.Type = CRED_TYPE_GENERIC;
@@ -52,6 +56,7 @@ pub fn store(api_base: &str, token: &str) -> bool {
 
 pub fn delete(api_base: &str) {
     let t = target(api_base);
+    // SAFETY: the text ends with zero and lives through the call.
     unsafe {
         CredDeleteW(t.as_ptr(), CRED_TYPE_GENERIC, 0);
     }

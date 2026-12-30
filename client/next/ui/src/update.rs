@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use tauri::Emitter;
 
-use crate::{env_dir, t};
+use crate::{data_dir, t};
 
 const API: &str = "https://api.github.com";
 const FILES: &str = "https://github.com/petikwastaken/clipshare/releases/download/";
@@ -94,7 +94,7 @@ pub async fn update_install(app: tauri::AppHandle) -> Result<(), String> {
         if data.len() as u64 != r.size || sha256(&data) != r.sha256 {
             return Err(t("update.damaged").to_string());
         }
-        let dir = env_dir("LOCALAPPDATA").join("Clipshare Next").join("update");
+        let dir = data_dir().join("update");
         std::fs::create_dir_all(&dir).map_err(|e| fail(e.to_string()))?;
         // Installers of the versions before.
         std::fs::read_dir(&dir).into_iter().flatten().flatten().for_each(|f| drop(std::fs::remove_file(f.path())));
@@ -109,6 +109,7 @@ pub async fn update_install(app: tauri::AppHandle) -> Result<(), String> {
 fn sha256(data: &[u8]) -> String {
     use windows_sys::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE};
     let mut out = [0u8; 32];
+    // SAFETY: both buffers have the lengths that are passed, and a SHA-256 is always 32 bytes.
     let status = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, std::ptr::null(), 0, data.as_ptr(), data.len() as u32, out.as_mut_ptr(), 32) };
     if status != 0 {
         return String::new();

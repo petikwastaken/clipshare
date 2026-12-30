@@ -1,4 +1,4 @@
-//! AV1 conversion before upload (client/docs/prevod-videa.md) and GIF thumbnail through ffmpeg.exe (next to clipshare.exe, or on PATH).
+//! AV1 conversion before upload (client/docs/prevod-videa.md) and GIF thumbnail through ffmpeg.exe (next to clipshare-next.exe, or on PATH).
 //! Runs only on the upload thread after the game ended, at idle priority, so a
 //! game started meanwhile still gets the CPU first.
 
@@ -57,6 +57,8 @@ pub fn base_cmd() -> Command {
 /// closing it), so no converter keeps running or holds a file without the daemon.
 fn job() -> usize {
     static JOB: OnceLock<usize> = OnceLock::new();
+    // SAFETY: zeros are a valid JOBOBJECT_EXTENDED_LIMIT_INFORMATION, and its real size is passed. The job is never
+    // closed on purpose: it ends its programs when this one ends.
     *JOB.get_or_init(|| unsafe {
         let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
         if job.is_null() {
@@ -79,6 +81,7 @@ pub fn spawn(c: &mut Command) -> std::io::Result<Child> {
     let child = c.spawn()?;
     let job = job();
     if job != 0 {
+        // SAFETY: the job is never closed, and `child` keeps its handle open.
         unsafe { AssignProcessToJobObject(job as _, child.as_raw_handle() as _) };
     }
     Ok(child)
@@ -247,6 +250,7 @@ pub enum Converted {
 /// - check the output (ffmpeg exit 0, readable, duration within 0.5 s); when that
 ///   fails or the bitrate is far over the cap, try the next encoder,
 /// - the output must be at most 80 % of the original, otherwise the original goes.
+///
 /// Sound as `sound_args` says, metadata kept, `+faststart`.
 pub fn convert(input: &Path, id: &str, encoders: &[String], range: Option<(f64, f64)>, sound: Option<&Volumes>, progress: &dyn Fn(u8)) -> Converted {
     let Some(mut src) = probe(input) else {
@@ -435,7 +439,7 @@ pub fn cleanup(keep: &[PathBuf]) {
     let Ok(entries) = std::fs::read_dir(work_dir()) else { return };
     for e in entries.flatten() {
         let p = e.path();
-        if !keep.iter().any(|k| *k == p) {
+        if !keep.contains(&p) {
             let _ = std::fs::remove_file(p);
         }
     }
@@ -479,6 +483,7 @@ mod tests {
     fn children_run_in_the_job() {
         let mut child = spawn(Command::new("ping").args(["-n", "30", "127.0.0.1"]).stdout(Stdio::null()).creation_flags(CREATE_NO_WINDOW)).unwrap();
         let mut inside = 0;
+        // SAFETY: both handles are open, and `inside` is a valid place for the result.
         let ok = unsafe { windows_sys::Win32::System::JobObjects::IsProcessInJob(child.as_raw_handle() as _, job() as _, &mut inside) };
         let _ = child.kill();
         assert!(ok != 0 && inside != 0);

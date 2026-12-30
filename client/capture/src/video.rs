@@ -60,7 +60,9 @@ pub struct Monitor {
     /// Refresh rate.
     pub hz: u32,
 }
+// SAFETY: the handle of a monitor is only a number for Windows, any thread may use it.
 unsafe impl Send for Monitor {}
+// SAFETY: as above, and nothing changes in it.
 unsafe impl Sync for Monitor {}
 
 /// Windows cuts 59.94 and 143.86 Hz to 59 and 143. 0 and 1 mean "the default one of the card".
@@ -79,6 +81,8 @@ fn text(wide: &[u16]) -> String {
 /// (`\\\\.\\DISPLAY1`, id, name) of what is on. Only the first one when two show the same picture.
 fn names() -> Vec<(String, String, String)> {
     let header = |kind, size: usize, adapter, id| DISPLAYCONFIG_DEVICE_INFO_HEADER { r#type: kind, size: size as u32, adapterId: adapter, id };
+    // SAFETY: both lists have the lengths that are passed with them. The headers say the real size of the structures
+    // they start, and all live through the calls.
     unsafe {
         let (mut paths, mut modes) = (0, 0);
         if GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut paths, &mut modes).is_err() {
@@ -116,6 +120,8 @@ pub fn monitors() -> Vec<Monitor> {
     unsafe extern "system" fn add(handle: HMONITOR, _: HDC, _: *mut RECT, list: LPARAM) -> windows::core::BOOL {
         let mut info = MONITORINFOEXW::default();
         info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+        // SAFETY: Windows passes a valid monitor. The structures have their sizes filled in. `list` is the `Vec` that
+        // `monitors` passes below, and nobody else uses it during the call.
         unsafe {
             if GetMonitorInfoW(handle, &mut info as *mut _ as *mut MONITORINFO).as_bool() {
                 let r = info.monitorInfo.rcMonitor;
@@ -132,6 +138,7 @@ pub fn monitors() -> Vec<Monitor> {
         true.into()
     }
     let mut list: Vec<Monitor> = Vec::new();
+    // SAFETY: `EnumDisplayMonitors` calls `add` only before it returns, so `list` is alive all the time.
     let _ = unsafe { EnumDisplayMonitors(None, None, Some(add), LPARAM(&mut list as *mut _ as isize)) };
     let names = names();
     for m in &mut list {
@@ -151,7 +158,9 @@ pub struct Choice {
     pub fps: u32,
     max_height: Option<u32>,
 }
+// SAFETY: the graphics adapter in it is free-threaded (DXGI).
 unsafe impl Send for Choice {}
+// SAFETY: as above, and nothing changes in it.
 unsafe impl Sync for Choice {}
 
 /// Size of the picture in the clip: the screen, or smaller when the user chose fewer lines. Encoders need even numbers.
@@ -209,6 +218,7 @@ impl Want {
 /// Graphics cards, the one that drives the monitor first: other ones need a copy between cards.
 fn adapters(monitor: &Monitor) -> windows::core::Result<Vec<IDXGIAdapter1>> {
     let mut adapters = Vec::new();
+    // SAFETY: calls on live COM objects; the descriptions come back by value.
     unsafe {
         let factory: IDXGIFactory1 = CreateDXGIFactory1()?;
         for i in 0.. {
@@ -249,6 +259,7 @@ pub fn choose(monitor: &Monitor, want: Want) -> Result<Choice, Vec<String>> {
                         return Ok(Choice { adapter: adapter.clone(), codec, encoder, bitrate: shape.bitrate, fps: shape.fps, max_height: want.height })
                     }
                     Err(e) => {
+                        // SAFETY: a call on a live COM object; the description comes back by value.
                         let card = unsafe { adapter.GetDesc1() }.map(|d| String::from_utf16_lossy(&d.Description)).unwrap_or_default();
                         reasons.push(format!("{}, {}: {}", card.trim_end_matches('\0'), codec.name(), e));
                     }
@@ -274,6 +285,8 @@ struct Converter {
 
 impl Converter {
     fn new(gpu: &Gpu, (width, height): (u32, u32), out: Shape) -> windows::core::Result<Self> {
+        // SAFETY: calls on live COM objects; the descriptions live through the calls and the places for results are
+        // valid.
         unsafe {
             let device: ID3D11VideoDevice = gpu.device.cast()?;
             let context: ID3D11VideoContext = gpu.context.cast()?;
@@ -308,6 +321,8 @@ impl Converter {
             out_desc.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2DARRAY;
             out_desc.Anonymous.Texture2DArray = D3D11_TEX2D_ARRAY_VPOV { MipSlice: 0, FirstArraySlice: slice, ArraySize: 1 };
         }
+        // SAFETY: both textures belong to this device. The view in `stream` is released exactly once, after the call
+        // that uses it.
         unsafe {
             self.device.CreateVideoProcessorInputView(from, &self.list, &in_desc, Some(&mut input))?;
             self.device.CreateVideoProcessorOutputView(to, &self.list, &out_desc, Some(&mut output))?;
@@ -323,6 +338,7 @@ impl Converter {
 /// `key_now` asks for a key frame: the next clip can then start right where the saved one ended.
 /// `dda`: which way to take the screen, see `screen.rs`.
 pub fn record(choice: &Choice, monitor: HMONITOR, dda: bool, buffer: &Buffer, key_now: &AtomicBool, stats: &Stats, stop: &Event) -> Res<()> {
+    // SAFETY: the pseudo handle of the current thread is always valid.
     let _ = unsafe { SetThreadPriority(windows::Win32::System::Threading::GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
     let gpu = Gpu::new(&choice.adapter)?;
     let mut screen = crate::screen::open(&gpu, monitor, SEC / choice.fps as i64, dda)?;
@@ -392,6 +408,7 @@ fn feed(
     loop {
         let [arrived, closed, tick] = screen.events();
         let handles = [stop.0, broken.0, closed, arrived, timer.0, tick];
+        // SAFETY: all handles are open: their owners live longer than this loop.
         let woke = unsafe { WaitForMultipleObjects(&handles, false, INFINITE) }.0 - WAIT_OBJECT_0.0;
         match woke {
             0 => return Ok(true),

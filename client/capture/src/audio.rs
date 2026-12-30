@@ -243,6 +243,8 @@ type Processes = HashMap<u32, (u32, String)>;
 
 fn processes() -> Processes {
     let mut found = Processes::new();
+    // SAFETY: `p` is a valid PROCESSENTRY32W with its size filled in. The snapshot handle is open until the CloseHandle
+    // at the end.
     unsafe {
         let Ok(list) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return found };
         let mut p = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
@@ -325,6 +327,8 @@ fn process_client(pid: u32, only: bool) -> Result<IAudioClient> {
     });
     let done = Arc::new((Mutex::new(false), Condvar::new()));
     let handler: IActivateAudioInterfaceCompletionHandler = Opened(done.clone()).into();
+    // SAFETY: `options` and the `params` it points to live until the end of this function, which waits for the result.
+    // The handler is kept alive by its own reference count.
     unsafe {
         let operation = ActivateAudioInterfaceAsync(VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, &IAudioClient::IID, Some(&*options), &handler)?;
         let (ready, wait) = done.1.wait_timeout_while(done.0.lock().unwrap(), Duration::from_secs(2), |ready| !*ready).unwrap();
@@ -348,7 +352,7 @@ struct Tap {
     capture: IAudioCaptureClient,
     packets: Arc<Packets>,
 }
-// Made in the multithreaded apartment, so any of its threads can use it.
+// SAFETY: made in the multithreaded apartment, so any of its threads can use it.
 unsafe impl Send for Tap {}
 
 struct Catcher {
@@ -362,6 +366,8 @@ const MAX_WAITING: usize = 1000;
 fn catcher() -> Result<&'static Catcher> {
     static CATCHER: OnceLock<Option<Catcher>> = OnceLock::new();
     let found = CATCHER.get_or_init(|| {
+        // SAFETY: COM is started on this thread before its first use. The catcher and its event live as long as the
+        // loop, and `taps` keeps the devices alive while they are read.
         let work = || unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             let _ = AvSetMmThreadCharacteristicsW(w!("Pro Audio"), &mut 0);
@@ -388,6 +394,8 @@ fn catcher() -> Result<&'static Catcher> {
 
 /// Takes all that waits in a device: the time of its first sample (when it is known) and the samples. Not silence.
 fn read_packets(capture: &IAudioCaptureClient, mut packet: impl FnMut(Option<i64>, &[Frame])) -> Result<()> {
+    // SAFETY: `GetBuffer` succeeded, so `data` points to `count` frames in the format of `start` (two f32, the same as
+    // `Frame`). They stay valid until `ReleaseBuffer`, and the slice is not used after it.
     unsafe {
         while capture.GetNextPacketSize()? > 0 {
             let (mut data, mut count, mut flags, mut time) = (std::ptr::null_mut(), 0, 0, 0);
@@ -430,6 +438,8 @@ impl Source {
             Kind::Rest(pid) => Self::programs(pid, false)?,
             // All but this recorder, which plays only the sound after a clip. Older Windows (by the documentation all
             // Windows 10 at home) give only what goes to the default output, as loud as it is there.
+            // SAFETY: COM is running on this thread (`record` or `levels` made `devices` here). Only calls on live COM
+            // objects.
             Kind::Everything => Self::programs(std::process::id(), false).or_else(|_| unsafe {
                 let output = devices.GetDefaultAudioEndpoint(eRender, eConsole)?;
                 // Headphones that change the volume by themselves get the sound without it.
@@ -438,6 +448,8 @@ impl Source {
                 Self::device(output.Activate(CLSCTX_ALL, None)?, AUDCLNT_STREAMFLAGS_LOOPBACK, volume)
             })?,
             // The chosen microphone may be unplugged: then the default one.
+            // SAFETY: COM is running on this thread (`record` or `levels` made `devices` here). Only calls on live COM
+            // objects.
             Kind::Microphone => unsafe {
                 let client = device.and_then(|id| devices.GetDevice(&HSTRING::from(id)).and_then(|d| d.Activate(CLSCTX_ALL, None)).ok());
                 Self::device(client.map_or_else(|| devices.GetDefaultAudioEndpoint(eCapture, eConsole)?.Activate(CLSCTX_ALL, None), Ok)?, 0, None)?
@@ -456,6 +468,8 @@ impl Source {
             wBitsPerSample: 32,
             cbSize: 0,
         };
+        // SAFETY: `format` lives through `Initialize`, which copies it. The event, when there is one, belongs to the
+        // catcher, which lives until the program ends.
         unsafe {
             client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, SEC, 0, &format, None)?;
             if let Some(ready) = ready {
@@ -491,6 +505,7 @@ impl Source {
         match &self.input {
             Input::Device(_, capture, None) => read_packets(capture, give),
             Input::Device(_, capture, Some(volume)) => {
+                // SAFETY: a call on a live COM object, without pointers.
                 let gain = without_volume(unsafe { volume.GetMasterVolumeLevel() }.unwrap_or(0.0));
                 read_packets(capture, |at, frames| give(at, &frames.iter().map(|f| f.map(|v| v * gain)).collect::<Vec<_>>()))
             }
@@ -515,8 +530,12 @@ fn sync(devices: &IMMDeviceEnumerator, sources: &mut Vec<Source>, want: &[Want],
         }
         match Source::open(devices, w, device) {
             Ok(source) => sources.push(source),
-            Err(e) if w.kind == Kind::Microphone => println!("Mikrofon není dostupný, v klipu chybí: {}", e.message()),
-            Err(e) if w.kind == Kind::Everything => println!("Zvuk počítače není dostupný, v klipu chybí: {}", e.message()),
+            Err(e) if matches!(w.kind, Kind::Microphone | Kind::Everything) => {
+                let (what, name) = if w.kind == Kind::Microphone { ("microphone", "Mikrofon") } else { ("computer", "Zvuk počítače") };
+                crate::say("audio_missing", &[("what", crate::q(what)), ("detail", crate::q(&e.message()))], || {
+                    format!("{name} není dostupný, v klipu chybí: {}", e.message())
+                });
+            }
             // The program has just ended, or Windows is too old for it.
             Err(_) => return false,
         }
@@ -550,6 +569,8 @@ pub struct Microphone {
 
 pub fn microphones() -> Result<Vec<Microphone>> {
     let name_key = PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0), pid: 14 };
+    // SAFETY: COM is started by the caller (`start_media`). `id` is a valid text from `GetId` and is freed once, after
+    // it was copied.
     unsafe {
         let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
         let id_of = |d: &IMMDevice| -> Result<String> {
@@ -580,6 +601,7 @@ pub struct Levels {
 
 /// The moving bars of the mixer in the window: calls `show` until it returns false.
 pub fn levels(device: Option<String>, mut show: impl FnMut(Levels) -> bool) -> Result<()> {
+    // SAFETY: COM is started by the caller (`start_media`).
     let devices: IMMDeviceEnumerator = unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)? };
     // Discord apart from the rest, as the mixer shows it.
     let want = wanted(&Mix { voice: 0, ..Mix::default() }, None, voice_app(&processes()), &[]);
@@ -607,6 +629,7 @@ pub fn levels(device: Option<String>, mut show: impl FnMut(Levels) -> bool) -> R
 impl Drop for Source {
     fn drop(&mut self) {
         let stop = |client: &IAudioClient| {
+            // SAFETY: a call on a live COM object, without pointers.
             let _ = unsafe { client.Stop() };
         };
         match &self.input {
@@ -634,6 +657,8 @@ struct Aac {
 
 impl Aac {
     fn new() -> Result<Self> {
+        // SAFETY: COM and Media Foundation are started by the caller. Only calls on objects made here; the types live
+        // through the calls.
         unsafe {
             let mft: IMFTransform = CoCreateInstance(&AACMFTEncoder, None, CLSCTX_INPROC_SERVER)?;
             let kind = |subtype| -> Result<IMFMediaType> {
@@ -654,6 +679,8 @@ impl Aac {
     }
 
     fn encode(&mut self, pcm: &[i16], mut packet: impl FnMut(&[u8])) -> Result<()> {
+        // SAFETY: `Lock` gives at least `bytes` writable bytes, as many as `pcm` has, and the two do not overlap. `to`
+        // is not used after `Unlock`.
         unsafe {
             let bytes = size_of_val(pcm) as u32;
             let buffer = MFCreateMemoryBuffer(bytes)?;
@@ -766,6 +793,7 @@ impl IMMNotificationClient_Impl for DeviceWatch_Impl {
         if state == DEVICE_STATE_ACTIVE {
             // The chosen microphone is back: until now the default one was recorded instead of it.
             let chosen = shared().mix.lock().unwrap().device.clone();
+            // SAFETY: Windows passes a text ended by zero that is valid during this callback.
             let back = chosen.is_some_and(|c| unsafe { id.to_string() }.is_ok_and(|i| i == c));
             if back { &self.changed } else { &self.look }.set();
         }
@@ -808,11 +836,14 @@ impl Sessions {
     fn playing(&self) -> Vec<u32> {
         let mut out = Vec::new();
         let read = |list: &IAudioSessionEnumerator, i: i32| -> Result<Option<u32>> {
+            // SAFETY: calls on live COM objects, without pointers.
             unsafe {
                 let session: IAudioSessionControl2 = list.GetSession(i)?.cast()?;
-                Ok(Some(session.GetProcessId()?).filter(|_| session.GetState() != Ok(AudioSessionStateExpired)))
+                let pid = session.GetProcessId()?;
+                Ok((session.GetState() != Ok(AudioSessionStateExpired)).then_some(pid))
             }
         };
+        // SAFETY: calls on live COM objects, without pointers.
         unsafe {
             let Ok(list) = self.0.GetSessionEnumerator() else { return out };
             for i in 0..list.GetCount().unwrap_or(0) {
@@ -828,6 +859,8 @@ impl Sessions {
     }
 
     fn watch(devices: &IMMDeviceEnumerator, signal: &Arc<Event>) -> Result<Self> {
+        // SAFETY: COM is running on this thread (`record` made `devices` here). `watch` is kept alive by its own
+        // reference count until `drop`.
         unsafe {
             let manager: IAudioSessionManager2 = devices.GetDefaultAudioEndpoint(eRender, eConsole)?.Activate(CLSCTX_ALL, None)?;
             let watch: IAudioSessionNotification = SessionWatch(signal.clone()).into();
@@ -840,6 +873,7 @@ impl Sessions {
 
 impl Drop for Sessions {
     fn drop(&mut self) {
+        // SAFETY: `self.1` is the same object that `watch` registered, and both are still alive.
         let _ = unsafe { self.0.UnregisterSessionNotification(&self.1) };
     }
 }
@@ -852,11 +886,14 @@ fn reopen(tries: usize) -> Option<Duration> {
 
 /// Runs until `stop`. A missing device means silence, never an error. The mix is set with `set_mix`.
 pub fn record(buffer: &Buffer, stop: &Event) -> Result<()> {
+    // SAFETY: the pseudo handle of the current thread is always valid.
     let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
+    // SAFETY: COM is started in `run` for the whole process (multithreaded apartment).
     let devices: IMMDeviceEnumerator = unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)? };
     let changed = Arc::new(Event::new(false)?);
     let played = Arc::new(Event::new(false)?);
     let watch: IMMNotificationClient = DeviceWatch { changed: changed.clone(), look: played.clone() }.into();
+    // SAFETY: `watch` lives until it is unregistered at the end of this function.
     unsafe { devices.RegisterEndpointNotificationCallback(&watch)? };
 
     let mut mix = shared().mix.lock().unwrap().clone();
@@ -893,6 +930,7 @@ pub fn record(buffer: &Buffer, stop: &Event) -> Result<()> {
                 told = Some(playing);
             }
         }
+        // SAFETY: all four events are open: they are owned by this function, its caller or `shared()`.
         let woke = unsafe { WaitForMultipleObjects(&[stop.0, changed.0, shared().changed.0, played.0], false, TICK_MS) };
         let mut close: fn(&Source) -> bool = |_| false;
         look = match woke.0 - WAIT_OBJECT_0.0 {
@@ -963,12 +1001,13 @@ pub fn record(buffer: &Buffer, stop: &Event) -> Result<()> {
                 lane.step(buffer, &mut failed)?;
             }
             if let (Some(e), false) = (failed, reported) {
-                println!("Zvuk se nepodařilo zapsat do bufferu: {e}");
+                crate::say("audio_not_stored", &[("detail", crate::q(&e.to_string()))], || format!("Zvuk se nepodařilo zapsat do bufferu: {e}"));
                 reported = true;
             }
         }
     }
     drop(sessions);
+    // SAFETY: `watch` is the same object that was registered above, and it is still alive.
     let _ = unsafe { devices.UnregisterEndpointNotificationCallback(&watch) };
     Ok(())
 }
@@ -1087,6 +1126,7 @@ mod tests {
     /// The encoder rests in silence and comes back: every block has one packet, in order, and the sound is where it was.
     #[test]
     fn silence_costs_nothing_and_keeps_the_time() {
+        // SAFETY: starting COM and Media Foundation has no conditions, and it is done once for this test.
         unsafe {
             CoInitializeEx(None, COINIT_MULTITHREADED).unwrap();
             MFStartup(MF_VERSION, MFSTARTUP_LITE).unwrap();
@@ -1119,12 +1159,14 @@ mod tests {
     #[test]
     #[ignore]
     fn one_program_apart_from_the_rest() {
+        // SAFETY: starting COM has no conditions.
         unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).unwrap() };
         let path = std::env::temp_dir().join("clipshare-tone.wav");
         let tone: Vec<i16> = (0..96_000).map(|i| ((i as f32 * 0.06).sin() * 1000.0) as i16).collect();
         std::fs::write(&path, crate::sound::wav(&tone, 48_000, 1)).unwrap();
         let play = format!("(New-Object Media.SoundPlayer '{}').PlaySync()", path.display());
         let mut player = std::process::Command::new("powershell").args(["-NoProfile", "-Command", &play]).spawn().unwrap();
+        // SAFETY: COM was started above on this thread.
         let devices: IMMDeviceEnumerator = unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).unwrap() };
         let mut voice = Source::open(&devices, Want { kind: Kind::Only(player.id()), track: Track::Voice, mix: false }, None).unwrap();
         let mut rest = Source::open(&devices, Want { kind: Kind::Rest(player.id()), track: Track::Other, mix: false }, None).unwrap();

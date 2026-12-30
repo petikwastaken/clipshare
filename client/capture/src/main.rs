@@ -1,9 +1,9 @@
 //! Recorder (docs/recorder.md): the whole screen goes to a short buffer all the time, a key press saves the
 //! last seconds as MP4. No window, no network.
 //! Two ways to run it:
-//! - by hand from a console (trial recorder): Czech texts printed for a person,
-//! - `--ipc` from the Clipshare Next daemon (docs/recorder.md, part 15): JSON lines on stdout with codes instead of
-//!   texts (the daemon has them in `lang/`), commands on stdin (`read_commands`; closed stdin = quit).
+//! - by hand from a console, to try and to measure it: Czech texts printed for a person,
+//! - `--ipc` from the Clipshare daemon (docs/recorder.md, part 15): JSON lines on stdout with codes instead of
+//!   texts (the window has them in `lang/`), commands on stdin (`read_commands`; closed stdin = quit).
 
 mod audio;
 mod buffer;
@@ -36,7 +36,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotK
 use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
 use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, PostThreadMessageW, MSG, WM_APP, WM_HOTKEY, WM_QUIT};
 
-const HELP: &str = "Clipshare Capture, zkušební recorder
+const HELP: &str = "Clipshare Capture, nahrávání obrazovky pro Clipshare Client
 
 Nahrává celou obrazovku do krátkého bufferu. Klávesa uloží posledních 30 sekund jako MP4.
 
@@ -59,7 +59,7 @@ Nahrává celou obrazovku do krátkého bufferu. Klávesa uloží posledních 30
                     (zamíchaný), off, nebo cesta k vlastnímu (nejvýš 5 s)
   --party-sound party    zvuk party clipu
   --volume 100      hlasitost zvuku v procentech
-  --ipc             řízení z Clipshare Next (JSON řádky na stdin a stdout)
+  --ipc             řízení z Clipshare Client (příkazy na stdin, JSON řádky na stdout)
   --capture dda     jak brát obraz: dda (Windows 10) nebo wgc (Windows 11), jinak se vybere samo
   --probe           vypsat kodeky, které grafika opravdu umí, obrazovku a mikrofony, a skončit
   --levels          průběžně vypisovat, jak hlasitý je počítač, Discord a mikrofon (konec: zavřený stdin)
@@ -249,12 +249,14 @@ fn parse_key(text: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {
 
 fn register(slot: Slot, text: &str) -> Result<String, Fail> {
     let (modifiers, key) = parse_key(text).ok_or(fail("key_unknown", format!("Klávesu {text} neznám. Zkus třeba F8 nebo Ctrl+F8.")))?;
+    // SAFETY: no pointers. Called only from the main thread, which gets the messages of the key.
     unsafe { RegisterHotKey(None, slot as i32, modifiers, key) }
         .map_err(|_| fail("key_taken", format!("Klávesu {text} už používá jiný program. Vyber jinou, třeba --key F9.")))?;
     Ok(text.to_string())
 }
 
 fn unregister(slot: Slot) {
+    // SAFETY: no pointers. Called only from the main thread, the one that registered the key.
     let _ = unsafe { UnregisterHotKey(None, slot as i32) };
 }
 
@@ -492,6 +494,7 @@ fn record_video(choice: &Choice, wanted: &str, dda: bool, buffer: &Buffer, key_n
 static MAIN_THREAD: AtomicU32 = AtomicU32::new(0);
 
 fn post(message: u32, value: usize) {
+    // SAFETY: no pointers in the message. When the thread is gone, the call only fails.
     let _ = unsafe { PostThreadMessageW(MAIN_THREAD.load(Relaxed), message, WPARAM(value), LPARAM(0)) };
 }
 
@@ -503,8 +506,8 @@ unsafe extern "system" fn on_console_event(_: u32) -> BOOL {
 /// `--ipc`: commands from the daemon, one per line. A closed stdin (the daemon is gone) ends the recorder.
 /// All but `quit` change or save something while the buffer stays:
 /// `save [slot]`, `release`, `key <slot> [key]`, `sound <clip|party> <volume> <name>`, `mix 100,100,100`,
-/// `mic off`, `mic default`, `mic <device id>`, `game <pid>`, `game` (none runs), `screens` (a monitor was added,
-/// removed or changed: answered by `monitor_changed` when another one should be recorded now).
+/// `mic off`, `mic default`, `mic <device id>`, `tracks on|off`, `game <pid>`, `game` (none runs), `screens` (a monitor
+/// was added, removed or changed: answered by `monitor_changed` when another one should be recorded now).
 fn read_commands() {
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };
@@ -547,7 +550,70 @@ fn request_key(request: KeyRequest) {
     post(WM_KEY, 0);
 }
 
+/// It records: how, and which key saves a clip.
+fn say_ready(options: &Options, monitor: &Monitor, choice: &Choice, key: &str) {
+    say(
+        "ready",
+        &[
+            ("key", q(key)),
+            ("moved", moved(options.key.as_deref(), key).to_string()),
+            ("codec", q(choice.codec.name())),
+            ("codec_id", q(&codec_id(choice.codec))),
+            ("fps", choice.fps.to_string()),
+            ("encoder", q(&choice.encoder)),
+            ("width", monitor.width.to_string()),
+            ("height", monitor.height.to_string()),
+            ("bitrate", choice.bitrate.to_string()),
+            ("microphone", options.mix.use_microphone.to_string()),
+        ],
+        || {
+            let moved = if moved(options.key.as_deref(), key) {
+                format!("{} už používá jiný program, klip proto uložíš klávesou {key}.\n", DEFAULT_KEYS[0])
+            } else {
+                String::new()
+            };
+            format!(
+                "{moved}Nahrávám obrazovku {}×{}, {} FPS, {}, {} Mbit/s ({}).\nZvuk: počítač{}.\n{} uloží posledních {} s do {}. Konec: Ctrl+C.",
+                monitor.width,
+                monitor.height,
+                choice.fps,
+                choice.codec.name(),
+                choice.bitrate / 1_000_000,
+                choice.encoder,
+                if options.mix.use_microphone { " a mikrofon" } else { ", bez mikrofonu" },
+                key,
+                options.len,
+                options.out.display()
+            )
+        },
+    );
+}
+
+/// How it went: how many frames of a moving picture are in the clips.
+fn say_stopped(choice: &Choice, stats: &Stats, seconds: f64) {
+    let get = |n: &std::sync::atomic::AtomicU64| n.load(Relaxed) as f64;
+    let (moving, not_sent, late) = (get(&stats.moving).max(1.0), get(&stats.not_sent), get(&stats.late));
+    let fps = choice.fps as f64;
+    let missing = (not_sent + late) / moving;
+    say(
+        "stopped",
+        &[("seconds", (seconds as u64).to_string()), ("fps", format!("{:.1}", fps * (1.0 - missing))), ("of", fps.to_string())],
+        || {
+            format!(
+                "Konec. Nahrávalo se {} s, průměr {} Mbit/s.\nKdyž se obraz hýbal, měl klip {} FPS z {fps}. Chybělo {} % snímků: {} nedodala hra nebo Windows, {} nestihl recorder.",
+                seconds as u64,
+                comma(get(&stats.bytes) * 8.0 / seconds / 1e6, 1),
+                comma(fps * (1.0 - missing), 1),
+                comma(missing * 100.0, 1),
+                not_sent,
+                late,
+            )
+        },
+    );
+}
+
 fn run(options: Options) -> Result<(), Fail> {
+    // SAFETY: called once on the main thread. `on_console_event` is a function, so it never goes away.
     unsafe {
         CoInitializeEx(None, COINIT_MULTITHREADED).ok().map_err(|e| fail("com", e.message()))?;
         MFStartup(MF_VERSION, MFSTARTUP_LITE)
@@ -595,42 +661,7 @@ fn run(options: Options) -> Result<(), Fail> {
     let broken = AtomicBool::new(false);
     remove_unfinished(&options.out);
 
-    say(
-        "ready",
-        &[
-            ("key", q(&key)),
-            ("moved", moved(options.key.as_deref(), &key).to_string()),
-            ("codec", q(choice.codec.name())),
-            ("codec_id", q(&codec_id(choice.codec))),
-            ("fps", choice.fps.to_string()),
-            ("encoder", q(&choice.encoder)),
-            ("width", monitor.width.to_string()),
-            ("height", monitor.height.to_string()),
-            ("bitrate", choice.bitrate.to_string()),
-            ("microphone", options.mix.use_microphone.to_string()),
-        ],
-        || {
-            let moved = if moved(options.key.as_deref(), &key) {
-                format!("{} už používá jiný program, klip proto uložíš klávesou {key}.\n", DEFAULT_KEYS[0])
-            } else {
-                String::new()
-            };
-            format!(
-                "{moved}Nahrávám obrazovku {}×{}, {} FPS, {}, {} Mbit/s ({}).\nZvuk: počítač{}.\n{} uloží posledních {} s do {}. Konec: Ctrl+C.",
-                monitor.width,
-                monitor.height,
-                choice.fps,
-                choice.codec.name(),
-                choice.bitrate / 1_000_000,
-                choice.encoder,
-                if options.mix.use_microphone { " a mikrofon" } else { ", bez mikrofonu" },
-                key,
-                options.len,
-                options.out.display()
-            )
-        },
-    );
-
+    say_ready(&options, monitor, &choice, &key);
     for (slot, key) in [(Slot::Long, &options.long_key), (Slot::Party, &options.party_key)] {
         if key.is_some() {
             register_extra(slot, key.as_deref());
@@ -661,6 +692,7 @@ fn run(options: Options) -> Result<(), Fail> {
             std::thread::spawn(read_commands);
         }
         let mut message = MSG::default();
+        // SAFETY: `message` is a valid place for the result.
         while unsafe { GetMessageW(&mut message, None, 0, 0) }.0 > 0 {
             if message.message == WM_KEY {
                 for request in std::mem::take(&mut *KEY_REQUESTS.lock().unwrap()) {
@@ -722,6 +754,7 @@ fn run(options: Options) -> Result<(), Fail> {
                 Slot::Party => (0, options.len),
             };
             let len = len * SEC;
+            // SAFETY: no conditions, the time comes back by value.
             let t = unsafe { GetLocalTime() };
             let name = format!(
                 "Clipshare {:04}.{:02}.{:02} - {:02}.{:02}.{:02}.{:03}",
@@ -773,78 +806,70 @@ fn run(options: Options) -> Result<(), Fail> {
         return Err(fail("audio", "zvuk se zastavil"));
     }
 
-    let seconds = started.elapsed().as_secs_f64();
-    let get = |n: &std::sync::atomic::AtomicU64| n.load(Relaxed) as f64;
-    let (moving, not_sent, late) = (get(&stats.moving).max(1.0), get(&stats.not_sent), get(&stats.late));
-    let fps = choice.fps as f64;
-    let missing = (not_sent + late) / moving;
-    say(
-        "stopped",
-        &[("seconds", (seconds as u64).to_string()), ("fps", format!("{:.1}", fps * (1.0 - missing))), ("of", fps.to_string())],
-        || {
-            format!(
-                "Konec. Nahrávalo se {} s, průměr {} Mbit/s.\nKdyž se obraz hýbal, měl klip {} FPS z {fps}. Chybělo {} % snímků: {} nedodala hra nebo Windows, {} nestihl recorder.",
-                seconds as u64,
-                comma(get(&stats.bytes) * 8.0 / seconds / 1e6, 1),
-                comma(fps * (1.0 - missing), 1),
-                comma(missing * 100.0, 1),
-                not_sent,
-                late,
-            )
-        },
-    );
+    say_stopped(&choice, &stats, started.elapsed().as_secs_f64());
     Ok(())
+}
+
+/// COM and Media Foundation for the small tasks in `main` (`run` says exactly what is missing).
+fn start_media() -> bool {
+    // SAFETY: starting COM and Media Foundation has no conditions.
+    unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() && MFStartup(MF_VERSION, MFSTARTUP_LITE).is_ok() }
+}
+
+/// Ends a small task: the exit code says whether it worked.
+fn finish(worked: bool) -> ! {
+    std::process::exit(if worked { 0 } else { 1 })
 }
 
 fn main() {
     // Otherwise Windows gives smaller sizes of monitors that are scaled (a 4K one at 150 % as 2560x1440).
+    // SAFETY: no pointers, and no window exists yet.
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|a| a == "--help" || a == "-h") {
+    let has = |name: &str| args.iter().any(|a| a == name);
+    let after = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
+    let number = |name: &str| after(name).and_then(|n| n.parse::<u64>().ok());
+
+    if has("--help") || has("-h") {
         println!("{HELP}");
         return;
     }
-    if args.iter().any(|a| a == "--probe") {
-        let monitor = args.iter().position(|a| a == "--monitor").and_then(|i| args.get(i + 1)).map_or("1", |m| m);
-        let ok = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() && MFStartup(MF_VERSION, MFSTARTUP_LITE).is_ok() };
-        println!("{}", if ok { probe(monitor) } else { "{}".into() });
+    // Small tasks for the window, each in a process of its own: it does one thing and ends.
+    if has("--probe") {
+        let monitor = after("--monitor").unwrap_or("1".into());
+        println!("{}", if start_media() { probe(&monitor) } else { "{}".into() });
         return;
     }
-    if args.iter().any(|a| a == "--levels") {
-        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-        show_levels(args.iter().position(|a| a == "--mic").and_then(|i| args.get(i + 1).cloned()));
+    if has("--levels") {
+        IPC.store(true, Relaxed);
+        start_media();
+        show_levels(after("--mic"));
         return;
     }
-    if let Some(i) = args.iter().position(|a| a == "--probe-sound") {
-        let path = args.get(i + 1).cloned().unwrap_or_default();
-        let ok = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() && MFStartup(MF_VERSION, MFSTARTUP_LITE).is_ok() } && probe_sound(&path);
-        std::process::exit(if ok { 0 } else { 1 });
+    if has("--probe-sound") {
+        finish(start_media() && probe_sound(&after("--probe-sound").unwrap_or_default()));
     }
-    let after = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
     if let Some(path) = after("--sound-length") {
-        let ok = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() && MFStartup(MF_VERSION, MFSTARTUP_LITE).is_ok() };
-        match sound::length(&path).ok().filter(|_| ok) {
-            Some(ms) => println!("{{\"ms\":{ms}}}"),
-            None => std::process::exit(1),
+        let length = if start_media() { sound::length(&path).ok() } else { None };
+        if let Some(ms) = length {
+            println!("{{\"ms\":{ms}}}");
         }
-        return;
+        finish(length.is_some());
     }
     if let Some(path) = after("--cut-sound") {
-        let number = |name: &str| after(name).and_then(|n| n.parse::<u64>().ok()).unwrap_or(0);
-        let ok = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() && MFStartup(MF_VERSION, MFSTARTUP_LITE).is_ok() };
-        let wav = sound::cut(&path, number("--from"), number("--for")).ok().filter(|_| ok);
-        let written = wav.zip(after("--to")).is_some_and(|(wav, to)| std::fs::write(to, wav).is_ok());
-        std::process::exit(if written { 0 } else { 1 });
+        let part = || sound::cut(&path, number("--from").unwrap_or(0), number("--for").unwrap_or(0)).ok();
+        let wav = if start_media() { part() } else { None };
+        finish(wav.zip(after("--to")).is_some_and(|(wav, to)| std::fs::write(to, wav).is_ok()));
     }
-    if let Some(i) = args.iter().position(|a| a == "--play-sound") {
-        // The window's "Přehrát": the same sound as after a saved clip.
-        let name = args.get(i + 1).cloned().unwrap_or_default();
-        let volume = args.iter().position(|a| a == "--volume").and_then(|j| args.get(j + 1)?.parse().ok()).unwrap_or(100u32);
-        let ok = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() && MFStartup(MF_VERSION, MFSTARTUP_LITE).is_ok() };
-        let wav = sound::built_in(&name, volume).or_else(|| ok.then(|| sound::load(&name, volume).ok()).flatten());
-        std::process::exit(if wav.is_some_and(|w| sound::play_now(&w)) { 0 } else { 1 });
+    if has("--play-sound") {
+        // Playing a sound in the settings: the same as after a saved clip.
+        let name = after("--play-sound").unwrap_or_default();
+        let volume = number("--volume").map_or(100, |v| v.min(sound::MAX_VOLUME as u64) as u32);
+        let own = || if start_media() { sound::load(&name, volume).ok() } else { None };
+        finish(sound::built_in(&name, volume).or_else(own).is_some_and(|wav| sound::play_now(&wav)));
     }
-    let ipc = args.iter().any(|a| a == "--ipc");
+
+    let ipc = has("--ipc");
     IPC.store(ipc, Relaxed);
     let result = parse(args).map_err(|text| fail("options", text)).and_then(run);
     if let Err(e) = result {

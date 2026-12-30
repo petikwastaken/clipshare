@@ -162,6 +162,13 @@ pub struct Recorder {
 }
 
 impl Recorder {
+    /// A command for the running recorder (`read_commands` in capture/src/main.rs).
+    pub fn send(&mut self, line: &str) {
+        if let Some(stdin) = &mut self.stdin {
+            let _ = stdin.write_all(format!("{line}\n").as_bytes());
+        }
+    }
+
     /// Starts the recorder; its events come to `hwnd` as `WM_RECORDER` with (`run`, `Event`).
     pub fn start(hwnd: usize, run: u32, r: &Recording, folder: &Path) -> Result<Recorder, String> {
         let exe = exe().ok_or("clipshare-capture.exe not found")?;
@@ -252,14 +259,6 @@ fn sound_lines(r: &Recording) -> [String; 2] {
     let (sound, party) = sounds(r);
     let volume = r.volume.min(MAX_VOLUME);
     [format!("sound clip {volume} {sound}"), format!("sound party {volume} {party}")]
-}
-
-impl Recorder {
-    pub fn send(&mut self, line: &str) {
-        if let Some(stdin) = &mut self.stdin {
-            let _ = stdin.write_all(format!("{line}\n").as_bytes());
-        }
-    }
 }
 
 impl Drop for Recorder {

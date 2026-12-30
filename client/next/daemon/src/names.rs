@@ -7,6 +7,7 @@
 //!  - AMD Adrenalin replay:  `World of Tanks_replay_2026.10.15-22.36.mp4` (in `Videos\Radeon ReLive\<game>`)
 //!  - Clipshare's recorder:  `Valorant 2026.12.16 - 21.25.34.349.mp4` (the moment of the key press, in `Videos\Clipshare\<game>`,
 //!    `Desktop` without a game; before that `Clipshare 2026…` right in `Videos\Clipshare`)
+//!
 //! The time in the name is local time.
 
 use std::path::Path;
@@ -101,8 +102,10 @@ pub fn amd(path: &Path) -> Option<Stamp> {
 
 fn local_to_unix(t: Stamp) -> Option<f64> {
     let local = SYSTEMTIME { wYear: t.0, wMonth: t.1, wDayOfWeek: 0, wDay: t.2, wHour: t.3, wMinute: t.4, wSecond: t.5, wMilliseconds: t.6 };
+    // SAFETY: zeros are a valid SYSTEMTIME, it is only numbers.
     let mut utc: SYSTEMTIME = unsafe { std::mem::zeroed() };
     let mut ft = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    // SAFETY: all three structures live through the calls; null means the time zone of this PC.
     unsafe {
         if TzSpecificLocalTimeToSystemTime(std::ptr::null(), &local, &mut utc) == 0 || SystemTimeToFileTime(&utc, &mut ft) == 0 {
             return None;

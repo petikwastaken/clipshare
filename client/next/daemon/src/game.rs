@@ -38,6 +38,8 @@ const NOT_GAMES: &[&str] = &[
 
 pub fn processes() -> Vec<(u32, String)> {
     let mut out = Vec::new();
+    // SAFETY: zeros are a valid PROCESSENTRY32W, and its size is filled in. The snapshot handle is checked and closed
+    // once.
     unsafe {
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if snap == INVALID_HANDLE_VALUE {
@@ -59,6 +61,7 @@ pub fn processes() -> Vec<(u32, String)> {
 }
 
 fn foreground() -> Option<(HWND, u32)> {
+    // SAFETY: the window is checked, and `pid` is a valid place for the result.
     unsafe {
         let hwnd = GetForegroundWindow();
         if hwnd.is_null() {
@@ -71,6 +74,8 @@ fn foreground() -> Option<(HWND, u32)> {
 }
 
 pub fn full_path(pid: u32) -> Option<String> {
+    // SAFETY: the handle is checked and closed once. `len` is the size of `buf`, and after the call the number of
+    // characters written.
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if h.is_null() {
@@ -91,6 +96,7 @@ pub fn full_path(pid: u32) -> Option<String> {
 /// 2. otherwise the app in the foreground when the clip file appears (the clip
 ///    hotkey is pressed in the game), unless it is a browser, player, launcher...
 ///    So a game Discord does not know still holds the uploads until it ends.
+///
 /// Which game it is does not matter here: the Discord bot reports that to the
 /// backend. The client only needs the process to know when the game ends.
 pub fn detect(cfg: &Config) -> Option<GameProc> {
@@ -147,6 +153,8 @@ unsafe extern "system" fn add_visible(hwnd: HWND, pids: LPARAM) -> i32 {
 fn known_games(procs: &[(u32, String)], cfg: &Config, window: bool) -> (Vec<GameProc>, Vec<String>) {
     let (list, not_games) = games::load(&cfg.hidden_games);
     let mut windows: Vec<u32> = Vec::new();
+    // SAFETY: `EnumWindows` calls `add_visible` only before it returns, and that one casts the pointer back to the same
+    // `Vec`.
     unsafe { EnumWindows(Some(add_visible), &mut windows as *mut _ as LPARAM) };
     let custom: Vec<String> = cfg.custom_games.iter().map(|p| p.to_lowercase().replace('\\', "/")).collect();
     let found = procs
@@ -194,6 +202,8 @@ unsafe extern "system" fn on_exit(ctx: *mut c_void, _timed_out: BOOLEAN) {
 /// `None` when the process cannot be opened (for example anti-cheat protection);
 /// the caller then falls back to foreground-window events.
 pub fn wait_for_exit(hwnd: HWND, pid: u32) -> Option<ExitWait> {
+    // SAFETY: `ctx` is a leaked `Box`, so it is valid for the callback until `ExitWait` is dropped (or freed here when
+    // the wait fails). The process handle is checked and stays open as long as the wait.
     unsafe {
         let process = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if process.is_null() {
@@ -221,6 +231,8 @@ pub fn wait_for_exit(hwnd: HWND, pid: u32) -> Option<ExitWait> {
 
 impl Drop for ExitWait {
     fn drop(&mut self) {
+        // SAFETY: `UnregisterWaitEx` waits for a running callback, so nobody uses `ctx` any more. The box and the
+        // handle are freed only here, once.
         unsafe {
             // Blocks until a running callback has finished, then it is safe to free ctx.
             UnregisterWaitEx(self.wait, INVALID_HANDLE_VALUE);

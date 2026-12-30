@@ -2,6 +2,10 @@
 members = ["capture", "next/daemon", "next/ui"]
 resolver = "2"
 
+# Each `unsafe` says why it is all right.
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "warn"
+
 # Small binary and low memory: the daemon runs all the time.
 [profile.release]
 opt-level = "z"

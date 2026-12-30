@@ -76,7 +76,7 @@ pub fn spawn(hwnd: usize) -> Sender<Job> {
 fn settled(path: &Path, done: bool) -> Option<u64> {
     let meta = std::fs::metadata(path).ok()?;
     let old = || Some(meta.modified().ok()?.elapsed().ok()? > Duration::from_secs(60));
-    (done || old()?).then(|| meta.len())
+    (done || old()?).then_some(meta.len())
 }
 
 /// Returns true when the entry is resolved (finished, gone or given up).

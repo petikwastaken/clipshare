@@ -144,7 +144,7 @@ fn run(hwnd: usize, queue: Arc<Mutex<Queue>>, cfg: Config, accounts: Vec<Account
     let need: Vec<Clip> = {
         let q = queue.lock().unwrap();
         // (A clip whose party is signed out waits for the sign-in.)
-        let reachable = |c: &Clip| c.api.as_ref().map_or(true, |a| servers.iter().any(|s| *a == s.account.api));
+        let reachable = |c: &Clip| c.api.as_ref().is_none_or(|a| servers.iter().any(|s| *a == s.account.api));
         let open = |c: &Clip| c.state == State::Ready && (c.decision.is_none() || c.api.is_none()) || c.state == State::WaitingGame && c.decision.is_none();
         q.clips.iter().filter(|c| open(c) && wanted(c) && reachable(c)).cloned().collect()
     };
@@ -631,9 +631,8 @@ fn save_progress(queue: &Arc<Mutex<Queue>>, id: &str, p: &UploadProgress) {
 /// How long the browser login may take before we give up.
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
 
-/// Discord login (client/docs/backend-zmeny.md): open `{api}/login?desktop=<port>`
-/// in the browser, wait for the redirect to 127.0.0.1 with a one-time code,
-/// trade it for a desktop token.
+/// Discord login (API.md): open `{api}/login?desktop=<port>&state=<secret>` in the browser. When the user has authorized it,
+/// the page of the backend sends a session key with a form to 127.0.0.1; only one with our `state` is taken.
 pub fn spawn_login(hwnd: usize, api_base: String) {
     let _ = thread::Builder::new().name("login".into()).spawn(move || {
         let fail = |reason: &str| msg::post(hwnd, msg::WM_PAIR, Pair::Failed { api: api_base.clone(), reason: reason.to_string() });
