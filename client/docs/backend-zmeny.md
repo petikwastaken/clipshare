@@ -7,9 +7,9 @@ Zkontrolováno proti `backend/` 30. 12. 2026 (`main`, commit 22da6d2). Seřazeno
 | Co | Kde | Bez toho | Stav |
 |---|---|---|---|
 | Přihlášení klienta | `API.md`, „Přihlášení desktop klienta“ | nejde se přihlásit | hotovo |
-| `voice` v `/api/autotag` | bod 8 | klient jen odhaduje podle tagů, jestli jsi byl ve voicu s někým | zbývá |
-| Klip založit rovnou jako soukromý | bod 7 | soukromý klip je chvilku veřejný | zbývá |
-| `web` a `name` v `/health` | bod 4 | adresa webu se hádá z adresy API, partu si každý pojmenuje sám | zbývá |
+| `voice` v `/api/autotag` | bod 8 | klient jen odhaduje podle tagů, jestli jsi byl ve voicu s někým | hotovo |
+| Klip založit rovnou jako soukromý | bod 7 | soukromý klip je chvilku veřejný | hotovo |
+| `web` a `name` v `/health` | bod 4 | adresa webu se hádá z adresy API, partu si každý pojmenuje sám | hotovo |
 | `not_allowed` poslat i klientovi | bod 6 | kdo nemá přístup, uvidí to jen v prohlížeči a aplikace čeká 5 minut | zbývá, nejdřív ale klient |
 | Party clip | `recorder.md`, část 6 | klávesa uloží jen vlastní pohled | zbývá, největší kus |
 | Zvukové stopy pro diváka na webu | bod 5 | divák slyší mix od autora | zbývá, není nutné k vydání |
@@ -46,27 +46,12 @@ Web posílá vlastní `state` a kontroluje ho proti cookie `login_state`. Podle 
 
 # Čeká na backend (Clipshare Next)
 
-## 4. Adresa webu a jméno party v `/health`
+## 4. Adresa webu a jméno party v `/health` (hotovo)
 
-`backend/health.py`, úspěšná odpověď:
+`/health` vrací navíc `web` (adresa stránky s klipy, `config.SPA_PAGE_URL`) a `name` (jméno party z `INSTANCE_NAME` v `.env`, ptá se na něj `setup.sh`). Když je `name` prázdné, pojmenuje si partu uživatel. Popis je v `API.md` 13.1.
 
-```python
-        return jsonify({"status": "ok", "web": config.SPA_PAGE_URL, "name": config.PARTY_NAME}), 200
-```
-
-`backend/config.py`, pod `SPA_PAGE_URL`:
-
-```python
-# PARTY_NAME: Name of the party, the desktop client shows it. Empty = the user names the party.
-PARTY_NAME = os.environ.get("PARTY_NAME", "")
-```
-
-Do `.env` (a `.env.example`) přidat `PARTY_NAME=`. V `compose.yaml` přidat do `environment` backendu `PARTY_NAME: ${PARTY_NAME:-}`, jinak se do kontejneru nedostane.
-
-- `web`: celá adresa stránky s klipy. Otevírá ji tlačítko „Klipy party“ v klientu. Klient se ptá při každém kliknutí a přijme jen `https://` (nebo `http://localhost` a `http://127.0.0.1`).
-- `name`: jméno party. Když je prázdné, pojmenuje si ji uživatel.
-- Dokud `web` chybí, klient z adresy API odebere `api.` a přidá `/spa.html`. To sedí na `api.clipshare.tech`, ale ne na partu, která má web a API na jiných adresách.
-- `API.md` 13.1: doplnit obě pole.
+- `web` otevírá tlačítko „Klipy party“ v klientu. Klient se ptá při každém kliknutí a přijme jen `https://` (nebo `http://localhost` a `http://127.0.0.1`).
+- Starší backend `web` neposílá. Klient pak z adresy API odebere `api.` a přidá `/spa.html`.
 
 ## 5. Zvukové stopy (návrh)
 
@@ -168,54 +153,10 @@ A v části D celý blok `if desktop:` zkrátit na:
 
 `API.md`, „Přihlášení desktop klienta“: doplnit pole `error` a `discord_uid`.
 
-## 7. Klip rovnou soukromý
+## 7. Klip rovnou soukromý (hotovo)
 
-`POST /api/upload/complete` zakládá klip vždycky s `can_be_public: true` a klient to mění až dalším voláním `/api/clip/edit`. Když mezi nimi spadne spojení, zůstane klip veřejný. Přidat do těla nepovinné `can_be_public` (bez něj jako dnes) a zapsat ho rovnou při založení. Klient ho posílá od verze 0.2.21. `API.md`: doplnit pole u `/api/upload/complete`.
+`POST /api/upload/complete` zakládá klip vždycky jako soukromý. Veřejný ho udělá až `/api/clip/edit` podle volby uživatele. Když mezi tím spadne spojení, zůstane soukromý. Pole `can_be_public`, které klient posílá do `complete`, backend nečte a není potřeba.
 
-V `complete_upload` v `backend/uploads.py` v `INSERT` místo `"can_be_public": True`:
+## 8. S kým byl autor ve voicu (`voice` v `/api/autotag`, hotovo)
 
-```python
-                    "can_be_public": data.get("can_be_public") is not False,
-```
-
-## 8. S kým byl autor ve voicu (`voice` v `/api/autotag`)
-
-Podle toho klient pozná, jestli má klip poslat sám. Pravidlo a význam polí jsou v `recorder.md`, část 15 (Kdy se klip pošle sám). Bez pole klient hádá podle počtu lidí v tazích a plete se, když každý hraje něco jiného nebo když je autor ohlušený. Klient pole už umí číst, stačí ho začít posílat.
-
-V `backend/autotag.py` nová funkce za `find_people` (vyzkoušená na vymyšlených úsecích, ne na serveru):
-
-```python
-def voice_summary(segments, author_uid):
-    """Co měl autor s ostatními ve voicu společného (podle toho desktop klient posílá klipy sám)."""
-    voice = {"with_others": False, "listening": False, "same_game": False}
-
-    for seconds, users in segments:
-        author = find_user(users, author_uid)
-        if author is None:
-            continue
-        others = [
-            u for u in users
-            if u["discord_uid"] != author_uid and u["channel_id"] == author["channel_id"]
-        ]
-        if not others:
-            continue
-
-        voice["with_others"] = True
-        if not author["deafened"]:
-            voice["listening"] = True
-        for game in author["games"]:
-            if is_ignored_game(game):
-                continue
-            if any(same_game(game, g) for u in others for g in u["games"]):
-                voice["same_game"] = True
-
-    return voice
-```
-
-A na konci `autotag()`:
-
-```python
-    return jsonify({"tags": tags, "voice": voice_summary(segments, author_uid)}), 200
-```
-
-`API.md`: doplnit `voice` do odpovědi `/api/autotag`.
+Podle toho klient pozná, jestli má klip poslat sám. Pravidlo je v `recorder.md`, část 15 (Kdy se klip pošle sám), pole popisuje `API.md` 20.3, kód je `voice_summary` v `backend/autotag.py`. U staršího backendu bez `voice` klient hádá podle počtu lidí v tazích.

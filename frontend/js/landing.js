@@ -161,10 +161,10 @@
   // ── Instance name (build variable INSTANCE_NAME -> config.js) ────────────────
   const name = String(cfg.instanceName || "").trim();
   if (name) {
-    const inst = $("instance");
-    inst.textContent = name;
-    inst.hidden = false;
-    setI18nText($("hero-login"), tx("land.loginTo", { name }));
+    const login = $("login-name");
+    login.textContent = tx("land.loginTo", { name });
+    login.hidden = false;
+    login.parentElement.title = login.textContent; // a long name gets cut off
     $("foot-tag").textContent = tx("land.footer.instance", { name });
     document.title = `${name} · Clipshare`;
   }

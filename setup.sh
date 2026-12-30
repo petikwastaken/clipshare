@@ -24,7 +24,7 @@ else
   host='^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'
   id='^[0-9]{17,20}$'
   yesno='^[YyNn]$'
-  steps=(DOMAIN API_DOMAIN DISCORD_CLIENT_ID DISCORD_CLIENT_SECRET ADMIN_UID
+  steps=(INSTANCE_NAME DOMAIN API_DOMAIN DISCORD_CLIENT_ID DISCORD_CLIENT_SECRET ADMIN_UID
     S3_ENDPOINT S3_ACCESS_KEY S3_SECRET_KEY S3_BUCKET S3_REGION TUNNEL_TOKEN
     DEFAULT_LANGUAGE EMBED_TIMEZONE BOT DISCORD_BOT_TOKEN DISCORD_GUILD_ID)
   for name in "${steps[@]}"; do printf -v "$name" %s ""; done
@@ -33,6 +33,7 @@ else
   question() {
     pattern=. fallback=""
     case $1 in
+      INSTANCE_NAME) prompt="Name of your group, shown on the website and in the Windows app (e.g. your Discord server name)" pattern='^.{1,40}$' ;;
       DOMAIN) prompt="Domain for the website (e.g. example.com)" pattern=$host ;;
       API_DOMAIN) prompt="Domain for the API" pattern=$host fallback="api.$DOMAIN" ;;
       DISCORD_CLIENT_ID) prompt="Discord Application Client ID (Developer Portal -> OAuth2)" pattern=$id ;;
@@ -78,10 +79,11 @@ else
     fi
     while true; do
       read -rp "$prompt${hint:+ [$hint]}: " value || die "no input"
-      value=$(printf %s "$value" | tr -d '[:space:]')
+      # only the name can have spaces inside; read already cut them at both ends
+      [ "$1" = INSTANCE_NAME ] || value=$(printf %s "$value" | tr -d '[:space:]')
       [ "$value" != "<" ] || return 1
       value=${value:-$fallback}
-      if [[ $value =~ $pattern && $value != *[\'\$\\]* ]]; then break; fi
+      if [[ $value =~ $pattern && $value != *[\'\"\$\\]* ]]; then break; fi
       echo "  That does not look right, try again."
     done
     printf -v "$1" %s "$value"
@@ -148,6 +150,7 @@ BOT_API_TOKEN_HASH=$hash"
 # After a change run: docker compose up -d
 COMPOSE_PROFILES=$profiles
 
+INSTANCE_NAME='$INSTANCE_NAME'
 DOMAIN=$DOMAIN
 API_DOMAIN=$API_DOMAIN
 DEFAULT_LANGUAGE=$DEFAULT_LANGUAGE
@@ -189,6 +192,7 @@ done
 value() { sed -n "s/^$1=//p" .env; }
 domain=$(value DOMAIN)
 api=$(value API_DOMAIN)
+name=$(value INSTANCE_NAME | tr -d "'")
 echo
 if [ $healthy = yes ]; then
   echo "The backend is running."
@@ -203,14 +207,12 @@ cat <<NEXT
 2. Put the website on Cloudflare (docs/DEPLOYMENT.md, step 6).
    Paste these as its environment variables, none of them is secret:
 
+INSTANCE_NAME=${name:-My group}
 DOMAIN=${domain:-example.com}
 API_DOMAIN=${api:-api.example.com}
 S3_ENDPOINT=$(value S3_ENDPOINT)
 DISCORD_CLIENT_ID=$(value DISCORD_CLIENT_ID)
 DEFAULT_LANGUAGE=$(value DEFAULT_LANGUAGE)
-
-   Optional: INSTANCE_NAME, the name shown on your home page
-   (for example your Discord server name).
 
 NEXT
 [ $healthy = yes ]

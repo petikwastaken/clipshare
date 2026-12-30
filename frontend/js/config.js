@@ -11,8 +11,8 @@ window.CLIPSHARE_CONFIG = {
   // so "clipshare.tech" also covers "www.clipshare.tech".
   domain: "clipshare.tech",
 
-  // Name of the instance on the landing page (e.g. the name of the group's Discord server).
-  // Empty = the page talks about Clipshare in general.
+  // Name of the group (e.g. its Discord server). The sign-in button on the landing page
+  // then says "Sign in to <name>". Empty = just "Sign in".
   instanceName: "",
 
   // Backend address in production (without a slash at the end).

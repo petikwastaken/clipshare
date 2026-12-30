@@ -334,6 +334,7 @@
     "land.hero.f1": "Open source",
     "land.hero.f2": "No ads, no watermark",
     "land.hero.f3": "Clips on your own storage",
+    "land.hero.get": "Download for Windows",
     "land.hero.lead": "Clip with Clipshare itself, or keep using NVIDIA, Medal or SteelSeries. Clips upload themselves after the game and your party finds them on the web and in Discord voice.",
     "land.hero.own": "Host your own",
     "land.hero.title1": "Your whole party's clips.",

@@ -195,6 +195,44 @@ def find_people(segments, author_uid):
     return people
 
 
+def voice_summary(segments, author_uid):
+    """What the author had in common with the others in voice.
+
+    The Windows client uses it to decide if it uploads the clip by itself:
+      with_others  someone else was in the same channel
+      listening    someone else was there and the author wasn't deafened
+      same_game    someone else there played the same game as the author
+    """
+    voice = {"with_others": False, "listening": False, "same_game": False}
+
+    for seconds, users in segments:
+        author = find_user(users, author_uid)
+        if author is None:
+            continue
+
+        # Everyone else in the same channel
+        others = []
+        for user in users:
+            if user["discord_uid"] != author_uid and user["channel_id"] == author["channel_id"]:
+                others.append(user)
+        if not others:
+            continue
+
+        voice["with_others"] = True
+        if not author["deafened"]:
+            voice["listening"] = True
+
+        for author_game in author["games"]:
+            if is_ignored_game(author_game):
+                continue
+            for user in others:
+                for game in user["games"]:
+                    if same_game(author_game, game):
+                        voice["same_game"] = True
+
+    return voice
+
+
 def pick_people(people, author_uid, game):
     """Which of the people with the author to tag (author first).
 
@@ -367,4 +405,4 @@ def autotag():
         current_app.logger.exception("Auto-tagging selhal.")
         return jsonify({"error": "autotagging_failed"}), 500
 
-    return jsonify({"tags": tags}), 200
+    return jsonify({"tags": tags, "voice": voice_summary(segments, author_uid)}), 200

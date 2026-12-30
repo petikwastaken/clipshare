@@ -91,6 +91,10 @@ SPA_REDIRECT_URL = os.environ.get("SPA_REDIRECT_URL", FRONTEND_URL).rstrip("/")
 # Direct URL to the SPA file. Used in OAuth redirects.
 SPA_PAGE_URL = f"{SPA_REDIRECT_URL}/spa.html"
 
+# INSTANCE_NAME: Name of the group (e.g. the name of its Discord server).
+# The Windows client shows it. Empty = every user names the group in the client.
+INSTANCE_NAME = os.environ.get("INSTANCE_NAME", "")
+
 # ==============================================================================
 # Thumbnails / placeholder images
 # ==============================================================================

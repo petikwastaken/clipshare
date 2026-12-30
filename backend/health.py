@@ -11,6 +11,11 @@ def health():
         with config.pool.connection() as c:
             c.execute("SELECT 1")
         config.s3_client.head_bucket(Bucket=config.S3_BUCKET)
-        return jsonify({"status": "ok"}), 200
+        # The Windows client reads the website address and the name of the group from here.
+        return jsonify({
+            "status": "ok",
+            "web": config.SPA_PAGE_URL,
+            "name": config.INSTANCE_NAME,
+        }), 200
     except Exception:
         return jsonify({"status": "error"}), 503

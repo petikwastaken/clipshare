@@ -288,7 +288,8 @@ def complete_upload():
                     "storage_key": key,
                     "thumbnail_key": None,
                     "duration": duration,
-                    "can_be_public": True,
+                    # Private until /api/clip/edit sends what the user picked.
+                    "can_be_public": False,
                     "clipped_at": datetime.now(timezone.utc),
                     "uploaded_via": "N/A",
                     "start_time": 0.0,

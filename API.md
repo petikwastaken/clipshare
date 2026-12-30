@@ -1177,7 +1177,7 @@ Co backend při complete udělá:
   - `title`: `"N/A"`
   - `description`: `null`
   - `thumbnail_key`: `null`
-  - `can_be_public`: `true`
+  - `can_be_public`: `false` (soukromý, dokud `/api/clip/edit` nepošle volbu uživatele)
   - `clipped_at`: aktuální čas UTC
   - `uploaded_via`: `"N/A"`
   - `start_time`: `0.0`
@@ -2050,9 +2050,15 @@ Zkusí `SELECT 1` do DB a `head_bucket` na R2.
 
 ```json
 {
-  "status": "ok"
+  "status": "ok",
+  "web": "https://clipshare.tech/spa.html",
+  "name": "Naše parta"
 }
 ```
+
+- `web`: adresa webu (`SPA_REDIRECT_URL` + `/spa.html`).
+- `name`: jméno party z `INSTANCE_NAME`, může být prázdné.
+- Obojí čte klient pro Windows.
 
 **Chyba `503`:**
 
@@ -2472,6 +2478,7 @@ Proměnné se načítají v `config.py` z kořenového `.env` pomocí `load_dote
 | `REDIRECT_URI` | ano | Discord OAuth callback, musí mířit na backend `/callback`. |
 | `PUBLIC_BASE_URL` | doporučeno | Základ pro share URL a média. |
 | `SPA_REDIRECT_URL` | doporučeno | Základ pro `SPA_PAGE_URL`, 404 stránku a placeholder obrázky. |
+| `INSTANCE_NAME` | ne | Jméno party pro klienta (`/health`). |
 | `EMBED_TIMEZONE` | ne | Časová zóna datumů v embedu, default `Europe/Prague`. |
 | `EMBED_PRESIGN_TTL` | ne | Platnost share stream/thumbnail URL, default `604800`. |
 | `EMBED_ACCENT_COLOR_PUBLIC` | ne | Barva embedu pro veřejný klip. |
@@ -2651,11 +2658,17 @@ Navrhne tagy pro klip: hru, kterou autor hrál, a lidi, kteří s ním byli ve v
   "tags": [
     { "id": 3, "label": "Valorant", "category": "games", "text_color": "#ffffff", "background_color": "#1d4ed8" },
     { "id": 1, "label": "Petík", "category": "members", "text_color": "#ffffff", "background_color": "#6a3eff" }
-  ]
+  ],
+  "voice": { "with_others": true, "listening": true, "same_game": false }
 }
 ```
 
-Když nic nenajde (bot neběžel, rozsah je starší než 5 dní, autor nebyl ve voicu), vrátí `{"tags": []}`.
+`voice` říká, co měl autor s ostatními ve voicu společného. Klient pro Windows podle toho pozná, jestli má klip poslat sám:
+- `with_others`: ve stejném kanálu byl ještě někdo,
+- `listening`: ještě někdo tam byl a autor nebyl ohlušený,
+- `same_game`: někdo další v kanálu hrál stejnou hru jako autor.
+
+Když nic nenajde (bot neběžel, rozsah je starší než 5 dní, autor nebyl ve voicu), je `tags` prázdné a ve `voice` je všechno `false`.
 
 **Chyby:** `error` je kód (ne česká věta), FE ho překládá (`autotag.error.<kód>` v `js/lang/`).
 

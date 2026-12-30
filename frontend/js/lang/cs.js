@@ -336,6 +336,7 @@
     "land.hero.f1": "Open source",
     "land.hero.f2": "Bez reklam a vodoznaku",
     "land.hero.f3": "Klipy na vašem úložišti",
+    "land.hero.get": "Stáhnout pro Windows",
     "land.hero.lead": "Klipuj přímo v Clipsharu, nebo dál v NVIDII, Medalu či SteelSeries. Klipy se po hře nahrají samy a parta je najde na webu i ve voicu na Discordu.",
     "land.hero.own": "Spustit vlastní",
     "land.hero.title1": "Klipy celé party.",

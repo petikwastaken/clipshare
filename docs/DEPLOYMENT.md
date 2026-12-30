@@ -267,7 +267,7 @@ After the build finishes, the log ends with `Success! Build completed.` The warn
 
 **Optional:** if you want to keep developing on the same repository, use a separate branch for your live site. In the project open **Settings → Build** and set that branch as the **production branch** (look for *Branch control*). Clone the server from the same branch. Pushes to other branches then do not change your live site.
 
-Optionally add `INSTANCE_NAME`, for example your Discord server's name. The home page then shows it and its sign-in button says *Sign in to …*.
+`INSTANCE_NAME` is the name of your group. The sign-in button on the home page then says *Sign in to …*. The Windows app gets the name from the backend (`INSTANCE_NAME` in `.env`, written by `setup.sh`), so after a change update it in both places.
 
 The home page is built in Czech and English, each with its own address. `DEFAULT_LANGUAGE` (`cs` or `en`) decides which one is at `example.com/`; the other is at `example.com/en/` or `example.com/cs/`. The build also creates `sitemap.xml` for Google Search Console.
 
