@@ -101,7 +101,7 @@ Kdo klíč nezná, nemá šanci: má 256 bitů a hádat ho je beznadějné. Pře
 
 ### Proč ne „bot jako normální uživatel“ (cookie `relace`)
 
-Šlo by ručně vložit do `sessions` řádek pro bota a ten by posílal cookie `relace`. Funguje to, ale relace vyprší po 24 h bez použití (`SESSION_DELKA_HODIN`). Když nikdo den nesedí ve voicu, bot nic nepošle, relace vyprší, backend ji smaže a bot se tiše odřízne. Navíc by bot mohl volat všechna uživatelská API (nahrávat, mazat…) a v DB by byl falešný uživatel. Samostatný klíč je jednodušší a nevyprší.
+Šlo by ručně vložit do `sessions` řádek pro bota a ten by posílal cookie `relace`. Funguje to, ale relace vyprší po 72 h bez použití (`SESSION_DELKA_HODIN`). Když nikdo tři dny nesedí ve voicu, bot nic nepošle, relace vyprší, backend ji smaže a bot se tiše odřízne. Navíc by bot mohl volat všechna uživatelská API (nahrávat, mazat…) a v DB by byl falešný uživatel. Samostatný klíč je jednodušší a nevyprší.
 
 ### Postup
 

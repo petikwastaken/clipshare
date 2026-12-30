@@ -1,10 +1,10 @@
-// Clipshare SPA – search.js
-// Moje klipy a hledání (obojí přes megasearch /api/clips/search).
-// Soubory se načítají v pevném pořadí (viz spa.html) a sdílejí jeden globální obor.
+// Clipshare SPA: search.js
+// My clips and search (both through megasearch /api/clips/search).
+// Files load in a fixed order (see spa.html) and share one global scope.
 "use strict";
 
 // ========================================================================
-// Moje klipy (#mine) – megasearch s owners = já
+// My clips (#mine): megasearch with owners = me
 // ========================================================================
 const minePage = { query: "", vis: "all", sort: "uploaded-desc" };
 const mineHasFilters = () => !!minePage.query.trim() || minePage.vis !== "all";
@@ -68,15 +68,15 @@ $("mine-search").addEventListener("input", (e) => { minePage.query = e.target.va
 $("mine-sort").addEventListener("change", (e) => { minePage.sort = e.target.value; mineFeed.ensure(); });
 
 // ========================================================================
-// Hledání (#search) – megasearch na backendu (/api/clips/search)
+// Search (#search): megasearch on the backend (/api/clips/search)
 // ========================================================================
-// Pole nahoře: text + našeptávač (tagy, pak autoři klipů). Tab přidá
-// zvýrazněný návrh, Enter hledá text. Vybrané filtry jsou pilulky pod polem,
-// panel Filtry má tagy, autory a pokročilé filtry (na mobilu spodní panel).
-// Tagy jen řadí výš (nefiltrují). Výsledky po stránkách (kurzor z backendu).
-// Autor klipu (kdo nahrál) a tag člověka (kategorie „members“, kdo je v klipu)
-// se musí lišit na první pohled: autor = obrys + Discord avatar + „Autor“,
-// tag = plná barva tagu + ikona tagu (stejně jako na kartě klipu).
+// The input at the top: text + suggestions (tags, then clip authors). Tab adds
+// the highlighted suggestion, Enter searches the text. Selected filters are pills below the
+// input, the Filters panel has tags, authors and advanced filters (bottom panel on mobile).
+// Tags only move clips higher (they don't filter). Results come in pages (cursor from the backend).
+// Clip author (who uploaded it) and a person's tag (category "members", who is in the clip)
+// have to look different at first sight: author = outline + Discord avatar + "Author",
+// tag = full tag color + tag icon (same as on the clip card).
 const globalSearch = $("global-search");
 const SEARCH_PAGE = 24;
 const SEARCH_DEBOUNCE = 250;
@@ -101,8 +101,8 @@ const msActiveFilters = () => {
   return p.tags.size + p.owners.size + [...msRangeKeys.map((k) => p[k]), p.multipov, p.status, p.trimmed].filter(Boolean).length;
 };
 
-// Datum z <input type="date"> → začátek dne v místním čase (ISO s časovou zónou).
-// „Do“ je včetně celého dne, takže se posílá začátek dne následujícího.
+// Date from <input type="date"> -> start of the day in local time (ISO with a timezone).
+// "To" includes the whole day, so we send the start of the next day.
 function dayStartIso(value, plusDays = 0) {
   if (!value) return null;
   const [y, m, d] = value.split("-").map(Number);
@@ -110,7 +110,7 @@ function dayStartIso(value, plusDays = 0) {
   return isNaN(dt) ? null : dt.toISOString();
 }
 
-// Bez textu a tagů nemá „nejlepší shoda“ podle čeho řadit → nejnovější nahrané.
+// Without text and tags "best match" has nothing to sort by -> latest uploaded.
 function msEffectiveSort() {
   const p = searchPage;
   return p.sort === "relevance" && !searchQuery() && !p.tags.size ? "uploaded-desc" : p.sort;
@@ -139,11 +139,11 @@ function searchParams() {
   return params;
 }
 
-// Změna dotazu nebo filtru → po krátké pauze nové hledání od začátku.
+// Query or filter changed -> after a short pause a new search from the start.
 function scheduleSearch(immediate = false) {
   clearTimeout(searchPage.timer);
   if (immediate) runSearch(true);
-  // Psaní: když se dotaz mezitím nezměnil (např. hledání už spustil router), nic.
+  // Typing: when the query didn't change in the meantime (e.g. the router already started the search), do nothing.
   else searchPage.timer = setTimeout(() => { if (searchParams().toString() !== searchPage.lastKey) runSearch(true); }, SEARCH_DEBOUNCE);
 }
 
@@ -174,7 +174,7 @@ async function runSearch(reset) {
     p.cursor = page?.next_cursor || null;
     p.loaded = true;
     p.loading = false;
-    // Další stránka se jen připojí (karty, které už jsou vidět, se nepřekreslují).
+    // The next page is just added (cards that are already visible aren't redrawn).
     if (grid?.isConnected && items.length) { grid.append(...items.map(clipCard)); renderSearch({ keepGrid: true }); }
     else renderSearch();
   } catch (err) {
@@ -195,7 +195,7 @@ function searchAutoLoad() {
 }
 new IntersectionObserver(searchAutoLoad, { rootMargin: "600px 0px" }).observe($("search-more"));
 
-// ---- Data pro návrhy a panel ---------------------------------------------
+// ---- Data for suggestions and the panel ------------------------------------
 const msTagCounts = () => (clipCounts.tags ? tagCounts() : null);
 const msOwnerCounts = () => (clipCounts.owners ? ownerCounts() : null);
 const msOwners = () => (people.all || []).filter((u) => !isPendingUser(u));
@@ -203,7 +203,7 @@ const msFindTag = (id) => tagStore.all?.find((t) => t.id === id);
 const msFindOwner = (uid) => people.all?.find((u) => String(u.id) === uid);
 const msCatLabel = (t) => TAG_CATEGORIES.find((c) => c.id === t.category)?.label || "";
 
-// Shoda pro našeptávač: 0 = začíná, 1 = začíná slovo, 2 = obsahuje, -1 = nic.
+// Match for suggestions: 0 = starts with, 1 = a word starts with, 2 = contains, -1 = nothing.
 function msMatchRank(text, q) {
   const t = fold(text);
   if (!q || !t) return -1;
@@ -241,7 +241,7 @@ function msBuildSuggestions() {
   return items;
 }
 
-// ---- Našeptávač ------------------------------------------------------------
+// ---- Suggestions -----------------------------------------------------------
 const msSuggBox = $("ms-sugg");
 const msSuggOpen = () => !msSuggBox.hidden;
 
@@ -278,7 +278,7 @@ function renderSugg() {
     }
     const hint = el("span", { class: "ms-opt-key", "aria-hidden": "true" }, msKbd(it.kind === "text" ? "Enter" : "Tab"));
     const opt = el("div", { class: `ms-opt ms-opt-${it.kind}`, role: "option", id: `ms-opt-${i}`, "aria-selected": "false" }, [...body, hint]);
-    opt.addEventListener("mousedown", (e) => e.preventDefault()); // fokus zůstane v poli
+    opt.addEventListener("mousedown", (e) => e.preventDefault()); // the focus stays in the input
     opt.addEventListener("click", () => pickSugg(i));
     opt.addEventListener("pointermove", () => { if (p.suggIdx !== i) { p.suggIdx = i; msUpdateActive(false); } });
     nodes.push(opt);
@@ -295,7 +295,7 @@ function renderSugg() {
   msUpdateActive(true);
 }
 
-// Zvýrazněný návrh ukáže klávesu, kterou se potvrdí (Tab přidá, Enter hledá text).
+// The highlighted suggestion shows the key that confirms it (Tab adds, Enter searches the text).
 function msUpdateActive(scroll) {
   const idx = searchPage.suggIdx;
   for (const opt of msSuggBox.querySelectorAll(".ms-opt")) opt.setAttribute("aria-selected", String(opt.id === `ms-opt-${idx}`));
@@ -315,7 +315,7 @@ function pickSugg(i) {
   if (it.kind === "text") { closeSugg(); scheduleSearch(true); return; }
   if (it.kind === "tag") searchPage.tags.add(it.tag.id);
   else searchPage.owners.add(String(it.user.id));
-  // Text sloužil k nalezení tagu / autora → zmizí, v poli se dá psát dál.
+  // The text was used to find a tag / author -> it disappears, you can keep typing in the input.
   globalSearch.value = "";
   searchPage.suggIdx = 0;
   syncSearchQueryUi();
@@ -354,7 +354,7 @@ globalSearch.addEventListener("keydown", (e) => {
     e.preventDefault();
     closeSugg();
     scheduleSearch(true);
-    // Na dotyku schová klávesnici, ať jsou vidět výsledky.
+    // On touch it hides the keyboard, so the results are visible.
     if (matchMedia("(hover: none)").matches) globalSearch.blur();
   } else if (e.key === "Escape") {
     e.preventDefault();
@@ -370,7 +370,7 @@ $("ms-q-clear").addEventListener("click", () => {
   globalSearch.focus();
 });
 
-// ---- Pilulky vybraných filtrů ---------------------------------------------
+// ---- Pills of the selected filters ----------------------------------------
 function msFmtDay(value) {
   const [y, m, d] = value.split("-").map(Number);
   const dt = new Date(y, m - 1, d);
@@ -427,7 +427,7 @@ function renderSearchChips() {
   box.hidden = !chips.length;
 }
 
-// ---- Panel Filtry ------------------------------------------------------------
+// ---- Filters panel -----------------------------------------------------------
 function msSeg(key, options, label) {
   const seg = el("div", { class: "seg", role: "group", "aria-label": label, "data-ms-seg": key });
   const render = () => {
@@ -458,7 +458,7 @@ function msDateRange(fromKey, toKey, label) {
   ]);
 }
 
-// Překreslení seznamu bez ztráty fokusu: tlačítko se stejným klíčem dostane fokus zpět.
+// Redrawing the list without losing focus: the button with the same key gets the focus back.
 function msKeepFocus(box, render) {
   const key = document.activeElement?.closest?.("[data-ms-key]")?.dataset.msKey;
   const inside = box.contains(document.activeElement);
@@ -473,7 +473,7 @@ function msMoreBtn(flag, total) {
   } }, searchPage[flag] ? tx("search.f.showLess") : tx("search.f.showAll", { n: total }));
 }
 
-// Tagy v panelu: vybrané první, pak podle počtu klipů, pak abecedně.
+// Tags in the panel: selected first, then by number of clips, then alphabetically.
 function renderPanelTags() {
   const box = $("ms-p-tags");
   if (!box) return;
@@ -505,8 +505,8 @@ function renderPanelTags() {
   });
 }
 
-// Autoři v panelu: vybraní první, pak podle počtu nahraných klipů, pak abecedně.
-// Víc než PANEL_OWNERS → „Zobrazit všechny“ a pole pro hledání jména.
+// Authors in the panel: selected first, then by number of uploaded clips, then alphabetically.
+// More than PANEL_OWNERS -> "Show all" and an input to search by name.
 function renderPanelOwners() {
   const box = $("ms-p-owners");
   if (!box) return;
@@ -564,7 +564,7 @@ function setPanelOpen(open) {
     loadClipCounts();
     renderPanelLists();
     $("ms-panel").querySelectorAll(".seg").forEach(syncSegIndicator);
-    // Na mobilu (spodní panel) přesunout fokus dovnitř.
+    // On mobile (bottom panel) move the focus inside.
     if (matchMedia("(max-width: 640px)").matches) $("ms-panel-close").focus({ preventScroll: true });
   }
 }
@@ -573,7 +573,7 @@ function buildSearchUi() {
   if (searchPage.built) return;
   searchPage.built = true;
 
-  // Lišta: řazení · vybrané filtry · Vymazat vše · Filtry
+  // Bar: sorting, selected filters, Clear all, Filters
   const sort = el("select", { class: "input select", id: "ms-sort" }, [
     ["relevance", "search.sort.relevance"], ["uploaded-desc", "search.sort.uploadedDesc"], ["uploaded-asc", "search.sort.uploadedAsc"],
     ["clipped-desc", "search.sort.clippedDesc"], ["clipped-asc", "search.sort.clippedAsc"],
@@ -588,7 +588,7 @@ function buildSearchUi() {
     filtersBtn,
   );
 
-  // Panel: Tagy · Autor klipu · Pokročilé
+  // Panel: Tags, Clip author, Advanced
   const ownerQ = el("input", { class: "input", type: "search", id: "ms-p-owner-q", placeholder: tx("search.f.findOwner"), "aria-label": tx("search.f.findOwner"), autocomplete: "off", spellcheck: "false", hidden: true });
   ownerQ.addEventListener("input", () => { searchPage.ownerQ = ownerQ.value; renderPanelOwners(); });
   const head = (title, why) => el("p", { class: "ms-label ms-sec-head" }, [title, why ? el("span", { class: "ms-why", text: ` · ${why}` }) : null]);
@@ -620,7 +620,7 @@ function buildSearchUi() {
   syncSearchFilters();
 }
 
-// Stav filtrů → pilulky, počet na Filtry, „Vymazat vše“, hodnoty v panelu.
+// Filter state -> pills, count on Filters, "Clear all", values in the panel.
 function syncSearchFilters() {
   if (!searchPage.built) return;
   const p = searchPage;
@@ -634,7 +634,7 @@ function syncSearchFilters() {
   renderPanelLists();
 }
 
-// Select ukazuje řazení, které se opravdu použije (bez dotazu „Naposledy nahrané“).
+// The select shows the sorting that is really used (without a query "Latest uploaded").
 function msSyncSort() {
   const sel = $("ms-sort");
   if (sel) sel.value = msEffectiveSort();
@@ -649,7 +649,7 @@ function clearSearchFilters() {
   scheduleSearch(true);
 }
 
-// Esc zavře panel Filtry (pokud fokus není v poli hledání, to má vlastní Esc).
+// Esc closes the Filters panel (unless the focus is in the search input, that has its own Esc).
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || !searchPage.panelOpen || e.target === globalSearch) return;
   if (document.querySelector("dialog[open]")) return;
@@ -658,7 +658,7 @@ document.addEventListener("keydown", (e) => {
   $("ms-filters-btn").focus();
 });
 
-// ---- Výsledky -----------------------------------------------------------
+// ---- Results ------------------------------------------------------------
 function renderSearch({ keepGrid = false } = {}) {
   if (state.route?.page !== "search") return;
   buildSearchUi();
@@ -685,7 +685,7 @@ function renderSearch({ keepGrid = false } = {}) {
       el("button", { class: "btn btn-secondary", type: "button", onclick: () => runSearch(true) }, [icon("refresh", "icon-sm"), tx("common.retry")]),
     ]));
   } else if (!p.loaded) {
-    // Při novém hledání zůstanou staré výsledky vidět (ztlumené), jen poprvé kostra.
+    // During a new search the old results stay visible (dimmed), skeleton only the first time.
     const grid = $("search-grid");
     if (grid?.isConnected) grid.classList.add("is-stale");
     else box.replaceChildren(el("div", { class: "grid", id: "search-grid" }, Array.from({ length: 8 }, skeletonCard)));
@@ -701,28 +701,28 @@ function renderSearch({ keepGrid = false } = {}) {
 }
 
 $("search-more-btn").addEventListener("click", () => runSearch(false));
-// Načtení tagů / klipů (počty) → doplnit návrhy, panel a názvy v pilulkách.
+// Tags / clips (counts) loaded -> fill in suggestions, the panel and names in the pills.
 tagStore.listeners.add(() => { syncSearchFilters(); if (msSuggOpen()) renderSugg(); });
 clipCounts.listeners.add(() => { if (!clipCounts.loading) { renderPanelLists(); if (msSuggOpen()) renderSugg(); } });
 
-// Vstup na stránku hledání (router).
+// Entering the search page (router).
 function enterSearch(prevPage) {
   buildSearchUi();
   syncSearchQueryUi();
   loadTags();
   loadPeople().then(() => { syncSearchFilters(); if (msSuggOpen()) renderSugg(); });
-  loadClipCounts(); // počty u tagů a autorů
+  loadClipCounts(); // counts for tags and authors
   syncSearchFilters();
   if (searchParams().toString() !== searchPage.lastKey) scheduleSearch(true);
   else renderSearch();
-  // Fokus do pole: po „/“ vždy, po přechodu z jiné stránky jen s myší (na mobilu by vyjela klávesnice).
+  // Focus into the input: always after "/", after coming from another page only with a mouse (on mobile the keyboard would slide out).
   if (searchPage.focusOnEnter || (prevPage !== "search" && matchMedia("(hover: hover) and (pointer: fine)").matches)) {
     searchPage.focusOnEnter = false;
     globalSearch.focus({ preventScroll: true });
   }
 }
 
-// „/“ = hledat (mimo textová pole a dialogy)
+// "/" = search (outside text inputs and dialogs)
 document.addEventListener("keydown", (e) => {
   if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
   if ($("view-app").hidden || document.querySelector("dialog[open]")) return;

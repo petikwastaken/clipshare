@@ -1,6 +1,6 @@
-// Clipshare SPA – router.js
+// Clipshare SPA: router.js
 // Router (#latest, #mine, #tags, #tags/<id>, #search, #people, #people/<uid>).
-// Soubory se načítají v pevném pořadí (viz spa.html) a sdílejí jeden globální obor.
+// Files load in a fixed order (see spa.html) and share one global scope.
 "use strict";
 
 // ========================================================================
@@ -24,7 +24,7 @@ function currentRoute() {
   if (h === "search") return { page: "search" };
   if (h === "people") return { page: "people" };
   const p = h.match(/^people\/(\d+)$/);
-  if (p) return { page: "person", id: p[1] }; // Discord ID jako text (nevejde se do čísla)
+  if (p) return { page: "person", id: p[1] }; // Discord ID as text (doesn't fit into a number)
   const m = h.match(/^tags\/(\d+)$/);
   if (m) return { page: "tag", id: Number(m[1]) };
   return { page: "latest" };
@@ -42,7 +42,7 @@ function enterRoute() {
   if (!prev || prev.page !== r.page || prev.id !== r.id) {
     const pageEl = $(`page-${r.page}`);
     pageEl.classList.remove("page-enter");
-    void pageEl.offsetWidth; // restart animace
+    void pageEl.offsetWidth; // restart the animation
     pageEl.classList.add("page-enter");
   }
   const navKey = r.page === "tag" ? "tags" : r.page === "person" ? "people" : r.page;
@@ -78,7 +78,7 @@ function enterRoute() {
 
 window.addEventListener("hashchange", enterRoute);
 tagStore.listeners.add(() => { renderTagsPage(); renderTagDetail(); });
-// Počty dorazily → tagy a lidé (seznamy klipů se jen překreslí z paměti).
+// The counts arrived -> tags and people (clip lists are just redrawn from memory).
 clipCounts.listeners.add(() => { if (!clipCounts.loading) renderIndexPages(); });
 
 $("tags-search").addEventListener("input", (e) => { tagsPage.query = e.target.value; renderTagsPage(); });

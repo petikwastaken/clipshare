@@ -1,10 +1,10 @@
-// Clipshare SPA – install.js
-// Nabídka „Přidat na plochu“ na telefonu:
-//  • Android / Chrome: čeká na událost beforeinstallprompt a tlačítko „Přidat“ ukáže systémový dialog,
-//  • iPhone / iPad: nic takového neexistuje, ukážeme návod (Sdílet → Přidat na plochu).
-// Zobrazí se jen na telefonu/tabletu, po přihlášení, mimo Discord Activity, mimo už
-// nainstalovanou aplikaci, a po zavření se 30 dní neukazuje.
-// Soubory se načítají v pevném pořadí (viz spa.html) a sdílejí jeden globální obor.
+// Clipshare SPA: install.js
+// "Add to home screen" offer on a phone:
+//  • Android / Chrome: waits for the beforeinstallprompt event and the "Add" button shows the system dialog,
+//  • iPhone / iPad: nothing like that exists, we show instructions (Share -> Add to Home Screen).
+// Only shown on a phone/tablet, after login, outside the Discord Activity, outside an already
+// installed app, and after closing it doesn't show up for 30 days.
+// Files load in a fixed order (see spa.html) and share one global scope.
 "use strict";
 
 (function () {
@@ -12,9 +12,9 @@
   const DISMISS_DAYS = 30;
   if (window.CLIPSHARE_ACTIVITY) return;
 
-  // Service worker (jen na https nebo localhost).
+  // Service worker (only on https or localhost).
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
-    navigator.serviceWorker.register("sw.js").catch(() => { /* bez instalace, nevadí */ });
+    navigator.serviceWorker.register("sw.js").catch(() => { /* no install, doesn't matter */ });
   }
 
   const standalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
@@ -23,14 +23,14 @@
   const dismissed = () => {
     try { return Date.now() - Number(localStorage.getItem(DISMISS_KEY) || 0) < DISMISS_DAYS * 864e5; } catch { return false; }
   };
-  const remember = () => { try { localStorage.setItem(DISMISS_KEY, String(Date.now())); } catch { /* nevadí */ } };
+  const remember = () => { try { localStorage.setItem(DISMISS_KEY, String(Date.now())); } catch { /* doesn't matter */ } };
 
-  let deferred = null;   // událost beforeinstallprompt
+  let deferred = null;   // the beforeinstallprompt event
   let banner = null;
   let tries = 0;
 
   window.addEventListener("beforeinstallprompt", (e) => {
-    e.preventDefault(); // vlastní banner místo výchozího mini-infobaru
+    e.preventDefault(); // our own banner instead of the default mini-infobar
     deferred = e;
     schedule();
   });
@@ -66,20 +66,20 @@
         await ev.prompt();
         const { outcome } = await ev.userChoice;
         if (outcome === "dismissed") remember();
-      } catch { /* dialog nešel zobrazit */ }
+      } catch { /* the dialog couldn't be shown */ }
     });
   }
 
   function tryShow() {
     if (banner || standalone() || dismissed() || !isTouchDevice()) return true;
-    if (!state.user || $("view-app").hidden) return false;           // počkat na přihlášení
-    if (document.querySelector("dialog[open]")) return false;        // nepřekážet dialogům
+    if (!state.user || $("view-app").hidden) return false;           // wait for login
+    if (document.querySelector("dialog[open]")) return false;        // don't get in the way of dialogs
     if (deferred) { show("prompt"); return true; }
     if (isIos()) { show("ios"); return true; }
     return false;
   }
 
-  // Přihlášení ani dialogy nemají „událost“, takže se chvíli pravidelně kontroluje.
+  // Login and dialogs have no "event", so we check regularly for a while.
   function schedule() {
     const timer = setInterval(() => {
       if (tryShow() || ++tries > 40) clearInterval(timer);

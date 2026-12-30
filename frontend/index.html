@@ -11,14 +11,15 @@
   <meta property="og:locale" content="cs_CZ">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Clipshare">
-  <!-- SEO: build-landing.js sem dosadí canonical, hreflang a náhled odkazu (potřebují doménu) -->
+  <!-- SEO: build-landing.js puts canonical, hreflang and the link preview here (they need the domain) -->
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <!-- Discord Activity: při spuštění z Discordu přesměruje na activity.html -->
+  <!-- Discord Activity: when opened from Discord it redirects to activity.html -->
   <script src="/js/activity-redirect.js?v=3"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="preload" as="image" href="/landing/multipov.webp?v=202612301331">
   <style>
     :root {
       color-scheme: dark;
@@ -75,7 +76,7 @@
     .skip { position: absolute; left: 16px; top: -60px; z-index: 50; padding: 10px 14px; background: var(--elevated); border-radius: 8px; }
     .skip:focus { top: 12px; }
 
-    /* Tlačítka: žlutá jen jedna na obrazovku, obrys + text */
+    /* Buttons: only one yellow per screen, outline + text */
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 10px;
       min-height: 44px; padding: 0 18px; border-radius: 8px;
@@ -90,7 +91,7 @@
     .btn.go:active { background: var(--cta-press); }
     .btn.big { min-height: 52px; padding: 0 24px; font-size: 16px; }
 
-    /* Hlavička */
+    /* Header */
     .top {
       position: sticky; top: 0; z-index: 20;
       background: rgba(15, 15, 16, .88); backdrop-filter: blur(12px);
@@ -126,7 +127,7 @@
     }
 
     .ava { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font: 700 11px/1 var(--sans); color: #141413; flex: none; }
-    /* Příběh klipu: text vlevo se scrolluje, okno vpravo stojí (sticky) */
+    /* Clip story: the text on the left scrolls, the window on the right stays (sticky) */
     .story { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); column-gap: clamp(32px, 5vw, 72px); }
     .story > .txt { grid-column: 1; min-height: 76vh; display: flex; flex-direction: column; justify-content: center; gap: 18px; padding-block: 40px; }
     .story > .txt.intro { min-height: calc(100vh - 68px); gap: 28px; padding-block: 24px 64px; }
@@ -148,10 +149,10 @@
     .dots i { width: 28px; height: 3px; border-radius: 3px; background: var(--border-hover); transition: background-color .3s; }
     .dots i.on { background: var(--text); }
 
-    /* Na výšku: okno drží nahoře, text hned pod ním. Telefon na šířku má dva sloupce jako desktop */
+    /* Portrait: the window stays at the top, the text right below it. A phone in landscape has two columns like desktop */
     @media (max-width: 900px) and (orientation: portrait) {
       .story { grid-template-columns: minmax(0, 1fr); }
-      /* 11vh = kde začíná 78vh blok přichycený na střed; 62.5vw = výška okna 16:10 */
+      /* 11vh = where a 78vh block stuck to the center starts; 62.5vw = height of the 16:10 window */
       .story > .txt { min-height: 78vh; justify-content: flex-start; padding: calc(62.5vw - 11vh + 134px) 0 24px; }
       .story > .txt.intro { min-height: 0; padding-block: 24px 32px; scroll-snap-align: none; }
       .stage-col { grid-column: 1; grid-row: auto; position: sticky; top: 68px; z-index: 5; background: var(--bg); padding-block: 8px 12px; margin-inline: calc(var(--gutter) * -1); padding-inline: var(--gutter); }
@@ -159,7 +160,7 @@
       .dots { margin-top: 10px; }
     }
 
-    /* Okno (všechny rozměry v cqw, takže se celé škáluje) */
+    /* Window (all sizes in cqw, so the whole thing scales) */
     .screen {
       position: relative; aspect-ratio: 16 / 10; border-radius: 16px; overflow: hidden;
       background: #0b0b0c; border: 1px solid var(--border); container-type: inline-size;
@@ -172,10 +173,7 @@
       font-size: 2.2cqw; line-height: 1.35;
     }
     .hclip.ready { transition: left .8s, top .8s, width .8s, height .8s, border-radius .8s; transition-timing-function: cubic-bezier(.65, 0, .35, 1); }
-    .hclip .hud, .hclip .hbar, .hclip .who { opacity: 0; transition: opacity .3s; }
-    .hud { position: absolute; inset: 0; }
-    .hud svg { width: 100%; height: 100%; }
-    .stage[data-step="0"] .hud, .stage[data-step="1"] .hud { opacity: 1; transition-delay: .5s; }
+    .hclip .hbar, .hclip .who { opacity: 0; transition: opacity .3s; }
     .hbar { position: absolute; left: 4%; right: 4%; bottom: 6%; height: 1.4%; min-height: 3px; border-radius: 4px; background: rgba(255, 255, 255, .25); overflow: hidden; }
     .hbar i { display: block; height: 100%; width: 30%; background: var(--work); }
     .stage[data-step="4"] .hbar { opacity: 1; transition-delay: .6s; }
@@ -184,11 +182,10 @@
     .stage[data-step="0"] .l-game, .stage[data-step="1"] .l-game,
     .stage[data-step="2"] .l-up, .stage[data-step="3"] .l-lib,
     .stage[data-step="4"] .l-act, .stage[data-step="5"] .l-pov { opacity: 1; transform: none; }
-    .ill { position: absolute; inset: 0; }
-    .ill svg, .hclip > video, .layer > video, .player > video, .pv > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    .ill { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
     .screen .ava { width: 3.6cqw; height: 3.6cqw; font-size: 1.7cqw; }
 
-    /* 1: hra + oznámení nahrávacího programu */
+    /* 1: game + notification of the recording program */
     .rec {
       position: absolute; right: 3cqw; top: 3cqw; display: flex; align-items: center; gap: 1.6cqw;
       padding: 1.4cqw 2.2cqw 1.4cqw 1.4cqw; border-radius: 1.4cqw; background: rgba(15, 15, 16, .88);
@@ -203,7 +200,7 @@
     .stage[data-step="1"] .flash { animation: flash .7s ease-out; }
     @keyframes flash { 0% { opacity: .5; } 100% { opacity: 0; } }
 
-    /* 2: klient po hře */
+    /* 2: client after the game */
     .l-up { background: radial-gradient(120% 90% at 50% 100%, #1d1d21, #0b0b0c); }
     .win { position: absolute; left: 12cqw; right: 12cqw; top: 9cqw; border-radius: 1.6cqw; background: var(--elevated); border: 1px solid var(--border-hover); overflow: hidden; }
     .win-bar { display: flex; align-items: center; gap: 1.4cqw; padding: 1.6cqw 2.2cqw; border-bottom: 1px solid var(--border); font-weight: 600; }
@@ -212,7 +209,7 @@
     .job { display: grid; grid-template-columns: 13cqw minmax(0, 1fr) auto; gap: 2cqw; align-items: center; padding: 1.8cqw 2.2cqw; }
     .job + .job { border-top: 1px solid var(--border); }
     .job .th { aspect-ratio: 16 / 9; border-radius: .8cqw; overflow: hidden; }
-    .job .th svg { width: 100%; height: 100%; }
+    .th img { display: block; width: 100%; height: 100%; object-fit: cover; }
     .job b { display: block; font-weight: 600; }
     .job small { display: block; font-size: 1.8cqw; color: var(--muted); margin-top: .4cqw; }
     .job .ok-t { color: var(--success); }
@@ -222,19 +219,18 @@
     .stage[data-step="2"] .prog i { animation: prog 3.2s ease-in-out infinite; }
     @keyframes prog { from { width: 8%; } to { width: 100%; } }
 
-    /* 3: knihovna party */
+    /* 3: the group's library */
     .l-lib { background: var(--bg); }
     .lib-bar { display: flex; align-items: center; gap: 2cqw; padding: 2cqw 3cqw; border-bottom: 1px solid var(--border); }
     .lib-bar img { width: 3cqw; height: 3cqw; }
     .lib-search { flex: 1; display: flex; align-items: center; gap: 1.2cqw; height: 4.6cqw; padding: 0 1.6cqw; border-radius: .9cqw; background: var(--surface); border: 1px solid var(--border); color: var(--muted); font-size: 1.9cqw; }
     .lib-search svg { width: 2.2cqw; height: 2.2cqw; }
-    .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2cqw; padding: 2.6cqw 3cqw; }
+    .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.6cqw; padding: 2.2cqw 3cqw; }
     .clip { border-radius: 1.2cqw; overflow: hidden; background: var(--surface); border: 1px solid var(--border); }
     .clip .th { aspect-ratio: 16 / 9; }
-    .clip .th svg { width: 100%; height: 100%; }
-    .clip .m { padding: 1.2cqw 1.4cqw 1.4cqw; display: grid; gap: .8cqw; font-size: 1.8cqw; }
+    .clip .m { padding: 1cqw 1.2cqw 1.1cqw; display: grid; gap: .5cqw; font-size: 1.6cqw; }
     .clip .m b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .clip .m span { color: var(--muted); font-size: 1.6cqw; }
+    .clip .m span { color: var(--muted); font-size: 1.4cqw; }
     .clip.new { border-color: rgba(255, 255, 255, .7); }
     .clip.new { transition: border-color .4s .7s; }
     .stage:not([data-step="3"]) .clip.new { border-color: var(--border); }
@@ -244,13 +240,12 @@
     .avas .ava + :not(.ava) { margin-left: 1cqw; }
     .screen .avas .ava { width: 2.8cqw; height: 2.8cqw; font-size: 1.3cqw; }
 
-    /* 4: Activity ve vc */
+    /* 4: Activity in vc */
     .l-act { background: #0b0b0c; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
     .act-top { display: flex; align-items: center; gap: 1.2cqw; padding: 1.8cqw 3cqw; color: var(--text-2); font-size: 1.9cqw; }
     .act-top svg { width: 2.4cqw; height: 2.4cqw; }
     .act-top b { color: var(--text); font-weight: 600; }
     .player { margin: 0 3cqw; border-radius: 1.4cqw; overflow: hidden; position: relative; background: var(--surface); border: 1px solid var(--border); }
-    .player > svg, .player > video { width: 100%; height: 100%; object-fit: cover; }
     .stage[data-step="5"] .tl i { animation: prog 9s linear infinite; }
     .people { display: flex; align-items: center; gap: 1.6cqw; padding: 2cqw 3cqw; }
     .people .ava { width: 5cqw; height: 5cqw; font-size: 2.1cqw; }
@@ -265,7 +260,7 @@
     .povs { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); grid-template-rows: 1fr 1fr; gap: 1.2cqw; min-height: 0; }
     .pv { position: relative; border-radius: 1cqw; overflow: hidden; background: var(--surface); }
     .pv:first-child { grid-row: span 2; }
-    .pv > svg, .pv > video { width: 100%; height: 100%; object-fit: cover; }
+    .hclip > video { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
     .who { position: absolute; left: 1.2cqw; top: 1.2cqw; padding: .4cqw 1.2cqw; border-radius: .8cqw; background: rgba(15, 15, 16, .8); font-weight: 600; font-size: 1.7cqw; }
     .stage[data-step="5"] .pv + .pv { animation: pv .55s .55s cubic-bezier(.2, .8, .2, 1) both; }
     .stage[data-step="5"] .pv:nth-child(3) { animation-delay: .7s; }
@@ -274,7 +269,7 @@
     .tl > span:nth-child(2) { height: .7cqw; border-radius: 1cqw; background: var(--elevated); overflow: hidden; }
     .tl i { display: block; height: 100%; width: 30%; background: var(--work); }
 
-    /* Telefon na výšku: okno je malé, obsah v něm proto větší */
+    /* Phone in portrait: the window is small, so the content in it is bigger */
     @media (max-width: 600px) and (orientation: portrait) {
       .layer, .hclip { font-size: 3.5cqw; }
       .rec img { width: 7.5cqw; height: 7.5cqw; }
@@ -291,12 +286,12 @@
       .people .ava { width: 6.4cqw; height: 6.4cqw; font-size: 3cqw; }
     }
 
-    /* Čísla pod příběhem */
+    /* Numbers below the story */
     .numbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
     .numbers strong { display: block; font-size: clamp(36px, 4.4vw, 56px); line-height: 1; font-weight: 800; letter-spacing: -0.04em; margin-bottom: 12px; }
     .numbers p { color: var(--text-2); font-size: 15px; max-width: 22em; }
     @media (max-width: 760px) { .numbers { grid-template-columns: minmax(0, 1fr); } }
-    /* Srovnání */
+    /* Comparison */
     .cost { margin-bottom: 48px; display: grid; gap: 32px; }
     .cost-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 48px; }
     .cost-top h3 { font-size: 20px; font-weight: 600; }
@@ -322,7 +317,7 @@
     tbody th { font-weight: 500; color: var(--text-2); width: 26%; }
     td.us { color: var(--text); font-weight: 600; background: rgba(255, 255, 255, .03); }
     td.bad { color: var(--muted); }
-    /* Telefon: název řádku nad třemi sloupci, ať je Clipshare vidět bez posouvání */
+    /* Phone: row name above the three columns, so Clipshare is visible without scrolling */
     @media (max-width: 640px) {
       table { min-width: 0; font-size: 14px; line-height: 1.4; }
       table, thead, tbody { display: block; }
@@ -338,7 +333,7 @@
     .sources { margin-top: 18px; color: var(--muted); font-size: 13px; }
     .sources a { color: var(--text-2); }
 
-    /* Vlastní server */
+    /* Your own server */
     .costs { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--border); }
     .costs li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 24px; padding: 20px 0; border-bottom: 1px solid var(--border); }
     .costs b { font-size: 17px; font-weight: 600; }
@@ -363,7 +358,7 @@
     }
     @media (max-width: 520px) { .band h2 { font-size: clamp(24px, 7.4vw, 32px); } }
 
-    /* Pošli to */
+    /* Send it */
     .pass { text-align: center; }
     .pass .wrap { display: grid; justify-items: center; gap: 24px; }
     .pass .lead { margin: 0 auto; }
@@ -379,7 +374,7 @@
     .faq details[open] summary::after { transform: rotate(45deg); }
     .faq details p { padding: 0 0 24px; color: var(--text-2); max-width: 44em; }
 
-    /* Patička */
+    /* Footer */
     .foot { border-top: 1px solid var(--border); padding-block: 48px; }
     .foot .wrap { display: flex; flex-wrap: wrap; gap: 24px 48px; justify-content: space-between; align-items: flex-start; }
     .foot-brand { display: grid; gap: 12px; max-width: 360px; color: var(--muted); font-size: 14px; }
@@ -427,7 +422,7 @@
     <section class="wrap story" id="top">
       <div class="txt intro hero-copy">
         <h1><span data-i18n="land.hero.title1">Klipy celé party.</span><span data-i18n="land.hero.title2">Na jednom místě.</span></h1>
-        <p class="lead" data-i18n="land.hero.lead">Klipuješ dál v NVIDII, Medalu nebo SteelSeries. Clipshare klipy po hře nahraje sám a parta je najde na webu i ve VC na Discordu.</p>
+        <p class="lead" data-i18n="land.hero.lead">Klipuj přímo v Clipsharu, nebo dál v NVIDII, Medalu či SteelSeries. Klipy se po hře nahrají samy a parta je najde na webu i ve voicu na Discordu.</p>
         <div class="actions">
           <a class="btn go big" id="hero-login" href="/spa.html" data-i18n="land.login">Přihlásit se</a>
           <a class="btn big" href="#server">
@@ -447,15 +442,15 @@
           <div class="screen">
             <div class="layer l-game">
               <div class="flash"></div>
-              <div class="rec"><img id="rec-logo" src="/landing/nvidia.png" alt=""><div><b data-i18n="land.st.saved">Klip uložen</b><span id="rec-app">NVIDIA</span></div></div>
+              <div class="rec"><img id="rec-logo" src="/brand/mark.svg" alt=""><div><b data-i18n="land.st.saved">Klip uložen</b><span id="rec-app">Clipshare</span></div></div>
             </div>
 
             <div class="layer l-up">
               <div class="win">
                 <div class="win-bar"><img src="/brand/mark.svg" alt="">Clipshare<span data-i18n="land.st.gameOver">Hra skončila · 3 klipy</span></div>
-                <div class="job"><div class="th" data-slot="2"></div><div><b data-i18n="land.demo.clip">Poslední kolo, 3 proti 1</b><small class="ok-t" data-i18n="land.st.done">Nahráno</small></div><span class="size">184 → 110 MB</span></div>
-                <div class="job"><div class="th" data-scene="0" data-nomark></div><div><b data-i18n="land.lib.c2">Ten skok přes střechu</b><small data-i18n="land.st.converting">Převod do AV1</small><div class="prog"><i></i></div></div><span class="size">96 MB</span></div>
-                <div class="job"><div class="th" data-scene="2" data-nomark></div><div><b data-i18n="land.lib.c3">Ondra a granát</b><small data-i18n="land.st.queued">Ve frontě</small></div><span class="size">71 MB</span></div>
+                <div class="job"><div class="th" data-slot="2"></div><div><b data-i18n="land.demo.clip">Neshiftíme, jedeme bomby</b><small class="ok-t" data-i18n="land.st.done">Nahráno</small></div><span class="size">184 → 110 MB</span></div>
+                <div class="job"><div class="th"><img src="/landing/c2.webp?v=202612301331" alt=""></div><div><b data-i18n="land.lib.c2">Chtěl bych oznámit, že jsem momentálně spad do lávy</b><small data-i18n="land.st.converting">Převod do AV1</small><div class="prog"><i></i></div></div><span class="size">96 MB</span></div>
+                <div class="job"><div class="th"><img src="/landing/c3.webp?v=202612301331" alt=""></div><div><b data-i18n="land.lib.c3">Standa raguje v R.E.P.O. shopu</b><small data-i18n="land.st.queued">Ve frontě</small></div><span class="size">71 MB</span></div>
               </div>
             </div>
 
@@ -465,12 +460,14 @@
                 <div class="lib-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span data-i18n="land.st.search">Hledat klipy, lidi, hry…</span></div>
               </div>
               <div class="grid">
-                <div class="clip new"><div class="th" data-slot="3"></div><div class="m"><b data-i18n="land.demo.clip">Poslední kolo, 3 proti 1</b><div class="avas"><span class="ava" data-ini="1" style="background:#F2B8A0">K</span><span class="ava" data-ini="3" style="background:#C9B8F0">O</span><span class="ava" data-ini="2" style="background:#A8D8C8">M</span><span data-i18n="land.st.now">právě teď</span></div></div></div>
-                <div class="clip"><div class="th" data-scene="0" data-nomark></div><div class="m"><b data-i18n="land.lib.c2">Ten skok přes střechu</b><span data-i18n="land.lib.c2m">včera</span></div></div>
-                <div class="clip"><div class="th" data-scene="2" data-nomark></div><div class="m"><b data-i18n="land.lib.c3">Ondra a granát</b><span data-i18n="land.lib.c3m">pondělí</span></div></div>
-                <div class="clip"><div class="th" data-scene="2" data-nomark data-flip></div><div class="m"><b data-i18n="land.lib.c4">Ace na posledním bodě</b><span data-i18n="land.lib.c4m">minulý týden</span></div></div>
-                <div class="clip"><div class="th" data-scene="1" data-nomark data-flip></div><div class="m"><b data-i18n="land.lib.c5">Pád z mostu</b><span data-i18n="land.lib.c5m">minulý týden</span></div></div>
-                <div class="clip"><div class="th" data-scene="0" data-nomark data-flip></div><div class="m"><b data-i18n="land.lib.c6">Večerní session</b><span data-i18n="land.lib.c6m">před 2 týdny</span></div></div>
+                <div class="clip new"><div class="th" data-slot="3"></div><div class="m"><b data-i18n="land.demo.clip">Neshiftíme, jedeme bomby</b><div class="avas"><span class="ava" data-ini="1" style="background:#F2B8A0">K</span><span class="ava" data-ini="3" style="background:#C9B8F0">O</span><span class="ava" data-ini="2" style="background:#A8D8C8">M</span><span data-i18n="land.st.now">právě teď</span></div></div></div>
+                <div class="clip"><div class="th"><img src="/landing/c2.webp?v=202612301331" alt=""></div><div class="m"><b data-i18n="land.lib.c2">Chtěl bych oznámit, že jsem momentálně spad do lávy</b><span data-i18n="land.lib.c2m">Minecraft · včera</span></div></div>
+                <div class="clip"><div class="th"><img src="/landing/c3.webp?v=202612301331" alt=""></div><div class="m"><b data-i18n="land.lib.c3">Standa raguje v R.E.P.O. shopu</b><span data-i18n="land.lib.c3m">R.E.P.O. · včera</span></div></div>
+                <div class="clip"><div class="th"><img src="/landing/c4.webp?v=202612301331" alt=""></div><div class="m"><b data-i18n="land.lib.c4">Hej, můžeš mě nechat mluvit?</b><span data-i18n="land.lib.c4m">Among Us · v pondělí</span></div></div>
+                <div class="clip"><div class="th"><img src="/landing/c5.webp?v=202612301331" alt=""></div><div class="m"><b data-i18n="land.lib.c5">AK vs. brokovnice</b><span data-i18n="land.lib.c5m">CS2 · v pondělí</span></div></div>
+                <div class="clip"><div class="th"><img src="/landing/c6.webp?v=202612301331" alt=""></div><div class="m"><b data-i18n="land.lib.c6">Sundej mi tu spearu</b><span data-i18n="land.lib.c6m">Rust · v neděli</span></div></div>
+                <div class="clip"><div class="th"><img src="/landing/c7.webp?v=202612301331" alt=""></div><div class="m"><b data-i18n="land.lib.c7">Utečte! Utečte!</b><span data-i18n="land.lib.c7m">R.E.P.O. · v neděli</span></div></div>
+                <div class="clip"><div class="th"><img src="/landing/c8.webp?v=202612301331" alt=""></div><div class="m"><b data-i18n="land.lib.c8">Rush, don't stop!</b><span data-i18n="land.lib.c8m">CS2 · minulý týden</span></div></div>
               </div>
             </div>
 
@@ -490,17 +487,16 @@
             </div>
 
             <div class="layer l-pov">
-              <div class="pov-top"><b data-i18n="land.demo.clip">Poslední kolo, 3 proti 1</b><span data-i18n="land.demo.views">Multi-POV · 3 pohledy</span></div>
+              <div class="pov-top"><b data-i18n="land.demo.clip">Neshiftíme, jedeme bomby</b><span data-i18n="land.demo.views">Multi-POV · 3 pohledy</span></div>
               <div class="povs">
                 <div class="pv" data-slot="5"></div>
-                <div class="pv" data-media="pov2"><div class="ill" data-scene="0"></div><span class="who" data-n="3">Ondra</span></div>
-                <div class="pv" data-media="pov3"><div class="ill" data-scene="2"></div><span class="who" data-n="2">Míša</span></div>
+                <div class="pv" data-media="pov2"><canvas class="ill"></canvas><span class="who" data-n="3">Ondra</span></div>
+                <div class="pv" data-media="pov3"><canvas class="ill"></canvas><span class="who" data-n="2">Míša</span></div>
               </div>
-              <div class="tl"><span>0:07</span><span><i></i></span><span>0:14</span></div>
+              <div class="tl"><span id="tl-now">0:07</span><span><i></i></span><span id="tl-len">0:14</span></div>
             </div>
             <div class="hclip" id="hclip" data-media="clip">
-              <div class="ill" data-scene="1"></div>
-              <div class="hud" data-hud></div>
+              <canvas class="ill"></canvas>
               <div class="hbar"><i></i></div>
               <span class="who" data-n="1">Karel</span>
             </div>
@@ -510,9 +506,9 @@
       </div>
 
       <div class="txt" data-step="1" id="jak">
-        <span class="tag"><img src="/landing/nvidia.png" alt=""><img src="/landing/medal.png" alt=""><img src="/landing/steelseries.png" alt=""></span>
+        <span class="tag"><img src="/brand/mark.svg" alt=""><img src="/landing/nvidia.png" alt=""><img src="/landing/medal.png" alt=""><img src="/landing/steelseries.png" alt=""></span>
         <h2 data-i18n="land.s1.title">Klipneš jako vždycky.</h2>
-        <p data-i18n="land.s1.text">NVIDIA, Medal nebo SteelSeries. Program i klávesa zůstávají, Clipshare si klipy najde sám.</p>
+        <p data-i18n="land.s1.text">Nahrávat umí rovnou Clipshare. A když jsi zvyklý na NVIDII, Medal nebo SteelSeries, zůstaň u nich, klipy si najde sám.</p>
       </div>
       <div class="txt" data-step="2">
         <h2 data-i18n="land.s2.title">Po hře se klip nahraje sám.</h2>
@@ -534,7 +530,7 @@
 
     <section class="band">
       <div class="wrap numbers">
-        <div><strong>2–4 MB</strong><p data-i18n="land.how.n1">paměti si klient vezme v klidu. Rust, žádný Electron.</p></div>
+        <div><strong>2–4 MB</strong><p data-i18n="land.how.n1">paměti si vezme klient na pozadí, když nenahrává. Rust, žádný Electron.</p></div>
         <div><strong>0</strong><p data-i18n="land.how.n2">uploadů během hry. Síť patří hře.</p></div>
         <div><strong data-i18n="land.how.n3big">−40 %</strong><p data-i18n="land.how.n3">menší klip z NVIDIE po převodu do AV1. Rozlišení i fps zůstávají.</p></div>
       </div>
@@ -650,7 +646,7 @@
           <details><summary data-i18n="land.faq.q1">Kolik to stojí?</summary><p data-i18n="land.faq.a1">Clipshare je zdarma. Platí se jen úložiště podle využití: na Backblaze B2 6,95 $ za TB měsíčně, prvních 10 GB zdarma.</p></details>
           <details><summary data-i18n="land.faq.q2">Jak se dostanu do Clipsharu své party?</summary><p data-i18n="land.faq.a2">Admin vaší instance tě přidá podle Discord účtu. Pak se přihlásíš přes Discord.</p></details>
           <details><summary data-i18n="land.faq.q3">Kdo uvidí moje klipy?</summary><p data-i18n="land.faq.a3">Veřejný klip přehraje každý s odkazem, soukromý jen členové vaší instance. Klipy leží na úložišti vaší party.</p></details>
-          <details><summary data-i18n="land.faq.q4">Musím přestat používat Medal?</summary><p data-i18n="land.faq.a4">Ne. Klient bere klipy z Medalu, NVIDIA i SteelSeries. Jen je už nemusíš posílat na cizí servery.</p></details>
+          <details><summary data-i18n="land.faq.q4">Musím přestat používat Medal?</summary><p data-i18n="land.faq.a4">Ne. Clipshare umí klipovat sám, ale bere i klipy z Medalu, NVIDIA a SteelSeries. Jen je už nemusíš posílat na cizí servery.</p></details>
           <details><summary data-i18n="land.faq.q5">Co o mně ví bot?</summary><p data-i18n="land.faq.a5">Bot je volitelný. Vidí, kdo je v kterém voice kanálu, jestli má vypnutý mikrofon a co hraje. Slouží jen k tagování a admin má členy předem upozornit.</p></details>
           <details><summary data-i18n="land.faq.q6">Funguje to na Macu nebo Linuxu?</summary><p data-i18n="land.faq.a6">Web a Activity ano. Klient pro automatický upload je zatím jen pro Windows.</p></details>
         </div>
@@ -674,10 +670,10 @@
     </div>
   </footer>
 
-  <script src="/js/config.js?v=202612151744"></script>
-  <script src="/js/lang/cs.js?v=202612151744"></script>
-  <script src="/js/lang/en.js?v=202612151744"></script>
-  <script src="/js/i18n.js?v=202612151744"></script>
-  <script src="/js/landing.js?v=202612151744"></script>
+  <script src="/js/config.js?v=202612301331"></script>
+  <script src="/js/lang/cs.js?v=202612301331"></script>
+  <script src="/js/lang/en.js?v=202612301331"></script>
+  <script src="/js/i18n.js?v=202612301331"></script>
+  <script src="/js/landing.js?v=202612301331"></script>
 </body>
 </html>

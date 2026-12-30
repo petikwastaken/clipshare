@@ -1,22 +1,22 @@
-// Clipshare SPA – upload.js
-// Nahrávání: fronta více souborů, multipart do R2, formulář, nahrávání na pozadí.
-// Soubory se načítají v pevném pořadí (viz spa.html) a sdílejí jeden globální obor.
+// Clipshare SPA: upload.js
+// Upload: queue of more files, multipart to R2, form, uploading in the background.
+// Files load in a fixed order (see spa.html) and share one global scope.
 "use strict";
 
 // ========================================================================
-// Upload klipů – fronta více souborů
+// Uploading clips: queue of more files
 // ========================================================================
-// Po výběru se video hned (potichu) nahrává a uživatel mezitím vyplní
-// název → tagy → zbytek. Víc souborů = svislé taby vlevo, každý s průběhem.
-// Flow jednoho klipu (API.md 8 + 12):
-//   start → (part-url → PUT do R2) × N → complete → [po uložení] edit → tags → thumbnail
+// After picking, the video starts uploading right away (silently) and the user fills in
+// title -> tags -> the rest in the meantime. More files = vertical tabs on the left, each with its progress.
+// Flow of one clip (API.md 8 + 12):
+//   start -> (part-url -> PUT to R2) × N -> complete -> [after saving] edit -> tags -> thumbnail
 const MIB = 1024 * 1024;
-const PART_SIZE = 8 * MIB;          // S3/R2: min. 5 MiB kromě poslední části
+const PART_SIZE = 8 * MIB;          // S3/R2: min. 5 MiB except the last part
 const MAX_PARTS = 10000;
 const PART_RETRIES = 3;
-const UPLOAD_CONCURRENCY = 3;       // části jednoho videa nahrávané souběžně
+const UPLOAD_CONCURRENCY = 3;       // parts of one video uploaded at the same time
 const SPEED_WINDOW_MS = 2000;
-const THUMB_MAX_BYTES = 1 * MIB;    // limit backendu
+const THUMB_MAX_BYTES = 1 * MIB;    // backend limit
 const VIDEO_EXT = /\.(mp4|webm)$/i;
 const THUMB_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 
@@ -31,8 +31,8 @@ let upItemSeq = 0;
 const activeItem = () => up.items.find((i) => i.id === up.activeId) || null;
 
 // ---- Auto-tagging (js/autotag.js) -------------------------------------------
-// Klip ještě nemusí být nahraný: autor = ten, kdo nahrává, konec = datum
-// změny souboru (kdy se klip uložil), začátek = konec − délka videa.
+// The clip doesn't have to be uploaded yet: author = whoever is uploading, end = the file's
+// modified date (when the clip was saved), start = end - video length.
 const upAutotag = setupAutotagButton({
   button: $("up-autotag"),
   status: $("up-autotag-status"),
@@ -83,7 +83,7 @@ function formatEta(sec) {
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const abortError = () => new DOMException("Aborted", "AbortError");
 
-// ---- Video: délka + snímek pro náhled (lokálně v prohlížeči) ----------------
+// ---- Video: length + frame for the thumbnail (locally in the browser) -------
 function probeVideo(file) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
@@ -106,7 +106,7 @@ function probeVideo(file) {
     v.addEventListener("loadedmetadata", async () => {
       let duration = v.duration;
       if (!isFinite(duration)) {
-        // WebM často nemá délku v hlavičce → skok na konec ji donutí spočítat.
+        // WebM often has no length in its header -> jumping to the end makes the browser compute it.
         duration = await new Promise((res) => {
           const t = setTimeout(() => res(NaN), 8000);
           v.addEventListener("durationchange", function onChange() {
@@ -151,7 +151,7 @@ function captureFrame(v, time) {
   });
 }
 
-// PUT jedné části do R2 přes XHR (kvůli průběhu nahrávání).
+// PUT of one part to R2 through XHR (because of the upload progress).
 function putPart(url, blob, onProgress, signal) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -166,8 +166,8 @@ function putPart(url, blob, onProgress, signal) {
         reject(new ApiError(tx("up.err.part", { status: xhr.status }), xhr.status));
       }
     };
-    // Síťová chyba nic neřekne. Na telefonu je častá příčina nečitelný soubor
-    // (video z galerie / jen v cloudu) – zkusíme přečíst kousek a rozlišit to.
+    // A network error doesn't say anything. On a phone the usual cause is an unreadable file
+    // (video from the gallery / only in the cloud), so we try to read a piece to tell them apart.
     xhr.onerror = () => {
       blob.slice(0, 1024).arrayBuffer().then(
         () => reject(new ApiError(tx("up.err.storage"), 0)),
@@ -180,9 +180,9 @@ function putPart(url, blob, onProgress, signal) {
   });
 }
 
-// ---- Náhled: nahrání na backend ---------------------------------------------
-// Jeden požadavek: backend obrázek zkontroluje (formát podle obsahu, max. 1 MB),
-// sám ho uloží do R2 a vymyslí mu jméno. Chyby vrací jako kód ({"error": "unsupported_format"}).
+// ---- Thumbnail: upload to the backend ---------------------------------------
+// One request: the backend checks the image (format by content, max 1 MB),
+// saves it to R2 itself and makes up its name. Errors come as a code ({"error": "unsupported_format"}).
 const THUMB_EXT = { "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
 async function uploadThumbnail(publicId, blob, filename) {
   const form = new FormData();
@@ -191,8 +191,8 @@ async function uploadThumbnail(publicId, blob, filename) {
   await api("/api/clip/thumbnail", { method: "POST", body: form });
 }
 
-// Kód chyby z backendu ({"error": "<kód>"}) → přeložený text (klíč `<prefix>.<kód>`).
-// Neznámý kód nebo chyba bez kódu → původní zpráva.
+// Error code from the backend ({"error": "<code>"}) -> translated text (key `<prefix>.<code>`).
+// Unknown code or an error without a code -> the original message.
 function apiCodeMessage(err, prefix, codes) {
   const code = err?.data?.error;
   return codes.includes(code) ? tx(`${prefix}.${code}`) : err?.message || String(err);
@@ -201,11 +201,11 @@ function apiCodeMessage(err, prefix, codes) {
 const THUMB_ERROR_CODES = ["thumbnail_too_large", "invalid_public_id", "missing_file", "empty_file", "unsupported_format", "clip_not_found", "storage_upload_failed"];
 const thumbErrorMessage = (err) => apiCodeMessage(err, "thumb.err.code", THUMB_ERROR_CODES);
 // POST /api/upload/start, /part-url, /complete
-const UPLOAD_ERROR_CODES = ["missing_filename", "invalid_duration", "unsupported_video_format", "missing_params", "invalid_part_number", "invalid_parts", "storage_error", "upload_failed", "internal_error"];
+const UPLOAD_ERROR_CODES = ["missing_filename", "invalid_duration", "unsupported_video_format", "missing_params", "invalid_key", "invalid_part_number", "invalid_parts", "storage_error", "upload_failed", "internal_error"];
 const uploadErrorMessage = (err) => apiCodeMessage(err, "up.err.code", UPLOAD_ERROR_CODES);
 
-// Vlastní obrázek nad 1 MB zmenší a převede na JPEG (zároveň zahodí EXIF, např. GPS z mobilu).
-// GIF se nezmenšuje (ztratil by animaci). Vrátí soubor k nahrání, nebo null, když se nevejde.
+// Shrinks your own image above 1 MB and converts it to JPEG (which also drops EXIF, e.g. GPS from a phone).
+// A GIF isn't shrunk (it would lose the animation). Returns the file to upload, or null when it doesn't fit.
 async function fitThumbnail(file) {
   if (file.size <= THUMB_MAX_BYTES) return file;
   if (file.type === "image/gif") return null;
@@ -218,7 +218,7 @@ async function fitThumbnail(file) {
       c.width = Math.round(bitmap.width * scale);
       c.height = Math.round(bitmap.height * scale);
       const ctx = c.getContext("2d");
-      ctx.fillStyle = "#000"; // JPEG neumí průhlednost, průhledná místa budou černá
+      ctx.fillStyle = "#000"; // JPEG can't do transparency, transparent areas will be black
       ctx.fillRect(0, 0, c.width, c.height);
       ctx.drawImage(bitmap, 0, 0, c.width, c.height);
       const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.85));
@@ -233,7 +233,7 @@ async function fitThumbnail(file) {
   }
 }
 
-// Vybraný soubor → náhled k nahrání, nebo text chyby pro uživatele.
+// Picked file -> thumbnail to upload, or an error text for the user.
 async function prepareThumbFile(f) {
   if (!THUMB_TYPES.includes(f.type)) return { error: tx("thumb.err.type") };
   const file = await fitThumbnail(f);
@@ -241,11 +241,11 @@ async function prepareThumbFile(f) {
   return { error: f.type === "image/gif" ? tx("thumb.err.size", { size: formatBytes(f.size) }) : tx("thumb.err.compress") };
 }
 
-// ---- Animovaný náhled (GIF, viz gif.js) ---------------------------------------
-// Kdyby backend GIF odmítl (kód „unsupported_format“), použije se statický snímek
-// a GIF se do konce relace nedělá.
+// ---- Animated thumbnail (GIF, see gif.js) -------------------------------------
+// If the backend rejected the GIF (code "unsupported_format"), a still frame is used
+// and no more GIFs are made until the end of the session.
 let gifThumbsRejected = false;
-let gifQueue = Promise.resolve(); // GIFy dělat po jednom (CPU)
+let gifQueue = Promise.resolve(); // make GIFs one by one (CPU)
 const isGifRejected = (err) => err.status === 400 && err.data?.error === "unsupported_format";
 
 function rejectGifThumbs() {
@@ -270,7 +270,7 @@ function startItemGif(item) {
   });
 }
 
-// ---- Položky fronty ----------------------------------------------------
+// ---- Queue items -------------------------------------------------------
 function makeItem(file) {
   return {
     id: ++upItemSeq, file, name: file.name, size: file.size,
@@ -280,8 +280,8 @@ function makeItem(file) {
     state: "queued", phase: tx("up.phase.queued"), progress: 0, speed: 0, described: false,
     multipart: null, clipId: null, thumbDone: false, savedTags: "", savedSnap: null,
     error: null, warning: null, abort: null, tab: null,
-    trim: null, // { start, end } v sekundách, jakmile uživatel sáhl na ořez
-    recordedAt: null, // recordedAt = začátek záznamu z metadat MP4 (ms)
+    trim: null, // { start, end } in seconds, once the user touched the trim
+    recordedAt: null, // recordedAt = start of the recording from the MP4 metadata (ms)
   };
 }
 
@@ -306,7 +306,7 @@ function addFiles(fileList) {
   pump();
 }
 
-// Jedno video nahráváme naráz (jeho části souběžně), ostatní čekají ve frontě.
+// We upload one video at a time (its parts in parallel), the others wait in the queue.
 function pump() {
   if (up.items.some((i) => i.state === "uploading")) return;
   const next = up.items.find((i) => i.state === "queued");
@@ -373,14 +373,14 @@ async function runItem(item) {
   }
 }
 
-// Kdy klip vznikl (clipped_at = konec záznamu; autotag počítá začátek = konec − délka).
-// Backend při dokončení uploadu nastaví clipped_at na „teď“, proto ho posíláme my.
-// Přednost má čas z metadat MP4 (mvhd = začátek záznamu v UTC) + délka videa:
-// Android u souborů z galerie hlásí jako „datum změny“ čas, kdy si vytvořil kopii
-// pro prohlížeč, ne skutečné datum. Čas z MP4 bereme, jen když konec záznamu není
-// po datu změny (video nejde změnit dřív, než se dotočí) – to odfiltruje i kamery,
-// které do MP4 píšou místní čas místo UTC. Jinak datum změny souboru (PC: kdy se
-// klip uložil).
+// When the clip was made (clipped_at = end of the recording; autotag computes start = end - length).
+// When the upload completes the backend sets clipped_at to "now", so we send it ourselves.
+// First choice is the time from the MP4 metadata (mvhd = start of the recording in UTC) + video length:
+// for files from the gallery Android reports the time it made a copy for the browser as the
+// "modified date", not the real date. We only take the MP4 time when the end of the recording
+// isn't after the modified date (a video can't be modified before it's finished). That also filters
+// out cameras that write local time into the MP4 instead of UTC. Otherwise the file's modified date
+// (PC: when the clip was saved).
 const CLOCK_SLACK_MS = 2 * 60000;
 function clippedAtFromFile(item) {
   const ok = (t) => isFinite(t) && t >= Date.UTC(2000, 0, 1) && t <= Date.now() + 60000;
@@ -392,8 +392,8 @@ function clippedAtFromFile(item) {
   return ok(modified) ? { clipped_at: new Date(modified).toISOString() } : {};
 }
 
-// Čas vytvoření z MP4/MOV (box moov → mvhd, sekundy od 1. 1. 1904 UTC). Čte jen
-// hlavičky boxů po kouscích, ne celý soubor. Cokoli neznámého → null.
+// Creation time from MP4/MOV (box moov -> mvhd, seconds since 1. 1. 1904 UTC). Only reads
+// the box headers piece by piece, not the whole file. Anything unknown -> null.
 async function mp4RecordedAt(file) {
   try {
     const read = async (pos, len) => new DataView(await file.slice(pos, pos + len).arrayBuffer());
@@ -427,7 +427,7 @@ async function mp4RecordedAt(file) {
       }
       pos += b.size;
     }
-  } catch { /* nečitelný soubor nebo jiný formát */ }
+  } catch { /* unreadable file or another format */ }
   return null;
 }
 
@@ -455,10 +455,10 @@ async function saveItem(item) {
         item.savedTags = key;
       } catch (err) {
         if (err.status === 401) throw err;
-        warnings.push(`tagy (${err.message})`);
+        warnings.push(tx("up.warn.tags", { msg: err.message }));
       }
     }
-    // Animovaný náhled se ještě dodělává → počkat (jinak by se nahrál jen snímek).
+    // The animated thumbnail is still being made -> wait (otherwise only the still frame would be uploaded).
     if (!item.customThumb && !item.thumbDone && item.gifBusy) {
       item.phase = tx("up.phase.gif");
       touch(item);
@@ -473,7 +473,7 @@ async function saveItem(item) {
       } catch (err) {
         if (err.status === 401) throw err;
         if (thumb === gif && isGifRejected(err) && item.frameBlob) {
-          // Backend (zatím) GIF nebere → statický snímek, a příště už GIF ani nedělat.
+          // The backend doesn't take GIFs (yet) -> still frame, and don't even make a GIF next time.
           rejectGifThumbs();
           try {
             await uploadThumbnail(item.clipId, item.frameBlob, null);
@@ -500,9 +500,9 @@ async function saveItem(item) {
   }
 }
 
-// Oslava až po uložení celé dávky (všech klipů, co se nahrávaly naráz).
-// Dřív se slavil každý klip zvlášť (sloučené jen ty uložené do 0,9 s po sobě),
-// takže při 3 klipech přišlo „Klip je venku!“ a pak „2 klipy venku!“.
+// Celebrate only after the whole batch is saved (all clips that were uploading together).
+// Every clip used to be celebrated separately (only merged when saved within 0.9 s of each other),
+// so with 3 clips you got "Klip je venku!" and then "2 klipy venku!".
 function celebrateIfBatchDone() {
   const busy = up.items.some((i) => ["queued", "uploading", "saving", "uploaded"].includes(i.state));
   if (busy) return;
@@ -522,7 +522,7 @@ function itemSnap(i) {
   return JSON.stringify([i.title.trim(), i.description.trim(), i.isPublic, tagKey(i.tags), !!i.customThumb && !i.thumbDone, i.trim && [i.trim.start, i.trim.end]]);
 }
 
-// ---- Části videa --------------------------------------------------------
+// ---- Video parts --------------------------------------------------------
 function buildParts(file) {
   const partSize = Math.max(PART_SIZE, Math.ceil(file.size / MAX_PARTS));
   const parts = [];
@@ -595,7 +595,7 @@ async function uploadParts(item, signal) {
   if (failure) throw failure;
 }
 
-// Každá část videa = jeden segment ve společném pruhu (místo dlouhého seznamu).
+// Every part of the video = one segment in a shared bar (instead of a long list).
 function renderPartsList(item) {
   const parts = item?.multipart?.parts || [];
   $("up-bar").style.setProperty("--seg-gap", parts.length > 40 ? "2px" : "6px");
@@ -630,7 +630,7 @@ function updatePartRow(p) {
   p.row.title = tx("up.part.title", { n: p.n, status });
 }
 
-// ---- Překreslování (max. jednou za snímek) -------------------------------
+// ---- Redrawing (max once per frame) --------------------------------------
 const dirtyItems = new Set();
 const dirtyParts = new Set();
 let uploadFrame = 0;
@@ -673,7 +673,7 @@ function flushUpload() {
   updatePill();
 }
 
-// ---- Taby ---------------------------------------------------------------
+// ---- Tabs ---------------------------------------------------------------
 function tabState(i) {
   if (i.state === "uploaded") return "waiting";
   return i.state; // queued | uploading | saving | done | error
@@ -738,7 +738,7 @@ $("up-tab-list").addEventListener("keydown", (e) => {
   next.tab?.focus();
 });
 
-// ---- Formulář aktivního klipu -------------------------------------------
+// ---- Form of the active clip --------------------------------------------
 function syncFormToItem(item) {
   if (!item || $("up-step-form").hidden) return;
   item.title = $("up-title").value;
@@ -761,7 +761,7 @@ function setActive(id, { focusTitle = false } = {}) {
   syncVisHint(uploadDialog);
   upTags.reset();
   upTags.setSelected(item.tags);
-  upAutotag.reset(); // hláška auto-taggingu patří k předchozímu klipu
+  upAutotag.reset(); // the auto-tagging message belongs to the previous clip
   $("up-title-error").hidden = true;
   $("up-title").removeAttribute("aria-invalid");
   $("up-thumb-error").hidden = true;
@@ -778,9 +778,9 @@ function setActive(id, { focusTitle = false } = {}) {
   if (focusTitle) { $("up-title").focus(); $("up-title").select(); }
 }
 
-// ---- Ořez před nahráním ---------------------------------------------------
-// Video se nestříhá, jen se uloží start_time/end_time (stejně jako v úpravě klipu).
-// Přehrávač čte lokální soubor, takže funguje i dřív, než se video nahraje.
+// ---- Trim before uploading ------------------------------------------------
+// The video isn't cut, we just save start_time/end_time (same as in clip editing).
+// The player reads the local file, so it works even before the video is uploaded.
 const upTrim = createClipPlayer($("up-trim"), {
   editable: true,
   onTrimChange() {
@@ -798,7 +798,7 @@ function releaseTrim() {
   if (trimUrl) { URL.revokeObjectURL(trimUrl); trimUrl = null; }
 }
 
-// Přehrávač čte lokální soubor, takže klip jde přehrát a oříznout hned (i během nahrávání).
+// The player reads the local file, so the clip can be played and trimmed right away (even while uploading).
 function loadTrim(item) {
   releaseTrim();
   trimUrl = URL.createObjectURL(item.file);
@@ -836,7 +836,7 @@ function renderUploadThumb(item) {
   const isGif = isGifUrl(item.previewUrl);
   const img = item.previewUrl ? el("img", isGif ? { alt: "" } : { src: item.previewUrl, alt: "" }) : null;
   $("up-preview").replaceChildren(img || icon("video"));
-  if (isGif) setupGifThumb(img, item.previewUrl, $("up-preview")); // animace jen při najetí myší
+  if (isGif) setupGifThumb(img, item.previewUrl, $("up-preview")); // animate only on hover
   $("up-thumb-note").textContent = item.customThumb ? tx("up.thumb.custom", { name: item.customThumb.name })
     : gif ? tx("up.thumb.gif", { info: `${gif.gifInfo ? `${gif.gifInfo.width}×${gif.gifInfo.height}, ` : ""}${formatBytes(gif.size)}` })
     : item.gifBusy && item.frameBlob ? tx("up.thumb.frameGifBusy")
@@ -904,7 +904,7 @@ function renderUploadFooter() {
   else if (item.state === "done") primaryLabel = tx("edit.save");
   else if (item.described && !item.clipId) primaryLabel = tx("up.btn.savedWaiting");
   else primaryLabel = total > 1 ? tx("up.btn.saveNext") : tx("up.btn.save");
-  // Překreslit jen při změně (jinak by tlačítkům během nahrávání utíkal fokus).
+  // Only redraw on a change (otherwise the buttons would keep losing focus during the upload).
   const key = [primaryLabel, total, done, uploadsRunning()].join("|");
   if (key === lastFootKey) return;
   lastFootKey = key;
@@ -917,7 +917,7 @@ function renderUploadFooter() {
   foot.replaceChildren(...[summary, secondary, primary].filter(Boolean));
 }
 
-// Uložení údajů aktivního klipu (a přechod na další bez popisu).
+// Saving the active clip's details (and moving on to the next one without a description).
 $("upload-form").addEventListener("submit", (e) => {
   e.preventDefault();
   const item = activeItem();
@@ -944,7 +944,7 @@ $("upload-form").addEventListener("submit", (e) => {
   if (next) setActive(next.id, { focusTitle: true });
   else {
     renderUploadFooter();
-    // Všechno popsané a něco se ještě nahrává → dialog zmizí do pilulky vlevo dole.
+    // Everything is described and something is still uploading -> the dialog goes into the pill at the bottom left.
     if (uploadsRunning()) minimizeUpload();
   }
 });
@@ -991,7 +991,7 @@ function removeItem(item) {
   const idx = up.items.indexOf(item);
   up.items.splice(idx, 1);
   item.tab?.remove();
-  celebrateIfBatchDone(); // odebrání posledního nepopsaného klipu může dávku dokončit
+  celebrateIfBatchDone(); // removing the last clip without a description can finish the batch
   if (!up.items.length) { showUploadPick(); return; }
   const next = up.items[Math.min(idx, up.items.length - 1)];
   up.activeId = null;
@@ -999,7 +999,7 @@ function removeItem(item) {
   pump();
 }
 
-// Náhled (vlastní obrázek)
+// Thumbnail (your own image)
 $("up-thumb-file").addEventListener("change", async (e) => {
   const f = e.target.files?.[0];
   e.target.value = "";
@@ -1008,7 +1008,7 @@ $("up-thumb-file").addEventListener("change", async (e) => {
   errBox.hidden = true;
   if (!f || !item) return;
   const { file, error } = await prepareThumbFile(f);
-  if (!up.items.includes(item)) return; // položku mezitím odebrali
+  if (!up.items.includes(item)) return; // the item was removed in the meantime
   if (error) {
     if (item.id === up.activeId) { errBox.replaceChildren(icon("alert", "icon-sm"), error); errBox.hidden = false; }
     return;
@@ -1027,7 +1027,7 @@ $("up-thumb-reset").addEventListener("click", () => {
   renderUploadFooter();
 });
 
-// ---- Výběr souborů ------------------------------------------------------
+// ---- Picking files ------------------------------------------------------
 $("up-file").addEventListener("change", (e) => { addFiles(e.target.files); e.target.value = ""; });
 $("up-file-more").addEventListener("change", (e) => { addFiles(e.target.files); e.target.value = ""; });
 const dropZone = $("up-drop");
@@ -1040,7 +1040,7 @@ uploadDialog.addEventListener("drop", (e) => {
   if (e.dataTransfer?.files?.length) addFiles(e.dataTransfer.files);
 });
 
-// ---- Otevření / zavření / pozadí ---------------------------------------
+// ---- Opening / closing / background ------------------------------------
 function showUploadPick() {
   up.activeId = null;
   $("up-step-pick").hidden = false;
@@ -1056,7 +1056,7 @@ $("up-copy").addEventListener("click", (e) => {
 });
 
 function resetUpload() {
-  // Uložené klipy, které se ještě neoslavily (zbytek dávky se zahodil), oslavit teď.
+  // Celebrate saved clips that weren't celebrated yet (the rest of the batch was discarded) now.
   const fresh = up.items.filter((i) => i.state === "done" && !i.celebrated).length;
   if (fresh) queueCelebration(fresh);
   for (const i of up.items) { i.abort?.abort(); if (i.previewUrl) URL.revokeObjectURL(i.previewUrl); }
@@ -1072,7 +1072,7 @@ function resetUpload() {
 
 function openUpload(opener) {
   if (isShown(uploadDialog)) return;
-  if (up.items.length) { restoreUpload(); return; }   // rozpracované nebo na pozadí
+  if (up.items.length) { restoreUpload(); return; }   // in progress or in the background
   resetUpload();
   loadTags(true);
   up.returnFocus = opener || document.activeElement;
@@ -1108,7 +1108,7 @@ async function closeUpload(force = false) {
   uploadDialog.close();
 }
 
-// Dialog se „zasune“ do pilulky vlevo dole (animace k jejímu středu).
+// The dialog "slides" into the pill at the bottom left (animation to its center).
 function minimizeUpload() {
   if (!uploadDialog.open || up.minimizing) return;
   syncFormToItem(activeItem());
@@ -1165,7 +1165,7 @@ uploadDialog.addEventListener("close", () => {
   if (back && document.contains(back)) back.focus();
 });
 
-// ---- „Pilulka“ vlevo dole (nahrávání na pozadí) --------------------------
+// ---- The "pill" at the bottom left (uploading in the background) ---------
 function updatePill() {
   const pill = $("upload-pill");
   const n = up.items.length;
@@ -1197,7 +1197,7 @@ function updatePill() {
   pill.hidden = false;
   document.body.classList.add("has-upload-pill");
   pill.dataset.state = st;
-  // Ikonu měnit jen při změně stavu, jinak se spinneru pořád restartuje animace.
+  // Only change the icon when the state changes, otherwise the spinner's animation keeps restarting.
   const iconBox = $("upload-pill-icon");
   if (iconBox.dataset.kind !== st) {
     iconBox.dataset.kind = st;
@@ -1208,12 +1208,12 @@ function updatePill() {
   $("upload-pill-fill").style.width = `${st === "progress" ? Math.floor((loaded / totalSize) * 100) : 100}%`;
   pill.setAttribute("aria-label", `${title}. ${sub}. ${tx("pill.open")}`);
   clearTimeout(pillDoneTimer);
-  // Hotovo a skryto na pozadí → po chvíli pilulku schovat (nic nečeká na uživatele).
+  // Done and hidden in the background -> hide the pill after a while (nothing is waiting for the user).
   if (st === "done") pillDoneTimer = setTimeout(() => { if (up.minimized && up.items.every((i) => i.state === "done")) resetUpload(); }, 4000);
 }
 
 $("upload-pill").addEventListener("click", restoreUpload);
-// V postranním panelu nad profilem; na mobilu (panel schovaný) zůstává u dolního okraje.
+// In the sidebar above the profile; on mobile (panel hidden) it stays at the bottom edge.
 {
   const pill = $("upload-pill");
   const home = pill.parentElement;
@@ -1224,7 +1224,7 @@ $("upload-pill").addEventListener("click", restoreUpload);
   place();
 }
 let pillDoneTimer = 0;
-// Během přehrávání náhledu se netvoří animovaný GIF (viz gif.js), pokud na něj právě nečeká ukládání.
+// No animated GIF is made while the preview is playing (see gif.js), unless saving is waiting for it right now.
 const gifShouldPause = () => !upTrim.video.paused && !up.items.some((i) => i.state === "saving");
 window.addEventListener("beforeunload", (e) => {
   if (uploadsRunning() || up.items.some((i) => i.clipId && i.state !== "done")) { e.preventDefault(); e.returnValue = ""; }

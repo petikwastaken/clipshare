@@ -1,20 +1,20 @@
-// Clipshare SPA – gif-thumb.js
-// Animované náhledy (GIF) v kartách:
-//  • načte se jen PRVNÍ SNÍMEK: stáhne se začátek souboru, po konci prvního
-//    snímku se stahování přeruší a z těch bajtů vznikne jednosnímkový GIF,
-//  • celý GIF se stáhne a přehrává až po najetí myší (nebo zaostření klávesnicí),
-//  • po odjetí se vrátí statický snímek; s „omezit pohyb“ se nikdy nepřehrává.
-// Náš kodér (gif.js) píše první snímek vždy celý, takže stačí začátek souboru.
-// Soubory se načítají v pevném pořadí (viz spa.html) a sdílejí jeden globální obor.
+// Clipshare SPA: gif-thumb.js
+// Animated thumbnails (GIF) in cards:
+//  • only the FIRST FRAME is loaded: the beginning of the file is downloaded, after the end
+//    of the first frame the download stops and those bytes become a one-frame GIF,
+//  • the whole GIF is downloaded and played only on hover (or keyboard focus),
+//  • when the mouse leaves, the still frame comes back; with "reduce motion" it never plays.
+// Our encoder (gif.js) always writes the whole first frame, so the beginning of the file is enough.
+// Files load in a fixed order (see spa.html) and share one global scope.
 "use strict";
 
-const gifFirstFrames = new Map(); // cesta URL → Promise<objectURL | null> (presigned URL se mění, cesta ne)
-const gifStills = new Map();      // cesta URL → objectURL už načteného prvního snímku (pro okamžité zobrazení)
+const gifFirstFrames = new Map(); // URL path -> Promise<objectURL | null> (the presigned URL changes, the path doesn't)
+const gifStills = new Map();      // URL path -> objectURL of an already loaded first frame (to show it right away)
 const gifHoverOk = () => !matchMedia("(prefers-reduced-motion: reduce)").matches;
-// Lokální GIFy (blob: URL z nahrávání / úprav) koncovku nemají → evidujeme je zvlášť.
+// Local GIFs (blob: URLs from upload / editing) have no extension -> we keep track of them separately.
 const gifBlobUrls = new Set();
 
-// Vytvoří objectURL a u GIFu si ho zapamatuje (aby se i lokální náhled animoval jen při najetí).
+// Creates an objectURL and remembers it for a GIF (so a local thumbnail also animates only on hover).
 function blobUrl(blob) {
   const u = URL.createObjectURL(blob);
   if (blob?.type === "image/gif") gifBlobUrls.add(u);
@@ -27,13 +27,13 @@ function isGifUrl(u) {
   try { return /\.gif$/i.test(new URL(u, location.href).pathname); } catch { return false; }
 }
 
-// Konec prvního snímku v bajtech `b` (délka `len`): číslo, -1 = ještě nedorazil, -2 = není GIF.
+// End of the first frame in bytes `b` (length `len`): a number, -1 = not here yet, -2 = not a GIF.
 function gifFirstFrameEnd(b, len) {
   if (len < 13) return -1;
   if (b[0] !== 0x47 || b[1] !== 0x49 || b[2] !== 0x46) return -2;
   let p = 13;
-  if (b[10] & 0x80) p += 3 * (1 << ((b[10] & 7) + 1)); // globální paleta
-  const skipBlocks = () => { // pod-bloky až po nulový terminátor
+  if (b[10] & 0x80) p += 3 * (1 << ((b[10] & 7) + 1)); // global palette
+  const skipBlocks = () => { // sub-blocks up to the zero terminator
     for (;;) {
       if (p >= len) return false;
       const n = b[p++];
@@ -45,23 +45,23 @@ function gifFirstFrameEnd(b, len) {
   for (;;) {
     if (p >= len) return -1;
     const t = b[p++];
-    if (t === 0x21) { // rozšíření
+    if (t === 0x21) { // extension
       if (p + 1 > len) return -1;
       p++;            // label
       if (!skipBlocks()) return -1;
-    } else if (t === 0x2c) { // obrázek
+    } else if (t === 0x2c) { // image
       if (p + 9 > len) return -1;
       const flags = b[p + 8];
       p += 9;
-      if (flags & 0x80) p += 3 * (1 << ((flags & 7) + 1)); // lokální paleta
-      p++;            // minimální velikost kódu
+      if (flags & 0x80) p += 3 * (1 << ((flags & 7) + 1)); // local palette
+      p++;            // minimum code size
       if (p > len) return -1;
       return skipBlocks() ? p : -1;
     } else return -2;
   }
 }
 
-// Stáhne začátek GIFu a vrátí objectURL jednosnímkového GIFu (nebo null).
+// Downloads the beginning of a GIF and returns an objectURL of a one-frame GIF (or null).
 async function fetchGifFirstFrame(url) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 20000);
@@ -81,7 +81,7 @@ async function fetchGifFirstFrame(url) {
       const end = gifFirstFrameEnd(buf, len);
       if (end === -2) return null;
       if (end > 0) {
-        ctrl.abort(); // zbytek souboru nepotřebujeme
+        ctrl.abort(); // we don't need the rest of the file
         const one = new Uint8Array(end + 1);
         one.set(buf.subarray(0, end));
         one[end] = 0x3b;
@@ -106,13 +106,13 @@ function gifFirstFrame(url) {
     gifFirstFrames.set(key, p);
     p.then((r) => {
       if (r) gifStills.set(key, r);
-      else gifFirstFrames.delete(key); // zkusit znovu příště
+      else gifFirstFrames.delete(key); // try again next time
     });
   }
   return p;
 }
 
-// Načítat až když je náhled blízko okna (šetří stahování u dlouhých seznamů).
+// Only load when the thumbnail is close to the window (saves downloads in long lists).
 const gifVisible = typeof IntersectionObserver === "function"
   ? new IntersectionObserver((entries) => {
       for (const e of entries) {
@@ -123,10 +123,10 @@ const gifVisible = typeof IntersectionObserver === "function"
     }, { rootMargin: "400px" })
   : null;
 
-// img: prvek náhledu (bez src), url: GIF, hoverEl: prvek, nad kterým se přehrává.
+// img: thumbnail element (without src), url: GIF, hoverEl: the element that plays it on hover.
 function setupGifThumb(img, url, hoverEl) {
-  // objectURL prvního snímku. Když už ho máme (karta se jen překreslila),
-  // ukáže se hned, bez čekání na observer, takže náhled neproblikne.
+  // objectURL of the first frame. When we already have it (the card was just redrawn),
+  // it's shown right away without waiting for the observer, so the thumbnail doesn't flicker.
   let still = gifStills.get(gifKey(url)) || null;
   let hovering = false;
 
@@ -134,23 +134,23 @@ function setupGifThumb(img, url, hoverEl) {
   const play = () => {
     if (!gifHoverOk()) return;
     hovering = true;
-    if (img.src !== url) img.src = url; // statický snímek zůstane vidět, dokud se GIF nenačte
+    if (img.src !== url) img.src = url; // the still frame stays visible until the GIF loads
   };
   const stop = () => { hovering = false; showStill(); };
 
   hoverEl.addEventListener("mouseenter", play);
   hoverEl.addEventListener("mouseleave", stop);
-  hoverEl.addEventListener("focus", () => { if (hoverEl.matches(":focus-visible")) play(); }); // ne po kliknutí myší
+  hoverEl.addEventListener("focus", () => { if (hoverEl.matches(":focus-visible")) play(); }); // not after a mouse click
   hoverEl.addEventListener("blur", stop);
 
   if (still) { showStill(); return; }
 
-  // Sleduje se obal (hoverEl): <img> bez src má nulovou velikost a observer by ho nezachytil.
+  // We observe the wrapper (hoverEl): an <img> without src has zero size and the observer wouldn't catch it.
   hoverEl._gifStart = async () => {
     still = await gifFirstFrame(url);
     if (!img.isConnected) return;
     if (still) showStill();
-    else img.src = url; // bez CORS na úložišti → alespoň ukázat (animovaně)
+    else img.src = url; // no CORS on the storage -> at least show it (animated)
     if (hovering) play();
   };
 

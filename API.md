@@ -2,7 +2,7 @@
 
 > Tento dokument je zdroj pravdy pro frontend. Popisuje všechny existující endpointy, auth, cookies, datové typy, chybové stavy a doporučené flow.
 >
-> Backend je Flask aplikace rozdělená do blueprintů (`backend.py`, `users.py`, `clips.py`, `uploads.py`, `tags.py`, `shares.py`, `thumbnails.py`, `health.py`, `autotag.py`, `bot.py`). Konfigurace (env proměnné, DB pool, R2 klient) je v `config.py`. Frontend je statická SPA v `frontend/spa.html`.
+> Backend je Flask aplikace rozdělená do blueprintů (`backend.py`, `users.py`, `clips.py`, `megasearch.py`, `moments.py`, `uploads.py`, `tags.py`, `shares.py`, `thumbnails.py`, `health.py`, `autotag.py`, `bot.py`). Konfigurace (env proměnné, DB pool, R2 klient) je v `config.py`. Frontend je statická SPA v `frontend/spa.html`.
 > API nemá verzování (`/v1`), cesty jsou přímo v rootu.
 
 ---
@@ -78,7 +78,8 @@ async function api(path, options = {}) {
     credentials: "include",
     ...options,
     headers: {
-      "Content-Type": "application/json",
+      // U FormData nastaví Content-Type (i s boundary) prohlížeč sám.
+      ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
       ...(options.headers || {}),
     },
   });
@@ -139,8 +140,6 @@ Backend povoluje credentials pouze z těchto originů:
 
 ```text
 FRONTEND_URL
-https://clipshare.tech
-https://www.clipshare.tech
 https://127.0.0.1:8080
 https://localhost:8080
 http://127.0.0.1:8080
@@ -174,7 +173,7 @@ V Discord API je to přesně takto:
 | Pole | Význam | Příklad |
 |---|---|---|
 | `username` | Unikátní Discord handle. Používá se pro `@mention`, nemá mezery. | `petik` |
-| `global_name` | Zobrazované jméno (display name). Může obsahovat mezery, diakritiku a emoji. V Discord API může být `null`, v DB je ale `NOT NULL`. | `Petík 🎮` |
+| `global_name` | Zobrazované jméno (display name). Může obsahovat mezery, diakritiku a emoji. V Discord API i v DB může být `null`. | `Petík 🎮` |
 
 Pro FE platí:
 
@@ -201,8 +200,7 @@ Pro FE platí:
 
 - `/api/clips/search` vrací `clipped_at` a `uploaded_at` jako **ISO 8601** string, např. `2026-11-04T18:12:30.123456+00:00`.
 - `/s/<token>/info` vrací `clipped_at` jako **ISO 8601** string.
-- `/api/clip/info` vrací `clipped_at` a `uploaded_at` ve **Flask default formátu pro datetime** (HTTP-date), např. `Wed, 04 Nov 2026 18:12:30 GMT`.
-- Pro FE je nejbezpečnější brát obě hodnoty jako string a nezáviseť na přesném formátu. Pokud chceš jednotné ISO, je potřeba malá úprava backendu.
+- `/api/clip/info` vrací `clipped_at` a `uploaded_at` taky jako **ISO 8601** string.
 
 ### 3.5 Časová zóna
 
@@ -210,11 +208,11 @@ Všechny časy jsou v UTC. Datumy ve filtrech `/api/clips/search` (`clipped_from
 
 ### 3.6 Chybový formát
 
-Většina chyb je JSON:
+Chyba je JSON s kódem v `error`. Frontend kód překládá přes `js/lang/` (`api.err.<kód>`), případně má endpoint vlastní texty (`up.err.code.*`, `thumb.err.code.*`, `autotag.error.*`):
 
 ```json
 {
-  "error": "Lidsky čitelná chyba."
+  "error": "tag_exists"
 }
 ```
 
@@ -227,6 +225,49 @@ Výjimka je auth middleware, který vrací:
 ```
 
 a zároveň smaže cookie `relace`.
+
+Obecné kódy (kódy uploadu, náhledů, auto-taggingu a momentů jsou u jejich endpointů):
+
+| Kód | HTTP | Význam |
+|---|---|---|
+| `admin_only` | `403` | Smí to jen admin. |
+| `cannot_ban_admin` | `403` | Admina nejde zabanovat. |
+| `clip_changed` | `409` | Klip mezitím zmizel nebo změnil vlastníka. |
+| `clip_not_found` | `404` | Klip neexistuje. |
+| `delete_incomplete` | `500` | Soubory klipu jsou smazané, záznam v DB ne. |
+| `internal_error` | `500` | Jiná chyba serveru. Podrobnosti jsou jen v logu backendu. |
+| `invalid_category` | `400` | Chybí nebo je neplatná kategorie tagu. |
+| `invalid_color` | `400` | Chybí barva tagu nebo není ve formátu `#RRGGBB`. |
+| `invalid_discord_uid` | `400` | `discord_uid` chybí nebo není číselné Discord ID. |
+| `invalid_external_id` | `400` | Chybí nebo je neplatné `external_id`. |
+| `invalid_json` | `400` | Bot: tělo není JSON objekt. |
+| `invalid_label` | `400` | Chybí název tagu. |
+| `invalid_link_id` | `400` | Chybí nebo je neplatné `id` propojení. |
+| `invalid_link_kind` | `400` | Neznámý `kind` propojení. |
+| `invalid_members` | `400` | Bot: neplatné `members`. |
+| `invalid_param` | `400` | Neplatný parametr `/api/clips/search`. Pole `detail` říká který (text pro vývojáře). |
+| `invalid_public_id` | `400` | ID klipu chybí nebo není UUID. |
+| `invalid_request` | `400` | `/api/moment/dismiss`: neplatné tělo nebo parametry. |
+| `invalid_tag_id` | `400` | Chybí nebo je neplatné ID tagu. |
+| `invalid_users` | `400` | Bot: neplatné `users`. |
+| `label_too_long` | `400` | Název tagu má přes 32 znaků. |
+| `link_conflict` | `409` | Stejnou věc ve stejnou chvíli propojil někdo jiný. |
+| `link_not_found` | `404` | Propojení neexistuje. |
+| `link_taken` | `409` | Věc už patří jinému tagu, je v poli `tag`. |
+| `member_not_on_server` | `400` | Člověk není na Discord serveru. |
+| `no_changes` | `400` | Žádné povolené pole k úpravě. |
+| `not_owner` | `403` | Klip patří někomu jinému. |
+| `same_tag` | `400` | `from` a `to` musí být dva různé tagy. |
+| `share_not_found` | `404` | Share odkaz neexistuje. |
+| `storage_error` | `500 / 502` | Úložiště odmítlo požadavek nebo neodpovídá. |
+| `tag_exists` | `409` | Tag s tímto názvem už existuje. |
+| `tag_not_found` | `404 / 400` | Tag neexistuje. U `POST /api/clip/tags` je to `400` a chybějící ID jsou v poli `tag_ids`. |
+| `unauthenticated` | `401` | Nepřihlášený. |
+| `user_exists` | `409` | Uživatel už existuje. |
+| `user_not_found` | `404` | Uživatel neexistuje. |
+| `wrong_tag_category` | `400` | Propojení k tagu nepasuje, potřebná kategorie je v poli `category`. |
+
+Nový kód vždy přidej i do `js/lang/cs.js` a `en.js`.
 
 ### 3.7 Endpointy s redirectem, HTML nebo speciální odpovědí
 
@@ -251,9 +292,9 @@ a zároveň smaže cookie `relace`.
 - Klasický web používá `GET /callback` s query parametrem `code`.
 - Discord Activity používá `POST /callback` s JSON tělem `{ "code": "..." }`.
 - Backend po úspěšném loginu vytvoří náhodný token, uloží jeho SHA-256 hash do tabulky `sessions` a pošle klientovi cookie `relace`.
-- Webový login (`GET /callback`) nastaví cookie `HttpOnly`, `SameSite=Lax`, `Secure=False`, `Path=/`, `Max-Age=86400` (24 hodin).
-- Activity login (`POST /callback`) nastaví cookie `HttpOnly`, `SameSite=None`, `Secure=True`, `Partitioned=True`, `Path=/`, `Max-Age=86400`.
-- Session v DB má klouzavé prodloužení na 24 hodin při každém authenticated requestu.
+- Webový login (`GET /callback`) nastaví cookie `HttpOnly`, `SameSite=Lax`, `Secure` podle `REDIRECT_URI` (`https://` = zapnuté, tedy v produkci vždy), `Path=/`, `Max-Age=259200` (72 hodin, `SESSION_DELKA_HODIN` v `config.py`).
+- Activity login (`POST /callback`) nastaví cookie `HttpOnly`, `SameSite=None`, `Secure=True`, `Partitioned=True`, `Path=/`, `Max-Age=259200`.
+- Session v DB se při každém authenticated requestu prodlouží na dalších 72 hodin. Cookie se ale neobnovuje: prohlížeč ji zahodí 72 hodin po přihlášení, i když je uživatel aktivní.
 - FE nemůže cookie číst z JS. Stav přihlášení zjišťuje přes `GET /api/me`.
 - Při `401` backend maže cookie v obou variantách (`Lax` i `None/Partitioned`).
 
@@ -263,7 +304,7 @@ a zároveň smaže cookie `relace`.
 fetch(url, {
   credentials: "include",
   headers: {
-    "Content-Type": "application/json",
+    "Content-Type": "application/json", // ne u FormData
   },
 });
 ```
@@ -290,6 +331,8 @@ Chráněné (`@login_required`) jsou tyto endpointy:
 - `/api/discord/members`
 - `/api/autotag`
 - `/api/clip/tags`
+- `/api/moment`
+- `/api/moment/dismiss`
 - `POST /logout`
 
 Veřejné bez auth jsou:
@@ -315,13 +358,27 @@ Endpointy `/bot/*` nepoužívají cookie, ale klíč Discord bota v hlavičce `A
 GET {API_BASE_URL}/login
 ```
 
-2. Backend přesměruje na Discord OAuth2 se scope `identify`.
+2. Backend vytvoří náhodný `state`, uloží ho na 10 minut do cookie `login_state` a přesměruje na Discord OAuth2 se scope `identify`. `/callback` pak ověří, že se `state` vrátil stejný.
 3. Discord přesměruje na `REDIRECT_URI`, což musí být backendový `/callback`.
 4. Backend vymění `code` za Discord access token. U GET posílá i `redirect_uri`.
 5. Backend ověří, že `discord_uid` uživatele existuje v tabulce `users`.
 6. Pokud existuje, uloží/aktualizuje `username`, `global_name`, `avatar_hash`, vytvoří session a nastaví cookie `relace`.
 7. Backend přesměruje na `SPA_PAGE_URL` (`{SPA_REDIRECT_URL}/spa.html`).
 8. FE znovu zavolá `GET /api/me`.
+
+#### Přihlášení desktop klienta
+
+Klient pro Windows si pustí HTTP server na `127.0.0.1` a v prohlížeči otevře:
+
+```text
+GET {API_BASE_URL}/login?desktop=<port>&state=<tajemství>
+```
+
+- `port`: 1024 až 65535, `state`: 16 až 64 znaků `A-Z a-z 0-9 _ -`, náhodné pro každé přihlášení.
+- Backend je pošle Discordu jako OAuth `state` ve tvaru `d.<port>.<tajemství>`. Když mají špatný formát, proběhne normální webový login.
+- `GET /callback` pak nenastaví cookie. Vrátí HTML stránku s formulářem, který se sám odešle jako `POST http://127.0.0.1:<port>/callback` s poli `token` (klíč session) a `state` (tajemství od klienta).
+- Klient musí ověřit, že `state` sedí. Token pak posílá v hlavičce `Cookie: relace=<token>`.
+- Chyby loginu (např. `not_allowed`) jdou i tady redirectem na web, klient se o nich nedozví.
 
 ### 4.5 Discord Activity login flow (POST)
 
@@ -412,6 +469,7 @@ Možné kódy:
 | `error` | GET chování | POST status | Význam |
 |---|---|---|---|
 | `missing_code` | redirect `?error=missing_code` | `400` | Discord nevrátil `code`. |
+| `invalid_state` | redirect `?error=invalid_state` | – | `state` z Discordu nesedí s cookie `login_state` (login nezačal na `/login`, nebo trval déle než 10 minut). |
 | `token_exchange` | redirect `?error=token_exchange` | `502` | Výměna `code` za access token selhala. |
 | `profile` | redirect `?error=profile` | `502` | Nepodařilo se načíst Discord profil. |
 | `not_allowed` | redirect `?error=not_allowed` | `403` | Uživatel není v tabulce `users`. Registrace není povolená. |
@@ -487,7 +545,7 @@ Ostatní zařízení dostanou při dalším requestu `401` a cookie si smažou s
 | `GET` | `/api/clip/stream` | ano | Presigned stream URL pro klip. |
 | `POST` | `/api/clip/edit` | ano | Úprava metadat klipu. |
 | `GET` | `/api/clip/info` | ano | Detail klipu + tagy. |
-| `DELETE` | `/api/clip/delete` | ano + owner | Smazání klipu. |
+| `DELETE` | `/api/clip/delete` | ano + owner nebo admin | Smazání klipu. |
 | `GET` | `/api/tags` | ano | Seznam všech tagů. |
 | `POST` | `/api/tags` | ano | Vytvoření tagu. |
 | `GET` | `/api/tag?t=<id>` | ano | Detail tagu. |
@@ -550,10 +608,13 @@ Ověří přihlášení a vrátí profil.
     "id": "123456789012345678",
     "username": "petik",
     "global_name": "Petík",
-    "avatar_url": "https://cdn.discordapp.com/avatars/123456789012345678/abc123.png?size=256"
+    "avatar_url": "https://cdn.discordapp.com/avatars/123456789012345678/abc123.png?size=256",
+    "is_admin": false
   }
 }
 ```
+
+`is_admin` je `true` jen pro `ADMIN_UID`. Ostatní endpointy s profilem ho nevrací.
 
 **Neautorizováno `401`:**
 
@@ -881,13 +942,14 @@ GET /api/clip/info?c=1b82b6c8-2f3e-4b55-834a-1874c80d7cbd
   "description": "Tohle musíš vidět.",
   "duration": 11.017,
   "can_be_public": true,
-  "clipped_at": "Wed, 04 Nov 2026 18:12:30 GMT",
+  "clipped_at": "2026-11-04T18:12:30+00:00",
   "uploaded_via": "N/A",
-  "uploaded_at": "Wed, 04 Nov 2026 18:13:00 GMT",
+  "uploaded_at": "2026-11-04T18:13:00+00:00",
   "start_time": 0.0,
   "end_time": 11.017,
   "filename": "clip.mp4",
   "status": "ready",
+  "size_bytes": 24117248,
   "tags": [
     {
       "id": 3,
@@ -913,7 +975,8 @@ Poznámky:
 - Vrací `owner_discord_uid`, ale ne owner objekt. Pro avatar použij `/api/user/<owner_discord_uid>`.
 - Nevrací `thumbnail_url`, `storage_key` ani interní `id`.
 - Pro thumbnail použij `GET /api/clip/thumbnail?c=<public_id>` nebo `thumbnail_url` z `/api/clips/search`.
-- `clipped_at` a `uploaded_at` jsou v tomto endpointu ve Flask default formátu, ne ISO.
+- `clipped_at` a `uploaded_at` jsou ISO 8601, stejně jako v `/api/clips/search`.
+- `size_bytes` je velikost videa v bajtech, nebo `null`, když není známá.
 - Vrací i `moment` (multi-POV, ve kterém klip je, nebo `null`) a `candidates` (klipy, které by do něj mohly patřit). Tvar viz [21.2](#212-moment-a-kandidáti-v-get-apiclipinfo).
 
 ### 7.3 `GET /api/clip/stream?c=<public_id>`
@@ -944,7 +1007,7 @@ GET /api/clip/stream?c=1b82b6c8-2f3e-4b55-834a-1874c80d7cbd
 
 | Status | Význam |
 |---|---|
-| `400` | Chybí `c`. |
+| `400` | `invalid_public_id`: `c` chybí nebo není UUID. |
 | `401` | Nepřihlášený. |
 | `404` | Klip neexistuje. |
 | `500` | Nepodařilo se vygenerovat stream URL. |
@@ -953,7 +1016,6 @@ Poznámky:
 
 - Endpoint nekontroluje vlastnictví ani `can_be_public`. Jakýkoliv přihlášený uživatel může streamovat jakýkoliv klip.
 - Presigned URL má platnost 300 sekund (5 minut).
-- `c` musí být platné UUID. Neplatný formát může skončit `500`, proto ho validuj už na FE.
 - FE by měl použít `start_time` a `end_time` pro seek/omezení přehrávání.
 
 ---
@@ -985,6 +1047,7 @@ Chyby všech tří upload endpointů jsou kódy `{"error": "<kód>"}`. FE je př
 | `missing_filename` | `400` | `start`: chybí `filename`. |
 | `invalid_duration` | `400` | `start`: `duration` chybí nebo není kladné číslo. `complete`: neplatná délka v metadatech. |
 | `unsupported_video_format` | `400` | `start`: přípona není `.mp4` ani `.webm`. |
+| `invalid_key` | `400` | `part-url` / `complete`: `key` nezačíná na `clips/`. |
 | `missing_params` | `400` | `part-url` / `complete`: chybí `uploadId`, `key`, `partNumber` nebo `parts`. |
 | `invalid_part_number` | `400` | `part-url`: `partNumber` není celé číslo 1–10000. |
 | `invalid_parts` | `400` | `complete`: `parts` není seznam `{PartNumber, ETag}` (1–10000 položek, čísla 1–10000 bez opakování). |
@@ -1057,7 +1120,7 @@ Poznámky:
 
 | Status | Význam |
 |---|---|
-| `400` | `missing_params`, `invalid_part_number` |
+| `400` | `missing_params`, `invalid_key`, `invalid_part_number` |
 | `401` | Nepřihlášený. |
 | `502` | `storage_error` |
 
@@ -1100,10 +1163,10 @@ Poznámky:
 
 | Status | Význam |
 |---|---|
-| `400` | `missing_params`, `invalid_parts`, `invalid_duration` |
+| `400` | `missing_params`, `invalid_key`, `invalid_parts`, `invalid_duration` |
 | `401` | Nepřihlášený. |
 | `500` | `internal_error` |
-| `502` | `upload_failed` |
+| `502` | `upload_failed` (nepovedlo se spojit části), `storage_error` (nepovedlo se přečíst hotový soubor) |
 
 Co backend při complete udělá:
 
@@ -1121,8 +1184,9 @@ Co backend při complete udělá:
   - `end_time`: `duration`
   - `filename`: z metadat
   - `status`: `"uploaded"`
+  - `size_bytes`: skutečná velikost souboru podle úložiště
 - Vrátí `clip_id` (což je `public_id`).
-- Když jsou metadata neplatná, spojený soubor z R2 smaže, ať tam nezůstane sirotek.
+- Když se metadata nepovede přečíst nebo jsou neplatná, spojený soubor z R2 smaže, ať tam nezůstane sirotek.
 
 Poznámky:
 
@@ -1251,9 +1315,9 @@ Poznámky:
 
 ### 9.2 `DELETE /api/clip/delete?c=<public_id>`
 
-Smaže klip z R2 i DB. Toto je jediný endpoint, který kontroluje vlastníka.
+Smaže klip z R2 i DB. Smí to jen majitel klipu nebo admin (`ADMIN_UID`).
 
-**Auth:** ano + owner  
+**Auth:** ano + owner nebo admin  
 **Query param:** `c` = `public_id` (UUID string)
 
 Příklad:
@@ -1277,7 +1341,7 @@ DELETE /api/clip/delete?c=1b82b6c8-2f3e-4b55-834a-1874c80d7cbd
 |---|---|
 | `400` | Chybí nebo je neplatné `c`. |
 | `401` | Nepřihlášený. |
-| `403` | Klip patří jinému uživateli. |
+| `403` | Klip patří jinému uživateli a přihlášený není admin. |
 | `404` | Klip neexistuje. |
 | `409` | Klip mezitím zmizel nebo změnil vlastníka. |
 | `409` | `{"error": "clip_in_moment", "moment_id": 7}`: klip je v multi-POV. Nejdřív ho z momentu odeber (viz [21.6](#216-mazání-klipu-v-momentu)). |
@@ -1582,7 +1646,7 @@ Propojí tag s člověkem nebo hrou.
 | `400` | Neplatné `tag_id`, `kind` nebo `external_id`; tag má jinou kategorii, než druh propojení vyžaduje; člověk není v `discord_members`. |
 | `401` | Nepřihlášený. |
 | `404` | Tag neexistuje. |
-| `409` | Věc už patří jinému tagu (bez `force`). Odpověď obsahuje i ten tag, aby se FE mohl zeptat „Přesunout z tagu X?“: `{"error": "…", "tag": {"id": 5, "label": "Pepa"}}`. Taky když stejnou věc ve stejnou chvíli propojil někdo jiný (bez `tag`). |
+| `409` | Věc už patří jinému tagu (bez `force`). Odpověď obsahuje i ten tag, aby se FE mohl zeptat „Přesunout z tagu X?“: `{"error": "link_taken", "tag": {"id": 5, "label": "Pepa"}}`. Taky když stejnou věc ve stejnou chvíli propojil někdo jiný (bez `tag`). |
 | `500` | Propojení se nepodařilo uložit. |
 
 #### `DELETE /api/tag/link?id=<id>`
@@ -1834,7 +1898,7 @@ Veřejný stream přes share token.
 
 Chování:
 
-- Token neexistuje → `404` JSON `{"error": "Odkaz neexistuje."}`.
+- Token neexistuje → `404` JSON `{"error": "share_not_found"}`.
 - Klip je soukromý → `404` JSON.
 - Klip je veřejný → `302` redirect na presigned S3 URL.
 - Presigned URL platí `EMBED_PRESIGN_TTL` sekund, default `604800` (7 dní).
@@ -1857,7 +1921,7 @@ Chování:
 
 | Stav | Response |
 |---|---|
-| Token neexistuje | `404` JSON `{"error": "Odkaz neexistuje."}` |
+| Token neexistuje | `404` JSON `{"error": "share_not_found"}` |
 | Soukromý klip | `302` na `PRIVATE_PLACEHOLDER_URL` |
 | Veřejný bez thumbnailu | `302` na `DEFAULT_THUMBNAIL_URL` |
 | Veřejný s thumbnailu | `302` na presigned S3 URL |
@@ -2361,9 +2425,9 @@ curl -sS \
 
 | Tabulka | Význam |
 |---|---|
-| `users` | Discord uživatelé. `discord_uid` primary key, `username`, `global_name`, `avatar_hash`, `created_at`, `updated_at`, `avatar_url`. |
+| `users` | Discord uživatelé. `discord_uid` primary key, `username`, `global_name`, `avatar_hash`, `created_at`, `updated_at`, `banned_at` (`NULL` = není zabanovaný). |
 | `sessions` | Aktivní session. `id`, `discord_uid`, `token_hash`, `created_at`, `expires_at`, `last_used_at`, `ip_address`, `user_agent`. |
-| `clips` | Klipy. `id`, `public_id`, `owner_discord_uid`, `title`, `description`, `storage_key`, `thumbnail_key`, `duration`, `can_be_public`, `clipped_at`, `uploaded_at`, `uploaded_via`, `start_time`, `end_time`, `filename`, `status`. |
+| `clips` | Klipy. `id`, `public_id`, `owner_discord_uid`, `title`, `description`, `storage_key`, `thumbnail_key`, `duration`, `can_be_public`, `clipped_at`, `uploaded_at`, `uploaded_via`, `start_time`, `end_time`, `filename`, `status`, `size_bytes` (velikost videa v bajtech, `NULL` = neznámá). |
 | `tags` | Tagy. `id`, `label`, `category`, `text_color`, `background_color`. |
 | `clips_tags` | Vazba klip–tag. `clip_id`, `tag_id`. |
 | `share_links` | Share tokeny. `id`, `clip_id`, `token`, `created_at`. |
@@ -2400,13 +2464,15 @@ Proměnné se načítají v `config.py` z kořenového `.env` pomocí `load_dote
 | `S3_ACCESS_KEY` | ano | S3 access key. |
 | `S3_SECRET_KEY` | ano | S3 secret key. |
 | `S3_BUCKET` | ano | S3 bucket name. |
+| `S3_REGION` | ne | Region úložiště, default `auto` (stačí pro R2). |
 | `DISCORD_CLIENT_ID` | ano | Discord OAuth client ID. |
 | `DISCORD_CLIENT_SECRET` | ano | Discord OAuth client secret. |
-| `ADMIN_UID` | ano pro správu uživatelů | Discord UID admina, který smí volat `POST /api/user`. |
+| `ADMIN_UID` | ano (bez ní se backend nespustí) | Discord UID admina, který smí volat `POST /api/user` a `POST /api/user/ban`. |
 | `FRONTEND_URL` | doporučeno | Origin frontendu pro CORS. |
 | `REDIRECT_URI` | ano | Discord OAuth callback, musí mířit na backend `/callback`. |
 | `PUBLIC_BASE_URL` | doporučeno | Základ pro share URL a média. |
 | `SPA_REDIRECT_URL` | doporučeno | Základ pro `SPA_PAGE_URL`, 404 stránku a placeholder obrázky. |
+| `EMBED_TIMEZONE` | ne | Časová zóna datumů v embedu, default `Europe/Prague`. |
 | `EMBED_PRESIGN_TTL` | ne | Platnost share stream/thumbnail URL, default `604800`. |
 | `EMBED_ACCENT_COLOR_PUBLIC` | ne | Barva embedu pro veřejný klip. |
 | `EMBED_ACCENT_COLOR_PRIVATE` | ne | Barva embedu pro soukromý klip. |
@@ -2441,7 +2507,7 @@ Backend záměrně nekontroluje vlastníka u většiny endpointů:
 | Thumbnail endpointy | ne |
 | `DELETE /api/clip/delete` | ano |
 
-To znamená, že jakýkoliv přihlášený uživatel může číst a upravovat cizí klipy. Smazat klip nebo zrušit jeho share odkaz může jen vlastník.
+To znamená, že jakýkoliv přihlášený uživatel může číst a upravovat cizí klipy. Smazat klip může jen vlastník nebo admin, zrušit jeho share odkaz jen vlastník.
 
 ### 18.2 Žádná registrace
 
@@ -2453,7 +2519,7 @@ Backend nemá CSRF tokeny. Spoléhá na cookie (web `SameSite=Lax`, Activity `Sa
 
 ### 18.4 Cookie podle login flow
 
-Webový `GET /callback` nastavuje `SameSite=Lax; Secure=False` (funguje i na lokálním HTTP/HTTPS routeru). Activity `POST /callback` nastavuje `SameSite=None; Secure=True; Partitioned=True`, jak vyžaduje iframe Discord Activity.
+Webový `GET /callback` nastavuje `SameSite=Lax` a `Secure`, když `REDIRECT_URI` začíná na `https://`. Na lokálním HTTP je `Secure` vypnuté, aby login fungoval. Activity `POST /callback` nastavuje `SameSite=None; Secure=True; Partitioned=True`, jak vyžaduje iframe Discord Activity.
 
 ### 18.5 Rate limiting
 
@@ -2469,11 +2535,11 @@ Cesty neobsahují `/v1`. Při breaking change je potřeba upravit FE i dokumenta
 - `parts` max. 10000.
 - Backend nekontroluje velikost částí ani celkového videa.
 - R2 musí mít správně nastavené CORS pro `PUT` a expose `ETag`.
-- Thumbnail max. 1 MiB, pouze `jpg/jpeg/png/webp/gif`; `Content-Type` se odvozuje z přípony klíče.
+- Thumbnail max. 1 MiB, pouze `jpg/jpeg/png/webp/gif`; přípona i `Content-Type` se určí podle prvních bajtů souboru.
 
 ### 18.8 Neplatné UUID
 
-Některé endpointy validují UUID (`/api/clip/info`, `/api/clip/delete`, `/api/clip/share`, `/api/clip/tags`), jiné ne (`/api/clip/stream`, thumbnail endpointy). FE by měl vždy posílat platné UUID, jinak může dostat `500` místo `400`.
+Endpointy s `public_id` / `c` vrací u neplatného UUID `400` `invalid_public_id`. FE by měl vždy posílat platné UUID.
 
 ### 18.9 `GET /api/clip/thumbnail` a cookies
 
@@ -2485,11 +2551,11 @@ Některé endpointy validují UUID (`/api/clip/info`, `/api/clip/delete`, `/api/
 
 ### 18.11 Datumy v `/api/clip/info`
 
-`/api/clip/info` vrací datetime ve Flask default formátu, ne v ISO. FE by na tom neměl stavět. Doporučené je brát hodnotu jako string.
+Vyřešeno: `/api/clip/info` vrací ISO 8601 jako ostatní endpointy.
 
 ### 18.12 Discord Activity a cookies
 
-`POST /callback` používá Activity token exchange a nastavuje cookie `relace` jako `SameSite=None; Secure; Partitioned`, aby fungovala v Discord Activity iframe. Webový `GET /callback` používá `SameSite=Lax; Secure=False`.
+`POST /callback` používá Activity token exchange a nastavuje cookie `relace` jako `SameSite=None; Secure; Partitioned`, aby fungovala v Discord Activity iframe. Webový `GET /callback` používá `SameSite=Lax` a na https taky `Secure`.
 
 Pokud v konkrétním Activity prostředí cookie nefunguje, je alternativou vracet token v JSON a používat `Authorization: Bearer <token>`; backend tuto variantu zatím neimplementuje.
 
@@ -2525,8 +2591,8 @@ Pokud v konkrétním Activity prostředí cookie nefunguje, je alternativou vrac
 - [ ] Share stránka načítá `GET /s/<token>/info`.
 - [ ] Veřejný share přehrává přes `/s/<token>/stream`.
 - [ ] Soukromý share po loginu přehrává přes `/api/clip/stream?c=<public_id>`.
-- [ ] Mazání klipu je jen pro vlastníka; `403` se zobrazí jako „jen majitel“.
-- [ ] FE počítá s tím, že `/api/clip/info` datumy nejsou ISO.
+- [ ] Mazání klipu je jen pro vlastníka a admina (`is_admin`); `403` se zobrazí jako „jen majitel nebo admin“.
+- [ ] Datumy ze všech endpointů jsou ISO 8601.
 - [ ] FE neočekává JSON z `/login`, `GET /callback`, `/s/<token>` ani z redirect endpointů.
 - [ ] FE naopak očekává JSON z `POST /callback`.
 - [ ] FE má fallback pro ne-JSON odpovědi (Cloudflare HTML).
@@ -2556,7 +2622,7 @@ Discord bot (složka `bot/`) sleduje hlasové kanály jednoho serveru a posílá
 | `POST` | `/bot/members` | Body `{"members": [{"discord_uid", "username", "nickname", "avatar_url"}]}` (celý seznam, přepíše tabulku). `avatar_url` musí začínat `https://cdn.discordapp.com/`. Odpověď `200 {"ok": true, "members": 42}`. |
 | `GET` | `/bot/stats` | Odpověď `200 {"clips": 248}` (počet všech klipů, i soukromých). |
 
-Chyby: `400` (neplatný JSON nebo záznam, česká hláška v `error`), `401` (viz 20.1).
+Chyby: `400` (`invalid_json`, `invalid_users`, `invalid_members`), `401` (viz 20.1).
 
 ### 20.3 `POST /api/autotag`
 
@@ -2676,7 +2742,7 @@ Založí moment / přepíše celý moment (bez verzí a kontroly souběhu, posle
 ```
 
 - Aspoň 2 klipy, nejvýš `MOMENT_MAX_CLIPS` (12). `volume` je nepovinné (výchozí 100), `audio_marks` taky (výchozí `[]`).
-- Každý klip se musí s aspoň jedním dalším překrývat aspoň o `MOMENT_MIN_OVERLAP_SEC` (1 s). Počítá se z `offset` a ořezu (`start_time`–`end_time`), ne z `clipped_at`.
+- Klipy se nemusí překrývat, ale mezi nimi smí být mezera nejvýš `MOMENT_MAX_GAP_SEC` (20 s). Přehrávač ji přeskočí. Počítá se z `offset` a ořezu (`start_time`–`end_time`), ne z `clipped_at`.
 - `PUT` odebere klipy, které v těle nejsou. Zrušení momentu = `DELETE`, ne `PUT` s jedním klipem.
 
 **Úspěch:** `POST` → `201 {"id": 7}`, `PUT` → `200 {"id": 7}`.
@@ -2692,7 +2758,7 @@ Založí moment / přepíše celý moment (bez verzí a kontroly souběhu, posle
 | `400` | `invalid_offset` | `offset` není číslo (`"clip"`). |
 | `400` | `invalid_volume` | `volume` není celé číslo 0–100 (`"clip"`). |
 | `400` | `invalid_audio_marks` | Špatný tvar značek nebo značka na klip mimo moment. |
-| `400` | `no_overlap` | Klip `"clip"` se s ostatními nepřekrývá. |
+| `400` | `gap_too_long` | Před klipem `"clip"` je mezera delší než `max` sekund (`"max": 20`). |
 | `400` | `clip_not_ready` | Klip nemá délku. |
 | `400` | `invalid_moment_id` | `PUT`: `id` není číslo. |
 | `404` | `clip_not_found` | Klip `"clip"` neexistuje. |
@@ -2721,7 +2787,7 @@ Zruší moment, klipy zůstanou. **Úspěch:** `200 {"id": 7}`. **Chyby:** `400 
 
 `DELETE /api/clip/delete` klip v momentu odmítne (`409 clip_in_moment`) ještě před mazáním souborů. FE ho nejdřív z momentu odebere:
 
-1. zůstanou aspoň 2 klipy → `PUT /api/moment` bez něj (posuny od nuly, bez jeho značek); když se zbylé klipy nepřekrývají (`no_overlap`) → `DELETE /api/moment`,
+1. zůstanou aspoň 2 klipy → `PUT /api/moment` bez něj (posuny od nuly, bez jeho značek); když je mezi zbylými klipy moc velká mezera (`gap_too_long`) → `DELETE /api/moment`,
 2. zůstal by 1 klip → `DELETE /api/moment`,
 3. potom `DELETE /api/clip/delete`.
 
@@ -2730,7 +2796,7 @@ Zruší moment, klipy zůstanou. **Úspěch:** `200 {"id": 7}`. **Chyby:** `400 
 | Konstanta | Výchozí | Význam |
 |---|---|---|
 | `MOMENT_CANDIDATE_WINDOW_SEC` | `60` | Rezerva při hledání kandidátů (s, na každou stranu). |
-| `MOMENT_MIN_OVERLAP_SEC` | `1` | Minimální překryv klipů při uložení. |
+| `MOMENT_MAX_GAP_SEC` | `20` | Nejdelší mezera mezi klipy při uložení. |
 | `MOMENT_MAX_CLIPS` | `12` | Nejvíc klipů v momentu. |
 
 Na FE je v `frontend/js/config.js` `multiPovDateFixSec` (2 s): o kolik se musí čas klipnutí lišit od času ze srovnání, aby editor nabídl jeho opravu (přes `POST /api/clip/edit` s `clipped_at`).

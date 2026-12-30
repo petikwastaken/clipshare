@@ -9,13 +9,13 @@ import config
 
 
 def clear_session_cookie(response):
-    """Smaže cookie `relace` v obou variantách.
+    """Deletes both variants of the `relace` cookie.
 
-    Web má cookie SameSite=Lax, Discord Activity SameSite=None; Secure; Partitioned.
-    Prohlížeč je eviduje jako dvě různé cookie a smazat jde jen ta, jejíž
-    atributy (hlavně Partitioned) se shodují – proto posíláme obě mazání.
+    The web has the cookie with SameSite=Lax, Discord Activity with SameSite=None; Secure; Partitioned.
+    The browser keeps them as two different cookies and only deletes the one whose
+    attributes match (mainly Partitioned), so we send both deletions.
     """
-    response.delete_cookie(key="relace", path="/", samesite="Lax", httponly=True, secure=False)
+    response.delete_cookie(key="relace", path="/", samesite="Lax", httponly=True, secure=config.COOKIE_SECURE)
     response.delete_cookie(key="relace", path="/", samesite="None", httponly=True, secure=True, partitioned=True)
 
 
@@ -69,16 +69,16 @@ def login_required(f):
     return decorated_function
 
 def bot_required(f):
-    """Pustí dál jen požadavky od Discord bota (složka bot/).
+    """Only lets through requests from the Discord bot (the bot/ folder).
 
-    Bot posílá v hlavičce `Authorization: Bearer <BOT_API_TOKEN>`. Backend
-    klíč u sebe nemá, jen jeho SHA-256 otisk (`BOT_API_TOKEN_HASH` v .env),
-    stejně jako u relací uživatelů. Kdyby někdo ukradl .env backendu,
-    klíč bota z něj nezíská.
+    The bot sends `Authorization: Bearer <BOT_API_TOKEN>` in the header. The backend
+    doesn't have the key itself, only its SHA-256 hash (`BOT_API_TOKEN_HASH` in .env),
+    same as with user sessions. If someone stole the backend's .env,
+    they wouldn't get the bot's key from it.
     """
     @wraps(f)
     def decorated_function(*args, **kwargs):
-        # Bez nastaveného otisku je bot vypnutý: odmítneme všechno.
+        # Without a hash in .env the bot is turned off: reject everything.
         if not config.BOT_API_TOKEN_HASH:
             return jsonify({"error": "unauthenticated"}), 401
         header = request.headers.get("Authorization", "")
@@ -87,8 +87,8 @@ def bot_required(f):
         token = header.removeprefix("Bearer ")
         token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
 
-        # compare_digest místo ==: porovnání trvá vždy stejně dlouho,
-        # takže klíč nejde uhádnout podle doby odpovědi.
+        # compare_digest instead of ==: the comparison always takes the same time,
+        # so the key can't be guessed from how long the response takes.
         if not hmac.compare_digest(token_hash, config.BOT_API_TOKEN_HASH):
             return jsonify({"error": "unauthenticated"}), 401
         return f(*args, **kwargs)

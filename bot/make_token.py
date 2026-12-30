@@ -1,15 +1,15 @@
 """
-Vygeneruje nový tajný klíč pro bota.
+Generates a new secret key for the bot.
 
-Spusť jednou (a znovu, kdykoliv chceš klíč vyměnit):
+Run it once (and again whenever you want to change the key):
     python3 make_token.py
 
-Vypíše dvě hodnoty:
-  - BOT_API_TOKEN      → do bot/.env (jen na serveru s botem)
-  - BOT_API_TOKEN_HASH → do .env backendu
+Prints two values:
+  - BOT_API_TOKEN      -> to bot/.env (only on the server with the bot)
+  - BOT_API_TOKEN_HASH -> to the backend's .env
 
-Backend tak nikdy nezná samotný klíč, jen jeho otisk. Kdyby někdo ukradl
-.env backendu, bota tím nenapodobí (z otisku se klíč zpětně spočítat nedá).
+This way the backend never knows the key itself, only its hash. If someone stole
+the backend's .env, they couldn't pretend to be the bot (you can't get the key back from the hash).
 """
 
 import hashlib

@@ -1,10 +1,10 @@
-// Clipshare SPA – edit-clip.js
-// Úprava a mazání klipu: údaje, tagy, náhled, ořez, zrušení sdílených odkazů.
-// Soubory se načítají v pevném pořadí (viz spa.html) a sdílejí jeden globální obor.
+// Clipshare SPA: edit-clip.js
+// Editing and deleting a clip: details, tags, thumbnail, trim, cancelling share links.
+// Files load in a fixed order (see spa.html) and share one global scope.
 "use strict";
 
 // ========================================================================
-// Úprava a mazání klipu
+// Editing and deleting a clip
 // ========================================================================
 const editDialog = $("edit");
 const editTags = createTagPicker($("edit-tags"), "edit-tags", {
@@ -12,8 +12,8 @@ const editTags = createTagPicker($("edit-tags"), "edit-tags", {
   barExtra: [$("edit-autotag")], belowBar: [$("edit-autotag-status")],
 });
 
-// Auto-tagging (js/autotag.js): klip už je v DB, takže autor = majitel klipu
-// (může ho spustit kdokoliv), konec = datum klipu, začátek = konec − délka.
+// Auto-tagging (js/autotag.js): the clip is already in the DB, so author = clip owner
+// (anyone can run it), end = clip date, start = end - length.
 const editAutotag = setupAutotagButton({
   button: $("edit-autotag"),
   status: $("edit-autotag-status"),
@@ -71,7 +71,7 @@ function renderEditThumb() {
     const img = el("img", gif ? { alt: "" } : { src, alt: "" });
     img.addEventListener("error", () => img.replaceWith(icon("video")), { once: true });
     box.replaceChildren(img);
-    if (gif) setupGifThumb(img, src, box); // animace jen při najetí myší
+    if (gif) setupGifThumb(img, src, box); // animate only on hover
   } else {
     box.replaceChildren(icon("video"));
   }
@@ -117,8 +117,8 @@ function openEditClip(clip, returnFocus = null, opts = {}) {
   closeFramePicker();
   $("edit-advanced").open = false;
   const owner = isOwner(clip);
-  $("edit-delete").hidden = !owner;
-  $("edit-delete-note").hidden = owner;
+  $("edit-delete").hidden = !canDeleteClip(clip);
+  $("edit-delete-note").hidden = canDeleteClip(clip);
   $("edit-revoke").hidden = !owner;
   $("edit-revoke-note").hidden = owner;
   $("edit-revoke-done").hidden = true;
@@ -146,7 +146,7 @@ async function requestCloseEdit() {
   editDialog.close();
 }
 
-// Ctrl/⌘ + Enter = uložit
+// Ctrl/⌘ + Enter = save
 editDialog.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $("edit-form").requestSubmit(); }
 });
@@ -179,8 +179,8 @@ $("edit-thumb-file").addEventListener("change", async (e) => {
   errBox.hidden = true;
   if (!f) return;
   const clip = ed.clip;
-  const { file, error } = await prepareThumbFile(f); // upload.js: kontrola typu, zmenšení nad 1 MB
-  if (ed.clip !== clip) return; // dialog mezitím zavřeli nebo otevřeli jiný klip
+  const { file, error } = await prepareThumbFile(f); // upload.js: type check, shrinking above 1 MB
+  if (ed.clip !== clip) return; // the dialog was closed in the meantime or another clip was opened
   if (error) {
     errBox.replaceChildren(icon("alert", "icon-sm"), error);
     errBox.hidden = false;
@@ -189,7 +189,7 @@ $("edit-thumb-file").addEventListener("change", async (e) => {
   ed.thumb = { type: "replace", file };
   renderEditThumb();
 });
-// ---- Náhled ze snímku videa (posuvník) ----
+// ---- Thumbnail from a video frame (slider) ----
 const frame = { video: null, src: null, seq: 0, busy: false };
 const frameCanvas = $("edit-frame-canvas");
 const frameRange = $("edit-frame-range");
@@ -217,7 +217,7 @@ function drawFrame() {
   const ctx = frameCanvas.getContext("2d");
   ctx.drawImage(v, 0, 0, frameCanvas.width, frameCanvas.height);
   try {
-    ctx.getImageData(0, 0, 1, 1); // ověří, že plátno není „tainted“ (CORS)
+    ctx.getImageData(0, 0, 1, 1); // checks that the canvas isn't "tainted" (CORS)
     if (frame.busy) return;
     $("edit-frame-use").disabled = false;
     $("edit-frame-gif").disabled = false;
@@ -249,7 +249,7 @@ async function openFramePicker() {
     const data = await api(`/api/clip/stream?c=${encodeURIComponent(clip.public_id)}`);
     if (seq !== frame.seq) return;
     const v = document.createElement("video");
-    v.crossOrigin = "anonymous"; // nutné, aby šel snímek uložit z plátna
+    v.crossOrigin = "anonymous"; // needed so the frame can be saved from the canvas
     v.muted = true;
     v.playsInline = true;
     v.preload = "auto";
@@ -285,13 +285,13 @@ async function useFrame() {
     if (blob && blob.size <= THUMB_MAX_BYTES) break;
   }
   if (!blob || blob.size > THUMB_MAX_BYTES) { setFrameStatus(tx("frame.err.big"), true); return; }
-  ed.thumb = { type: "replace", file: new File([blob], `snimek-${formatTime(Number(frameRange.value)).replace(/[:,]/g, "-")}.jpg`, { type: "image/jpeg" }) };
+  ed.thumb = { type: "replace", file: new File([blob], `${tx("edit.file.frame")}-${formatTime(Number(frameRange.value)).replace(/[:,]/g, "-")}.jpg`, { type: "image/jpeg" }) };
   closeFramePicker();
   renderEditThumb();
   $("edit-thumb-undo").focus();
 }
 
-// Animovaný náhled: 5 s od zvoleného místa (gif.js) – stejné video, vlastní <video> pro seekování.
+// Animated thumbnail: 5 s from the selected spot (gif.js). Same video, its own <video> for seeking.
 async function useGif() {
   if (!frame.src || frame.busy) return;
   const seq = frame.seq;
@@ -307,7 +307,7 @@ async function useGif() {
     });
     if (seq !== frame.seq) return;
     if (!blob) { setFrameStatus(tx("frame.gif.tooBig"), true); return; }
-    const name = `animace-${formatTime(start).replace(/[:,]/g, "-")}.gif`;
+    const name = `${tx("edit.file.anim")}-${formatTime(start).replace(/[:,]/g, "-")}.gif`;
     ed.thumb = { type: "replace", file: new File([blob], name, { type: "image/gif" }) };
     closeFramePicker();
     renderEditThumb();
@@ -368,7 +368,7 @@ $("edit-form").addEventListener("submit", async (e) => {
       if (clippedChanged) { patch.clipped_at = body.clipped_at; ed.initial.clipped = s.clipped; }
       Object.assign(patch, { title: s.title, description: s.description || null, can_be_public: s.isPublic });
       Object.assign(ed.initial, { title: s.title, description: s.description, isPublic: s.isPublic });
-      // Klip bez vlastního náhledu: placeholder závisí na viditelnosti.
+      // Clip without its own thumbnail: the placeholder depends on the visibility.
       if (clip.thumbnail_url && !hasCustomThumb(clip)) patch.thumbnail_url = s.isPublic ? "default-thumbnail.jpg" : "private-placeholder.jpg";
     }
     if (s.tagIds !== ed.initial.tagIds) {
@@ -385,7 +385,7 @@ $("edit-form").addEventListener("submit", async (e) => {
         if (err.status === 401) throw err;
         throw new ApiError(thumbErrorMessage(err), err.status, err.data);
       }
-      patch.thumbnail_url = blobUrl(f); // presigned URL neznáme, ukážeme lokální kopii
+      patch.thumbnail_url = blobUrl(f); // we don't know the presigned URL, show the local copy
       ed.thumb = null;
     } else if (ed.thumb?.type === "remove") {
       try {
@@ -400,12 +400,14 @@ $("edit-form").addEventListener("submit", async (e) => {
     const changed = Object.keys(patch).length > 0;
     Object.assign(clip, patch);
     if (changed) applyClipUpdate(id, patch);
+    if (patch.tags) clipTagsChanged();
     setEditBusy(false);
     ed.initial = null;
     editDialog.close();
     toast(changed || didSave ? tx("edit.saved") : tx("edit.noChange"));
   } catch (err) {
     if (Object.keys(patch).length) { Object.assign(clip, patch); applyClipUpdate(id, patch); }
+    if (patch.tags) clipTagsChanged();
     setEditBusy(false);
     if (err.status === 401) return;
     const partial = Object.keys(patch).length ? ` ${tx("edit.partial")}` : "";
@@ -423,7 +425,7 @@ $("edit-delete").addEventListener("click", async () => {
   if (ok && editDialog.open) { ed.initial = null; editDialog.close(); }
 });
 
-// ---- Zrušení sdílených odkazů (DELETE /api/clip/share?c=, jen majitel) ----
+// ---- Cancelling share links (DELETE /api/clip/share?c=, owner only) ----
 $("edit-revoke").addEventListener("click", async () => {
   const clip = ed.clip;
   if (!clip || ed.busy) return;
@@ -443,7 +445,7 @@ $("edit-revoke").addEventListener("click", async () => {
     },
   });
   if (!ok) return;
-  // zapomenout uložený odkaz u všech kopií klipu
+  // forget the saved link in all copies of the clip
   clip._shareUrl = null;
   for (const arr of clipLists()) for (const c of arr || []) if (c.public_id === clip.public_id) c._shareUrl = null;
   $("edit-revoke-done-text").textContent = result?.revoked
@@ -456,7 +458,7 @@ $("edit-revoke-copy").addEventListener("click", (e) => { if (ed.clip) copyShareL
 
 async function deleteClipFlow(clip) {
   const title = clip.title?.trim() || clip.filename || tx("clip.untitled");
-  // Klip v multi-POV: varovat a před smazáním ho z momentu odebrat (multipov.js).
+  // Clip in a multi-POV: warn and remove it from the moment before deleting (multipov.js).
   const moment = await mpMomentOfClip(clip);
   const others = moment ? moment.clips.length - 1 : 0;
   const warn = !moment ? "" : others >= 2 ? tx("mp.delWarn", { n: others }) : tx("mp.delWarnDissolve");
@@ -469,7 +471,7 @@ async function deleteClipFlow(clip) {
       try {
         await api(`/api/clip/delete?c=${encodeURIComponent(clip.public_id)}`, { method: "DELETE" });
       } catch (err) {
-        if (err.status === 404) return; // už je pryč
+        if (err.status === 404) return; // already gone
         if (err.data?.error === "clip_in_moment") throw Object.assign(new Error(tx("mp.delInMoment")), { status: 409 });
         const msg = {
           403: tx("clipdel.err.403"),
@@ -486,10 +488,10 @@ async function deleteClipFlow(clip) {
   return true;
 }
 
-// ---- Ořez v úpravě klipu (načte se hned s dialogem) ----
+// ---- Trim in clip editing (loads right with the dialog) ----
 const editTrim = createClipPlayer($("edit-trim"), { editable: true });
 const trimChanged = () => editTrim.changed();
-const trimError = () => null; // táhla neplatnou hodnotu nedovolí
+const trimError = () => null; // the handles don't allow an invalid value
 
 function resetTrim() {
   editTrim.clear();
@@ -500,11 +502,15 @@ async function openTrim() {
   if (!clip) return;
   editTrim.clear();
   editTrim.setStatus(tx("player.loading"));
+  $("edit-size-row").hidden = true;
   const seq = (openTrim.seq = (openTrim.seq || 0) + 1);
   try {
     const id = encodeURIComponent(clip.public_id);
     const [info, stream] = await Promise.all([api(`/api/clip/info?c=${id}`), api(`/api/clip/stream?c=${id}`)]);
     if (seq !== openTrim.seq || !editDialog.open || ed.clip !== clip) return;
+    // Video size in Advanced (an older backend doesn't send it -> the row isn't shown).
+    $("edit-size-row").hidden = info.size_bytes === undefined;
+    $("edit-size").textContent = info.size_bytes ? formatBytes(info.size_bytes) : tx("edit.sizeUnknown");
     editTrim.load({
       src: stream.stream_url,
       start: stream.start_time ?? info.start_time,

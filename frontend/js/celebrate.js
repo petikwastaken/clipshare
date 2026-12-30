@@ -1,6 +1,6 @@
-// Oslava po nahrání klipu: konfety + měkký dvojtón + pochvala.
-// Klasický skript (globální obor). Volá se z upload.js přes queueCelebration().
-// 1 klip = žlutá s bílou a kouskem fialové, 2 = víc fialové, 3+ = pastelová duha.
+// Celebration after uploading a clip: confetti + a soft two-tone sound + praise.
+// Classic script (global scope). Called from upload.js through queueCelebration().
+// 1 clip = yellow with white and a bit of purple, 2 = more purple, 3+ = pastel rainbow.
 
 const CELEBRATE_LINES = [tx("celebrate.line1"), tx("celebrate.line2"), tx("celebrate.line3"), tx("celebrate.line4")];
 let celebrateCount = 0, celebrateTimer = 0, celebrateCtx = null;
@@ -8,7 +8,7 @@ let celebrateCount = 0, celebrateTimer = 0, celebrateCtx = null;
 function queueCelebration(n = 1) {
   celebrateCount += n;
   clearTimeout(celebrateTimer);
-  // Klipy uložené krátce po sobě oslavíme najednou.
+  // Clips saved shortly after each other are celebrated together.
   celebrateTimer = setTimeout(() => { const n = celebrateCount; celebrateCount = 0; celebrateUpload(n); }, 900);
 }
 
@@ -38,7 +38,7 @@ function celebrateChime() {
         o.connect(g).connect(lp); o.start(t + dt); o.stop(t + dt + 1.2);
       });
     });
-  } catch { /* bez zvuku */ }
+  } catch { /* no sound */ }
 }
 
 function celebrateOrigin() {
@@ -58,9 +58,9 @@ function celebrateConfetti(n) {
       : ["#EFE521", "#EFE521", "#FFF6A3", "#FFFFFF", "#7C5CFF", "#B9A9FF"])[Math.random() * 6 | 0];
   const c = document.createElement("canvas");
   c.className = "celebrate-canvas"; c.setAttribute("aria-hidden", "true");
-  c.setAttribute("popover", "manual");                 // top layer → nad otevřeným modálním dialogem
+  c.setAttribute("popover", "manual");                 // top layer -> above an open modal dialog
   document.body.append(c);
-  try { c.showPopover(); } catch { /* starší prohlížeč: jen fixed vrstva */ }
+  try { c.showPopover(); } catch { /* older browser: just a fixed layer */ }
   const g = c.getContext("2d"), dpr = Math.min(2, devicePixelRatio || 1);
   const w = innerWidth, h = innerHeight;
   c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); g.setTransform(dpr, 0, 0, dpr, 0, 0);

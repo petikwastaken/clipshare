@@ -1,9 +1,9 @@
-// Musí se načíst PŘED Embedded App SDK.
-// SDK posílá handshake rodičovskému oknu (Discordu) s cílovým originem
-// podle document.referrer. Po našem přesměrování index.html → activity.html
-// je referrer naše vlastní stránka (…discordsays.com), takže by prohlížeč
-// zprávu zahodil. Vrátíme původní origin Discordu z parametru cs_ref
-// (jen ze seznamu povolených), jinak prázdný referrer → SDK pošle na "*".
+// Has to load BEFORE the Embedded App SDK.
+// The SDK sends the handshake to the parent window (Discord) with the target origin
+// taken from document.referrer. After our redirect index.html -> activity.html
+// the referrer is our own page (...discordsays.com), so the browser would throw
+// the message away. We put back Discord's original origin from the cs_ref parameter
+// (only from the allowed list), otherwise an empty referrer -> the SDK sends to "*".
 (function () {
   var DISCORD_ORIGINS = [
     "https://discord.com",
@@ -18,8 +18,8 @@
   var fixed = null;
   if (ref && DISCORD_ORIGINS.indexOf(ref) !== -1) fixed = ref + "/";
   else if (current.indexOf(location.origin) === 0) fixed = "";
-  if (fixed === null) return; // referrer je v pořádku (stránka otevřená přímo Discordem)
+  if (fixed === null) return; // the referrer is fine (page opened directly by Discord)
   try {
     Object.defineProperty(document, "referrer", { configurable: true, get: function () { return fixed; } });
-  } catch (e) { /* nevadí – SDK použije původní referrer */ }
+  } catch (e) { /* doesn't matter, the SDK uses the original referrer */ }
 })();

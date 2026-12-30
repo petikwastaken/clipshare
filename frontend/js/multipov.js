@@ -1,33 +1,37 @@
-// Clipshare SPA – multipov.js
-// Multi-POV: víc klipů stejné chvíle natočené z různých pohledů („moment“).
-//  • přehrávač klipu: tlačítko Multi-POV / odkaz na kandidáty (z /api/clip/info),
-//  • multi-POV: všechna videa naráz, jedna osa se střihem zvuku,
-//  • editor: srovnání času (ručně nebo podle zvuku), střih zvuku, výběr
-//    kandidátů, „Nepatří do tohoto momentu“, přidání jiného klipu, oprava času.
-// Soubory se načítají v pevném pořadí (viz spa.html) a sdílejí jeden globální obor.
+// Clipshare SPA: multipov.js
+// Multi-POV: several clips of the same thing recorded from different views (a "moment").
+//  • clip player: Multi-POV button / link to candidates (from /api/clip/info),
+//  • multi-POV: all videos at once, one timeline with the audio cut,
+//  • editor: time alignment (by hand or by audio), audio cut, picking
+//    candidates, "Doesn't belong to this moment", adding another clip, fixing the time.
+// Files load in a fixed order (see spa.html) and share one global scope.
 //
-// Pojmy:
-//   pohled (view) = jeden klip v multi-POV / editoru
-//   offset        = kde na ose momentu začíná video klipu (jeho 0. s, bez ořezu)
-//   audio marks   = střih zvuku [{ t, c }]: od času t hraje zvuk klipu c;
-//                   před první značkou (a když klip c nenahrává) hraje
-//                   klip, který začíná nejdřív
+// Terms:
+//   view          = one clip in multi-POV / the editor
+//   offset        = where the clip's video starts on the moment's timeline (its second 0, without the trim)
+//   audio marks   = the audio cut [{ t, c }]: from time t the audio of clip c plays;
+//                   before the first mark (and when clip c isn't recording) the clip
+//                   that starts first plays
 "use strict";
 
 const MP_SPEEDS = [0.25, 0.5, 1, 1.5, 2];
-const MP_MIN_OVERLAP = 1;          // s – stejné jako MOMENT_MIN_OVERLAP_SEC v backendu
-const MP_MAX_CLIPS = 12;           // stejné jako MOMENT_MAX_CLIPS v backendu
-const MP_FAR = 3600;               // s – odhad dál než hodina = špatné datum, klip se dá k ostatním
-const MP_SYNC_RANGE = 75;          // s – jak daleko od současného posunu hledá srovnání podle zvuku
-const MP_ENV_RATE = 100;           // vzorků průběhu hlasitosti za sekundu
+const MP_MAX_GAP = 20;             // s, same as MOMENT_MAX_GAP_SEC in the backend
+const MP_MAX_CLIPS = 12;           // same as MOMENT_MAX_CLIPS in the backend
+const MP_FAR = 3600;               // s, a guess further than an hour = wrong date, the clip is put next to the others
+const MP_SYNC_NEAR = 10;          // s, a match closer than this to the clip time is trusted more
+const MP_SYNC_RANGE = 75;          // s, how far from the current offset the audio alignment searches
+const MP_ENV_RATE = 100;           // volume curve samples per second
 
 // ========================================================================
-// Pomocné funkce
+// Helper functions
 // ========================================================================
 const mpClamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const mpFrom = (v) => v.offset + (Number(v.clip.start_time) || 0);
 const mpTo = (v) => v.offset + mpEnd(v.clip);
 const mpCovers = (v, t) => t >= mpFrom(v) - 1e-6 && t <= mpTo(v) + 1e-6;
+// Gap between two clips in seconds (negative = they overlap).
+const mpGap = (a, b) => Math.max(mpFrom(a), mpFrom(b)) - Math.min(mpTo(a), mpTo(b));
+const mpNear = (a, b) => mpGap(a, b) <= MP_MAX_GAP + 1e-6;
 const mpName = (v) => displayName(v.clip.owner);
 const mpTitle = (c) => c.title?.trim() || c.filename || tx("clip.untitled");
 
@@ -35,13 +39,18 @@ function mpEnd(clip) {
   const e = Number(clip.end_time);
   return isFinite(e) && clip.end_time != null ? e : Number(clip.duration) || 0;
 }
-// Odhad začátku videa (unix s) z času klipnutí: clipped_at = konec videa.
+// Gap by the clip times only, for clips that aren't on the timeline yet (Infinity = no time).
+function mpClockGap(a, b) {
+  const x = mpEstStart(a), y = mpEstStart(b);
+  return x == null || y == null ? Infinity : mpGap({ clip: a, offset: x }, { clip: b, offset: y });
+}
+// Guess of the video start (unix s) from the clip time: clipped_at = end of the video.
 function mpEstStart(clip) {
   const end = Date.parse(clip.clipped_at || "");
   const d = Number(clip.duration);
   return isFinite(end) && isFinite(d) ? end / 1000 - d : null;
 }
-// „+3,4 s“ / „−1:05,0“
+// "+3,4 s" / "−1:05,0"
 function mpSigned(sec) {
   const sign = sec < -0.05 ? "−" : "+";
   const a = Math.abs(sec);
@@ -50,16 +59,16 @@ function mpSigned(sec) {
 function mpIcon(name, cls = "icon-sm") { return icon(name, cls); }
 
 // ========================================================================
-// Barvy z profilovky
+// Colors from the avatar
 // ========================================================================
-// 1. profilovka se zmenší na 24×24 a projdou se pixely (průhledné se přeskočí),
-// 2. každý pixel do HSL; váha = sytost × „ne moc tmavé/světlé“, šedé se ignorují,
-// 3. histogram odstínů po 15° (vyhlazený se sousedy), nejsilnější přihrádky = kandidáti,
-// 4. sytost a jas jsou pro všechny stejné a tlumené (nic nesvítí),
-// 5. šedá / nenačtená profilovka → odstín z hashe Discord ID.
-// V jednom momentu musí jít lidi rozlišit: odstíny blíž než 40° → další
-// kandidát z profilovky, jinak se odstín pootočí.
-const mpHueCache = new Map(); // discord_uid → Promise<number[]>
+// 1. the avatar is shrunk to 24×24 and we go through the pixels (transparent ones are skipped),
+// 2. every pixel to HSL; weight = saturation × "not too dark/light", gray ones are ignored,
+// 3. histogram of hues by 15° (smoothed with the neighbors), strongest bins = candidates,
+// 4. saturation and lightness are the same for everyone and muted (nothing glows),
+// 5. gray / not loaded avatar -> hue from a hash of the Discord ID.
+// In one moment you have to be able to tell people apart: hues closer than 40° -> the next
+// candidate from the avatar, otherwise the hue gets rotated a bit.
+const mpHueCache = new Map(); // discord_uid -> Promise<number[]>
 
 function mpHashHue(id) {
   let x = 0;
@@ -75,14 +84,14 @@ function mpHuesFromImage(img, uid) {
   c.width = c.height = N;
   const g = c.getContext("2d", { willReadFrequently: true });
   g.drawImage(img, 0, 0, N, N);
-  const px = g.getImageData(0, 0, N, N).data; // bez CORS vyhodí výjimku → hash
+  const px = g.getImageData(0, 0, N, N).data; // throws without CORS -> hash
   const bins = new Array(24).fill(0), sums = new Array(24).fill(0);
   let total = 0;
   for (let k = 0; k < px.length; k += 4) {
     if (px[k + 3] < 128) continue;
     const r = px[k] / 255, gg = px[k + 1] / 255, b = px[k + 2] / 255;
     const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), l = (mx + mn) / 2, d = mx - mn;
-    if (d < 0.12) continue; // šedá
+    if (d < 0.12) continue; // gray
     const sat = d / (1 - Math.abs(2 * l - 1));
     let hue = mx === r ? ((gg - b) / d) % 6 : mx === gg ? (b - r) / d + 2 : (r - gg) / d + 4;
     hue = (hue * 60 + 360) % 360;
@@ -102,7 +111,7 @@ function mpHues(owner) {
     mpHueCache.set(uid, new Promise((resolve) => {
       if (!owner?.avatar_url) { resolve([mpHashHue(uid)]); return; }
       const img = new Image();
-      img.crossOrigin = "anonymous"; // jinak nejde číst pixely z plátna
+      img.crossOrigin = "anonymous"; // otherwise pixels can't be read from the canvas
       img.referrerPolicy = "no-referrer";
       const fail = () => resolve([mpHashHue(uid)]);
       const timer = setTimeout(fail, 2500);
@@ -114,8 +123,8 @@ function mpHues(owner) {
   return mpHueCache.get(uid);
 }
 
-// Nastaví v.color všem pohledům. Každý klip má jiný odstín, i když jich
-// má jeden člověk víc (druhý klip dostane další odstín z profilovky).
+// Sets v.color for all views. Every clip has a different hue, even when
+// one person has more of them (the second clip gets the next hue from the avatar).
 async function mpAssignColors(views) {
   const used = [];
   for (const v of views) {
@@ -128,18 +137,18 @@ async function mpAssignColors(views) {
 }
 
 // ========================================================================
-// Data: /api/clip/info a propsání do seznamů
+// Data: /api/clip/info and passing it to the lists
 // ========================================================================
 async function mpFetchInfo(publicId) {
   return api(`/api/clip/info?c=${encodeURIComponent(publicId)}`);
 }
 
-// Klip v seznamech (karty, knihovna) – kvůli doplnění náhledu apod.
+// The clip in the lists (cards, library), to fill in the thumbnail etc.
 function mpKnownClip(id) {
   return clipLists().flatMap((a) => a || []).find((c) => c.public_id === id) || null;
 }
 
-// Po změně momentu: štítek „N POV“ na kartách všech dotčených klipů.
+// After a moment changes: the "N POV" badge on the cards of all affected clips.
 function mpUpdateCards(ids, moment) {
   const set = new Set(ids);
   forEachClip((c) => {
@@ -151,7 +160,7 @@ function mpUpdateCards(ids, moment) {
   });
 }
 
-// Štítek „3 POV“ v rohu náhledu karty (volá clipCard ve views.js).
+// The "3 POV" badge in the corner of the card thumbnail (called by clipCard in views.js).
 function mpCardBadge(clip) {
   const n = clip.moment?.pov_count;
   if (!n || n < 2) return null;
@@ -159,10 +168,10 @@ function mpCardBadge(clip) {
 }
 
 // ========================================================================
-// Střih zvuku
+// Audio cut
 // ========================================================================
-// Kdo je slyšet v čase t: poslední značka před t (když ten klip v tu chvíli
-// nahrává), jinak klip, který začal nejdřív a v čase t běží.
+// Who can be heard at time t: the last mark before t (when that clip is recording
+// at that point), otherwise the clip that started first and is running at time t.
 function mpAudioAt(t, views, marks) {
   let want = null;
   for (const m of marks) if (m.t <= t + 1e-6) want = m.c;
@@ -173,7 +182,18 @@ function mpAudioAt(t, views, marks) {
   return best ? best.id : null;
 }
 
-// Celý střih jako úseky [{ a, b, id }].
+// Parts of the timeline where no clip is recording: [{ a, b }].
+function mpGaps(views) {
+  const out = [];
+  let end = null;
+  for (const v of [...views].sort((x, y) => mpFrom(x) - mpFrom(y))) {
+    if (end != null && mpFrom(v) - end > 0.05) out.push({ a: end, b: mpFrom(v) });
+    end = Math.max(end ?? -Infinity, mpTo(v));
+  }
+  return out;
+}
+
+// The whole cut as segments [{ a, b, id }].
 function mpAudioPlan(views, marks) {
   const cuts = new Set();
   for (const v of views) { cuts.add(mpFrom(v)); cuts.add(mpTo(v)); }
@@ -192,7 +212,7 @@ function mpAudioPlan(views, marks) {
   return out;
 }
 
-// Značka, která nic nemění, je zbytečná.
+// A mark that changes nothing is useless.
 function mpNormalizeMarks(views, marks) {
   marks.sort((a, b) => a.t - b.t);
   const ids = new Set(views.map((v) => v.id));
@@ -208,22 +228,22 @@ function mpNormalizeMarks(views, marks) {
 }
 
 // ========================================================================
-// Přehrávání víc videí naráz
+// Playing more videos at once
 // ========================================================================
-// t = čas na ose momentu. Hodiny se řídí videem, jehož zvuk je slyšet
-// („hlavní“ video hraje plynule, bez zásahů, aby zvuk nekoktal). Ostatní
-// videa se k němu dorovnávají: malý rozdíl jemnou změnou rychlosti, velký
-// skokem. Když se kterékoli video načítá nebo přetáčí, zastaví se VŠECHNA
-// (ne jen hodiny), a rozjedou se zase naráz – nic se nerozjede.
+// t = time on the moment's timeline. The clock follows the video whose audio can be heard
+// (the "main" video plays smoothly without us touching it, so the audio doesn't stutter). The other
+// videos catch up with it: a small difference by a slight speed change, a big one
+// by a jump. When any of the videos is loading or seeking, ALL of them stop
+// (not just the clock) and start again together, so nothing gets out of sync.
 function createMpPlayback({ views, audible, marks, onFrame, isActive }) {
   const pb = { t: 0, playing: false, speed: 1, manual: null, audio: null, raf: 0, last: 0, holdSince: 0, holdLoaded: 0, waiting: false, starving: false };
   const isInside = (v, t = pb.t) => {
     const local = t - v.offset;
     return local >= (Number(v.clip.start_time) || 0) - 1e-3 && local <= mpEnd(v.clip) + 1e-3;
   };
-  // Skutečný konec dat videa. Bývá o kousek dřív než délka z DB (end_time),
-  // a play() na dohraném videu by ho pustilo znovu od začátku – proto se
-  // video kousek před koncem dat už jen nechá stát na posledním snímku.
+  // The real end of the video data. It's usually a bit earlier than the length from the DB (end_time),
+  // and play() on a finished video would start it again from the beginning. So
+  // a bit before the end of the data we just let the video stand on its last frame.
   const isDone = (v, local) => {
     const vid = v.video;
     return !!vid && (vid.ended || (isFinite(vid.duration) && vid.duration > 0 && local >= vid.duration - 0.05));
@@ -235,7 +255,7 @@ function createMpPlayback({ views, audible, marks, onFrame, isActive }) {
     const s = Math.min(...vs.map(mpFrom)), e = Math.max(...vs.map(mpTo));
     return { s, e, len: Math.max(0.1, e - s) };
   };
-  // Ručně připnutý zvuk platí do konce připnutého klipu.
+  // Audio pinned by hand is valid until the end of the pinned clip.
   pb.releaseManual = () => {
     const m = pb.manual && views().find((v) => v.id === pb.manual);
     if (pb.manual && (!m || pb.t > mpTo(m))) pb.manual = null;
@@ -256,31 +276,32 @@ function createMpPlayback({ views, audible, marks, onFrame, isActive }) {
       if (v.ph.textContent !== txt) v.ph.textContent = txt;
     }
     if (vid.readyState < 1) return;
-    // Cíl nikdy za konec dat (jinak by se přetáčelo dokola každý snímek).
+    // The target is never past the end of the data (otherwise it would seek over and over every frame).
     const dataEnd = isFinite(vid.duration) && vid.duration > 0 ? vid.duration - 0.05 : Infinity;
     const target = mpClamp(local, start, Math.max(start, Math.min(end, dataEnd)));
-    // Dohrané video (isDone) stojí na posledním snímku jako při pauze.
+    // A finished video (isDone) stands on its last frame like when paused.
     if (inside && pb.playing && !hold && !isDone(v, local)) {
       if (vid.paused) vid.play().catch(() => {});
       if (v === master) {
-        vid.playbackRate = pb.speed; // hlavní video: žádné zásahy
+        vid.playbackRate = pb.speed; // main video: don't touch it
       } else {
-        const drift = vid.currentTime - target; // > 0 = video je napřed
+        const drift = vid.currentTime - target; // > 0 = the video is ahead
         if (Math.abs(drift) > 0.25) { if (!vid.seeking) vid.currentTime = target; vid.playbackRate = pb.speed; }
         else if (Math.abs(drift) > 0.012) vid.playbackRate = pb.speed * (1 - mpClamp(drift * 3, -0.25, 0.25));
         else vid.playbackRate = pb.speed;
       }
     } else {
-      // Pauza, přetáčení nebo čekání na načtení: video stojí přesně na cílovém čase.
+      // Pause, seeking or waiting for loading: the video stands exactly at the target time.
       if (!vid.paused) vid.pause();
       if (!vid.seeking && Math.abs(vid.currentTime - target) > 0.03) vid.currentTime = target;
     }
     const on = v.id === pb.audio;
-    vid.muted = !on;
-    vid.volume = mpClamp((v.volume ?? 100) / 100, 0, 1);
+    // The volume is shared with the normal player, the clip's own volume is a part of it.
+    vid.muted = !on || mainPlayer.video.muted;
+    vid.volume = mpClamp((v.volume ?? 100) / 100 * mainPlayer.video.volume, 0, 1);
   }
 
-  // Některé video, které má teď hrát, se načítá nebo přetáčí.
+  // Some video that should be playing now is loading or seeking.
   function buffering() {
     return views().some((v) => {
       const vid = v.video;
@@ -289,21 +310,21 @@ function createMpPlayback({ views, audible, marks, onFrame, isActive }) {
     });
   }
 
-  // Kolik sekund má video načteno dopředu od aktuálního místa.
+  // How many seconds the video has loaded ahead of the current spot.
   const ahead = (vid) => {
     const b = vid.buffered;
     for (let i = 0; i < b.length; i++) if (b.start(i) <= vid.currentTime + 0.1 && b.end(i) > vid.currentTime) return b.end(i) - vid.currentTime;
     return 0;
   };
-  // Videa, která mají teď hrát a hrají ze sítě (ne ze staženého souboru).
+  // Videos that should be playing now and play from the network (not from a downloaded file).
   const streaming = () => views().filter((v) => {
     const vid = v.video;
     return vid && !v.failed && vid.src && !vid.src.startsWith("blob:") && isInside(v) && !isDone(v, pb.t - v.offset);
   });
-  // Celkem načteno (pro poznání, že se načítání hýbe).
+  // Loaded in total (to see that the loading is moving).
   const loaded = () => streaming().reduce((s, v) => { const b = v.video.buffered; return s + (b.length ? b.end(b.length - 1) : 0); }, 0);
 
-  // Hlavní video = to, které je slyšet, když opravdu běží.
+  // Main video = the one that can be heard, when it's really running.
   function masterView() {
     const v = views().find((x) => x.id === pb.audio);
     const vid = v?.video;
@@ -314,14 +335,14 @@ function createMpPlayback({ views, audible, marks, onFrame, isActive }) {
   function frame(now) {
     pb.raf = 0;
     if (!isActive()) return;
-    // Max 0,5 s: zaseknutí stránky (např. zapnutí zvuku) nesmí hodiny zpozdit
-    // proti videím; delší pauza (skrytý panel) se ale nepřeskakuje.
+    // Max 0.5 s: when the page freezes (e.g. turning on audio) the clock must not fall behind
+    // the videos; but a longer pause (hidden tab) isn't skipped.
     const dt = Math.min(0.5, (now - pb.last) / 1000);
     pb.last = now;
     const sp = pb.span();
-    // Čekání na načtení: všechno stojí. Pojistka: video, které se 3 s
-    // vůbec nenačítá (nic nepřibylo), se přestane čekat (jinak by se
-    // zaseklo všechno). Pomalé, ale živé načítání se čeká dál.
+    // Waiting for loading: everything stands. Safety check: we stop waiting for a video that
+    // hasn't loaded anything for 3 s (nothing was added), otherwise everything would get
+    // stuck. Slow loading that still moves is waited for.
     let hold = pb.playing && buffering();
     if (hold) {
       const got = loaded();
@@ -329,22 +350,25 @@ function createMpPlayback({ views, audible, marks, onFrame, isActive }) {
       if (now - pb.holdSince > 3000) hold = false;
     } else pb.holdSince = 0;
     pb.waiting = hold;
-    // Přehrávání ze sítě nemá dost načteno dopředu: stahování celých
-    // klipů (mpDownload) počká, ať síť dostane to, na co se uživatel dívá.
+    // Playback from the network doesn't have enough loaded ahead: downloading whole
+    // clips (mpDownload) waits, so the network goes to what the user is watching.
     pb.starving = pb.playing && (hold || streaming().some((v) => v.video.readyState < 3 || ahead(v.video) < 4));
     let master = hold ? null : masterView();
     if (pb.playing && !hold) {
       pb.t += dt * pb.speed;
-      // Hodiny jdou podle hlavního videa, jen když s nimi souhlasí. Když
-      // se rozejde (přepnutí zvuku, zakolísání dekodéru), hodiny NEpřeskočí
-      // k němu (rozjela by se ostatní videa), ale video se dorovná jako
-      // ostatní a hlavním se stane zase, až souhlasí.
+      // The clock only follows the main video when it agrees with it. When it
+      // gets out of sync (audio switch, decoder hiccup), the clock does NOT jump
+      // to it (the other videos would get out of sync), the video catches up like
+      // the others and only becomes the main one again when it agrees.
       if (master) {
         const mt = master.video.currentTime + master.offset;
         if (Math.abs(mt - pb.t) < 0.04) pb.t = mt;
         else master = null;
       }
       if (pb.t > sp.e) { pb.t = sp.s; pb.manual = null; }
+      // A gap where nobody is recording: straight to the start of the next clip.
+      const gap = mpGaps(views()).find((g) => pb.t > g.a && pb.t < g.b);
+      if (gap) pb.t = gap.b;
     }
     pb.t = mpClamp(pb.t, sp.s, sp.e);
     pb.releaseManual();
@@ -365,29 +389,29 @@ function createMpPlayback({ views, audible, marks, onFrame, isActive }) {
   return pb;
 }
 
-// ---- Stažení celých videí do paměti -------------------------------------
-// Videa se po otevření celá stáhnou (Blob). Pak přetáčení i přehrávání běží
-// z paměti a nic se nerozjede kvůli síti. Než se stáhnou, hraje se stream.
-// Stahuje se až po prvním obrazu streamu. Když nic nehraje, naplno (víc
-// klipů naráz). Když se přehrává, jen po jednom, a když přehrávané video
-// nemá načteno aspoň 4 s dopředu, stahování stojí: přednost má to, na co
-// se uživatel právě dívá.
-// Stažená data používá i srovnání podle zvuku (nestahuje se dvakrát).
-// Uvolní se při zavření přehrávače klipu (mpReleaseMedia).
-const MP_MAX_DOWNLOAD = 600 * 1024 * 1024; // větší video se nestahuje, jen streamuje
-const mpMedia = new Map(); // public_id → { pct, blob, url, error, promise }
+// ---- Downloading whole videos into memory -------------------------------
+// After opening, the videos are downloaded whole (Blob). Then seeking and playback run
+// from memory and nothing gets out of sync because of the network. Until then the stream plays.
+// The download only starts after the first frame of the stream. When nothing is playing, at full
+// speed (more clips at once). During playback only one at a time, and when a playing video
+// doesn't have at least 4 s loaded ahead, the download stops: what the user is watching
+// right now goes first.
+// The audio alignment uses the downloaded data too (it isn't downloaded twice).
+// It's freed when the clip player closes (mpReleaseMedia).
+const MP_MAX_DOWNLOAD = 600 * 1024 * 1024; // a bigger video isn't downloaded, only streamed
+const mpMedia = new Map(); // public_id -> { pct, blob, url, error, promise }
 let mpMediaAbort = new AbortController();
-const MP_DL_PARALLEL = 3; // kolik klipů se stahuje naráz, když nic nehraje
+const MP_DL_PARALLEL = 3; // how many clips are downloaded at once when nothing is playing
 let mpDlActive = 0;
 const mpSleep = (ms) => new Promise((r) => setTimeout(r, ms));
-// Přehrávání v otevřeném multiclipu (prohlížeč nebo editor).
+// Playback in an open multiclip (viewer or editor).
 function mpPlayback() {
   return [mpe, mpv].map((o) => o.dlg?.open && o.pb?.playing ? o.pb : null).filter(Boolean);
 }
 const mpDlLimit = () => (mpPlayback().length ? 1 : MP_DL_PARALLEL);
 const mpDlStalled = () => mpPlayback().some((pb) => pb.starving);
-// Smí stahování (znovu) běžet? Při přehrávání až po 2 s bez zaseknutí,
-// ať se stahování nepřerušuje a nenavazuje pořád dokola.
+// Can the download run (again)? During playback only after 2 s without a stall,
+// so the download doesn't keep stopping and resuming over and over.
 let mpDlCalmSince = 0;
 function mpDlMayRun() {
   if (!mpPlayback().length) return true;
@@ -403,16 +427,16 @@ async function mpDlSlot(signal) {
   mpDlActive++;
 }
 function mpDlDone() { mpDlActive--; }
-// Adresa videa: přehrávání i stahování ji sdílí (jeden dotaz na klip).
-// Podepsaná URL z backendu platí 5 min, proto se znovu použije jen 4 min.
+// Video address: playback and download share it (one request per clip).
+// The signed URL from the backend is valid for 5 min, so we only reuse it for 4 min.
 const MP_STREAM_REUSE_MS = 4 * 60 * 1000;
-const mpStreams = new Map(); // public_id → { at, promise }
+const mpStreams = new Map(); // public_id -> { at, promise }
 
 function mpStream(id) {
   const hit = mpStreams.get(id);
   if (hit && Date.now() - hit.at < MP_STREAM_REUSE_MS) return hit.promise;
   const promise = api(`/api/clip/stream?c=${encodeURIComponent(id)}`);
-  promise.catch(() => { if (mpStreams.get(id)?.promise === promise) mpStreams.delete(id); }); // chyba: příště znovu
+  promise.catch(() => { if (mpStreams.get(id)?.promise === promise) mpStreams.delete(id); }); // error: try again next time
   mpStreams.set(id, { at: Date.now(), promise });
   return promise;
 }
@@ -428,9 +452,9 @@ function mpDownload(id) {
     try { return await fetchAll(); } finally { mpDlDone(); }
   };
   const aborted = () => new DOMException("aborted", "AbortError");
-  // Celý soubor po kouscích. Když se přehrávání ze sítě zasekne, stahování
-  // se opravdu přeruší (jen nečíst nestačí: prohlížeč by si data stahoval
-  // dál do své paměti) a pak naváže od stejného bajtu (Range).
+  // The whole file in pieces. When playback from the network stalls, the download
+  // is really cancelled (just not reading isn't enough: the browser would keep downloading
+  // the data into its memory) and then continues from the same byte (Range).
   const fetchAll = async () => {
     const parts = [];
     let got = 0, total = 0, type = null, rangeOk = true;
@@ -446,7 +470,7 @@ function mpDownload(id) {
         const resume = got > 0 && rangeOk;
         const res = await fetch(src, { signal: ctrl.signal, headers: resume ? { Range: `bytes=${got}-` } : {} });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        if (resume && res.status !== 206) { parts.length = 0; got = 0; } // úložiště Range nepodporuje: znovu celé
+        if (resume && res.status !== 206) { parts.length = 0; got = 0; } // the storage doesn't support Range: the whole thing again
         if (!resume) { parts.length = 0; got = 0; }
         const len = Number(res.headers.get("Content-Length")) || 0;
         if (!total && len) total = got + len;
@@ -465,7 +489,7 @@ function mpDownload(id) {
       } catch (err) {
         if (signal.aborted) throw aborted();
         if (err?.message === "too_big") throw err;
-        // Navázání (Range) selhalo, např. CORS: zkusit jednou celé znovu.
+        // Continuing (Range) failed, e.g. CORS: try the whole thing once again.
         if (got > 0 && rangeOk) { rangeOk = false; paused = true; }
         else throw err;
       } finally {
@@ -495,23 +519,23 @@ function mpReleaseMedia() {
   for (const m of mpMedia.values()) if (m.url) URL.revokeObjectURL(m.url);
   mpMedia.clear();
   mpStreams.clear();
-  // Zvuk (průběh hlasitosti) je malý (~1 KB na sekundu klipu), ten zůstává:
-  // další otevření editoru ho nemusí znovu stahovat ani dekódovat.
+  // The audio (volume curve) is small (~1 KB per second of the clip), that one stays:
+  // the next time the editor opens it doesn't have to be downloaded or decoded again.
   for (const [id, a] of mpAudioCache) if (!a.env) mpAudioCache.delete(id);
 }
 
-// Adresa videa z hlavního přehrávače: multiclip ji použije taky
-// (jeden dotaz na backend a prohlížeč může vzít video ze své cache).
+// Video address from the main player: the multiclip uses it too
+// (one request to the backend and the browser can take the video from its cache).
 function mpSeedStream(id, data) {
   if (data?.stream_url) mpStreams.set(id, { at: Date.now(), promise: Promise.resolve(data) });
 }
 
-// Je otevřený multiclip (prohlížeč nebo editor)? Pak hlavní přehrávač nehraje.
+// Is a multiclip open (viewer or editor)? Then the main player doesn't play.
 function mpDialogOpen() {
   return !!(mpe.dlg?.open || mpv.dlg?.open);
 }
 
-// Průběh stahování (0–1) pro seznam pohledů.
+// Download progress (0-1) for a list of views.
 function mpMediaProgress(views) {
   if (!views.length) return 1;
   return views.reduce((s, v) => s + (mpMedia.get(v.id)?.pct ?? 0), 0) / views.length;
@@ -535,12 +559,12 @@ function mpNewVideo(v) {
   return vid;
 }
 
-// Přepnout pohled na stažené video bez černého bliknutí: nové video se
-// nejdřív načte a přetočí na stejné místo mimo stránku, teprve pak vymění.
+// Switch a view to the downloaded video without a black flash: the new video
+// is first loaded and seeked to the same spot outside the page, only then swapped.
 function mpSwapToBlob(v, m, stillCurrent) {
   const old = v.video;
   if (!old || !m?.url || old.src === m.url) return;
-  if (old.readyState < 1 || old.error) { v.failed = false; old.src = m.url; return; } // stream nic neukázal
+  if (old.readyState < 1 || old.error) { v.failed = false; old.src = m.url; return; } // the stream didn't show anything
   const nv = mpNewVideo(v);
   nv.addEventListener("loadeddata", () => {
     if (!stillCurrent() || v.video !== old) return;
@@ -548,9 +572,9 @@ function mpSwapToBlob(v, m, stillCurrent) {
       if (!stillCurrent() || v.video !== old) return;
       nv.muted = old.muted;
       nv.volume = old.volume;
-      // Mezitím staré video hrálo dál: dorovnat znovu na jeho aktuální čas.
-      // Přetočení v paměti trvá milisekundy a přehrávání ho počká (všechna
-      // videa naráz), takže se nic nerozjede. Pustí ho samo přehrávání.
+      // The old video kept playing in the meantime: match its current time again.
+      // Seeking in memory takes milliseconds and playback waits for it (all
+      // videos at once), so nothing gets out of sync. Playback starts it by itself.
       nv.currentTime = old.currentTime;
       old.replaceWith(nv);
       v.video = nv;
@@ -564,14 +588,14 @@ function mpSwapToBlob(v, m, stillCurrent) {
   nv.src = m.url;
 }
 
-// Video pohledu: <video> + text „začne za…/skončil“ + připínáček zvuku.
+// Video of a view: <video> + the text "starts in.../ended" + audio pin.
 async function mpAttachVideo(v, token, isCurrent) {
   v.video = mpNewVideo(v);
   v.ph = el("span", { class: "mp-ph" });
   const stillCurrent = () => isCurrent(token);
   const cached = mpMedia.get(v.id);
   if (cached?.url) { v.video.src = cached.url; return; }
-  // Celé stažení až po prvním obrazu streamu (nebo po 4 s, kdyby stream vázl).
+  // Full download only after the first frame of the stream (or after 4 s if the stream is stuck).
   let queued = false;
   const queue = () => {
     if (queued || !stillCurrent()) return;
@@ -583,7 +607,7 @@ async function mpAttachVideo(v, token, isCurrent) {
   try {
     const data = await mpStream(v.id);
     if (!stillCurrent() || v.video.src) return;
-    v.video.src = data.stream_url; // mezitím stream
+    v.video.src = data.stream_url; // stream in the meantime
   } catch (err) {
     if (err.status === 401) return;
     v.failed = true;
@@ -591,7 +615,7 @@ async function mpAttachVideo(v, token, isCurrent) {
   }
 }
 
-// Multiclip: „Načítám videa 45 %“ vedle času, dokud se všechna nestáhnou.
+// Multiclip: "Loading videos 45 %" next to the time until all of them are downloaded.
 function mpRenderBufInfo() {
   const box = $("mp-view-buf");
   if (!box) return;
@@ -606,6 +630,32 @@ function mpTile(v, extra = []) {
   return v.tile;
 }
 
+// Tile in the editor: the author in the clip's color and the title, which opens the clip in
+// a new tab, so nothing you have aligned gets lost. The Activity can't open tabs, so there's
+// only the text there.
+function mpEditTile(v) {
+  const inside = [avatarNode(v.clip.owner, "avatar avatar-sm"), el("span", { text: mpTitle(v.clip) })];
+  const title = window.CLIPSHARE_ACTIVITY
+    ? el("span", { class: "mp-title is-shown" }, inside)
+    : el("a", { class: "mp-title is-shown", href: mpClipUrl(v.id), target: "_blank", rel: "noopener", title: tx("mp.openClipTab"), onclick: (e) => e.stopPropagation() },
+      [...inside, mpIcon("arrow-right", "icon-xs")]);
+  const tile = mpTile(v, [title]);
+  tile.classList.add("is-round");
+  tile.style.setProperty("--c", v.color);
+  tile.addEventListener("click", () => {
+    mpSelect(v.id);
+    mpe.pb.manual = mpe.pb.manual === v.id ? null : v.id;
+    mpRefreshAlign();
+  });
+  return tile;
+}
+function mpClipUrl(id) {
+  const u = new URL(location.href);
+  u.search = "";
+  u.searchParams.set("c", id);
+  return u.href;
+}
+
 function mpMarkAudioTiles(root, pb) {
   root.querySelectorAll(".mp-tile").forEach((t) => {
     const on = t.dataset.id === pb.audio;
@@ -614,13 +664,13 @@ function mpMarkAudioTiles(root, pb) {
   });
 }
 
-// Mezerník v dialogu = vždy přehrát/pauza. Tlačítko s fokusem by se jinak
-// mezerníkem zmáčklo (aktivace je až na keyup, proto blokujeme i ten).
+// Space in the dialog = always play/pause. Otherwise a focused button would get
+// pressed by space (it activates on keyup, that's why we block that one too).
 function mpSpaceIsPlay(dlg) {
   dlg.addEventListener("keyup", (e) => { if (e.key === " " && e.target.closest("button")) e.preventDefault(); });
 }
 
-// Nejlepší počet sloupců, aby se videa 16:9 vešla co největší.
+// The best number of columns so the 16:9 videos fit as big as possible.
 function mpFitGrid(box, n) {
   const gap = 4, W = box.clientWidth - 8, H = box.clientHeight - 8;
   if (W <= 0 || H <= 0) return;
@@ -634,9 +684,9 @@ function mpFitGrid(box, n) {
 }
 
 // ========================================================================
-// Přehrávač klipu: tlačítko Multi-POV / kandidáti
+// Clip player: Multi-POV button / candidates
 // ========================================================================
-let mpPlayerInfo = null;   // /api/clip/info klipu v přehrávači
+let mpPlayerInfo = null;   // /api/clip/info of the clip in the player
 let mpPlayerSeq = 0;
 
 async function mpPlayerOpened(clip) {
@@ -649,9 +699,9 @@ async function mpPlayerOpened(clip) {
   try { info = await mpFetchInfo(clip.public_id); } catch { return; }
   if (seq !== mpPlayerSeq || !player.open || playerClip?.public_id !== clip.public_id) return;
   mpPlayerInfo = info;
-  // Barvy z profilovek načíst předem, ať se multi-POV / editor otevře hned.
+  // Load the avatar colors ahead of time, so multi-POV / the editor opens right away.
   for (const c of [...(info.moment?.clips || []), ...(info.candidates || [])]) mpHues(c.owner);
-  // Štítek na kartách může být zastaralý (někdo propojil mezitím).
+  // The badge on the cards can be outdated (someone linked it in the meantime).
   if (info.moment) mpUpdateCards(info.moment.clips.map((c) => c.public_id), { id: info.moment.id, pov_count: info.moment.clips.length });
   else if (clip.moment) mpUpdateCards([clip.public_id], null);
   mpRenderPlayerEntry();
@@ -660,7 +710,7 @@ async function mpPlayerOpened(clip) {
 function mpPlayerClosed() {
   mpPlayerSeq++;
   mpPlayerInfo = null;
-  mpReleaseMedia(); // stažená videa uvolnit z paměti
+  mpReleaseMedia(); // free the downloaded videos from memory
 }
 
 function mpNamesText(names) {
@@ -686,30 +736,32 @@ function mpRenderPlayerEntry() {
       mpIcon("multipov", "mp-btn-icon"),
       el("span", { class: "mp-btn-txt" }, [el("strong", { text: tx("mp.btn", { n }) }), el("span", { text: mpNamesText(names) })]),
       fresh ? el("span", { class: "mp-new", title: tx("mp.newCandidates", { n: fresh }), text: `+${fresh}` }) : null,
-      // Profilovky lidí, kteří to natočili taky (každý člověk jednou, nejvýš 4).
+      // Avatars of people who recorded it too (each person once, at most 4).
       el("span", { class: "mp-avatars", "aria-hidden": "true" },
         [...new Map(others.map((c) => [c.owner?.discord_uid, c.owner])).values()].slice(0, 4).map((o) => avatarNode(o, "avatar"))),
     ]);
   } else if (active.length) {
-    const inMoment = active.filter((c) => c.moment_id);
+    const link = (title, text, onclick) => el("button", { class: "divider-link", type: "button", title, onclick },
+      el("span", { class: "dl-in" }, [el("span", { class: "dot", "aria-hidden": "true" }), text]));
+    const links = [];
+    // The clip might belong to an existing multi-POV. When there are more of them, the closest one in time.
+    const inMoment = active.filter((c) => c.moment_id).sort((a, b) => mpClockGap(a, info) - mpClockGap(b, info));
     if (inMoment.length) {
-      // Klip možná patří do existujícího multi-POV.
-      const momentId = inMoment[0].moment_id;
-      const group = inMoment.filter((c) => c.moment_id === momentId);
+      const group = inMoment.filter((c) => c.moment_id === inMoment[0].moment_id);
       const names = [...new Set(group.map((c) => displayName(c.owner)))];
-      node = el("button", { class: "divider-link", type: "button", title: tx("mp.joinTitle"), onclick: () => mpOpenEditorJoin(info, clip, group) },
-        el("span", { class: "dl-in" }, [el("span", { class: "dot", "aria-hidden": "true" }), tx("mp.join", { names: names.join(", ") })]));
-    } else {
-      node = el("button", { class: "divider-link", type: "button", title: tx("mp.candidatesTitle"), onclick: () => mpOpenEditor(info, clip) },
-        el("span", { class: "dl-in" }, [el("span", { class: "dot", "aria-hidden": "true" }), tx("mp.candidates", { n: active.length })]));
+      links.push(link(tx("mp.joinTitle"), tx("mp.join", { names: names.join(", ") }), () => mpOpenEditorJoin(info, clip, group)));
     }
+    // A new multi-POV from clips that aren't in any yet. Doesn't touch the existing ones.
+    const free = active.length - inMoment.length;
+    if (free) links.push(link(tx("mp.candidatesTitle"), tx(inMoment.length ? "mp.candidatesNew" : "mp.candidates", { n: free }), () => mpOpenEditor(info, clip)));
+    node = el("div", { class: "mp-links" }, links);
   }
   box.replaceChildren(...(node ? [node] : []));
   box.hidden = !node;
 }
 
 // ========================================================================
-// Multi-POV (všechna videa naráz)
+// Multi-POV (all videos at once)
 // ========================================================================
 const mpv = { dlg: null, views: [], marks: [], info: null, base: null, token: 0, pb: null };
 
@@ -730,20 +782,30 @@ function mpEnsureViewDialog() {
       el("button", { class: "btn btn-ghost btn-sm", type: "button", id: "mp-view-edit" }, [mpIcon("clock"), tx("mp.editAlign")]),
       el("button", { class: "icon-btn", type: "button", id: "mp-view-close", "aria-label": tx("common.close") }, mpIcon("x", "icon")),
     ]),
+    // The videos and the controls go fullscreen together.
+    el("div", { class: "mp-screen", id: "mp-view-screen" }, [
     el("div", { class: "mp-body", id: "mp-view-body", tabindex: "-1" }),
     el("div", { class: "mp-transport" }, [
       el("button", { class: "icon-btn", type: "button", id: "mp-view-play" }),
       el("span", { class: "mp-time", id: "mp-view-time" }),
       el("span", { class: "mp-buf", id: "mp-view-buf", hidden: true }),
       el("div", { class: "mp-axis", id: "mp-view-axis", role: "slider", tabindex: "0", "aria-label": tx("mp.axis") }),
-      el("div", { class: "mp-speed", id: "mp-view-speed", role: "group", "aria-label": tx("mp.speed") }),
+      el("span", { class: "mp-speed-box" }, [
+        el("button", { class: "cp-chip mp-speed-btn", type: "button", id: "mp-view-speed-btn", title: tx("mp.speed"), "aria-haspopup": "true", "aria-expanded": "false" }),
+        el("div", { class: "mp-speed", id: "mp-view-speed", role: "group", "aria-label": tx("mp.speed"), hidden: true }),
+      ]),
+      el("button", { class: "icon-btn", type: "button", id: "mp-view-mute" }),
+      el("input", { class: "mp-volume", id: "mp-view-vol", type: "range", min: "0", max: "1", step: "0.05", "aria-label": tx("cp.volume") }),
       el("button", { class: "icon-btn", type: "button", id: "mp-view-fs", "aria-label": tx("mp.fullscreen"), title: tx("mp.fullscreenKey") }, mpIcon("maximize", "icon")),
+    ]),
     ]),
     el("div", { class: "mp-keys" }, [
       el("span", {}, [kbd(tx("mp.key.space")), tx("mp.key.play")]),
       el("span", {}, [kbd("←"), kbd("→"), tx("mp.key.seek")]),
       el("span", {}, [kbd("1"), "–", kbd("9"), tx("mp.key.pin")]),
       el("span", {}, [kbd("Shift"), "+", kbd("1"), "–", kbd("9"), tx("mp.key.zoom")]),
+      el("span", {}, [kbd("↑"), kbd("↓"), tx("mp.key.volume")]),
+      el("span", {}, [kbd("M"), tx("mp.key.mute")]),
       el("span", {}, [kbd("F"), tx("mp.key.fullscreen")]),
       el("span", {}, [kbd("Esc"), tx("mp.key.back")]),
     ]),
@@ -766,12 +828,14 @@ function mpEnsureViewDialog() {
     mpOpenEditor(info, base);
   });
   $("mp-view-speed").replaceChildren(...MP_SPEEDS.map((s) => el("button", {
-    type: "button", "aria-pressed": String(s === 1), text: `${String(s).replace(".", ",")}×`,
-    onclick: (e) => {
-      mpv.pb.speed = s;
-      $("mp-view-speed").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget)));
-    },
+    type: "button", "data-v": String(s), text: mpSpeedText(s),
+    onclick: () => { mpViewSetSpeed(s); mpSpeedPop(false); $("mp-view-speed-btn").focus(); },
   })));
+  $("mp-view-speed-btn").addEventListener("click", () => mpSpeedPop($("mp-view-speed").hidden));
+  dlg.addEventListener("pointerdown", (e) => { if (!e.target.closest(".mp-speed-box")) mpSpeedPop(false); });
+  $("mp-view-mute").addEventListener("click", mpToggleMute);
+  $("mp-view-vol").addEventListener("input", (e) => mpSetVolume(Number(e.target.value)));
+  mainPlayer.video.addEventListener("volumechange", mpRenderVolume);
   const axis = $("mp-view-axis");
   const seek = (ev) => {
     const r = axis.getBoundingClientRect(), sp = mpv.pb.span();
@@ -780,24 +844,41 @@ function mpEnsureViewDialog() {
   axis.addEventListener("pointerdown", (ev) => { axis.setPointerCapture(ev.pointerId); seek(ev); axis.onpointermove = seek; });
   axis.addEventListener("pointerup", () => { axis.onpointermove = null; });
   dlg.addEventListener("keydown", mpViewKeys);
-  // Ve fullscreenu může fokus spadnout mimo dialog (na <body>) – zkratky
-  // pak chytáme na dokumentu, ať fungují dál.
+  // In fullscreen the focus can fall outside the dialog (to <body>), so we
+  // catch the shortcuts on the document to keep them working.
   document.addEventListener("keydown", (e) => {
     if (dlg.open && document.fullscreenElement && dlg.contains(document.fullscreenElement) && !dlg.contains(e.target)) mpViewKeys(e);
   });
+  const box = $("mp-view-screen");
+  box.addEventListener("pointermove", mpViewWake);
+  box.addEventListener("keydown", mpViewWake, true);
+  // On touch the first tap on hidden controls only shows them (doesn't pin the audio).
+  let revealOnly = false;
+  box.addEventListener("pointerdown", (e) => {
+    revealOnly = e.pointerType === "touch" && box.classList.contains("is-idle");
+    mpViewWake();
+  }, true);
+  box.addEventListener("click", (e) => { if (revealOnly) { revealOnly = false; e.stopPropagation(); e.preventDefault(); } }, true);
   document.addEventListener("fullscreenchange", () => {
     const fs = document.fullscreenElement;
+    mpViewFsChanged();
     if (dlg.open && fs && dlg.contains(fs)) $("mp-view-body").focus({ preventScroll: true });
     else if (dlg.open && dlg.contains(document.activeElement) === false) $("mp-view-play").focus({ preventScroll: true });
   });
   mpSpaceIsPlay(dlg);
-  // Esc: nejdřív zmenšit zvětšený klip, teprve pak zavřít.
-  dlg.addEventListener("cancel", (e) => { if (mpv.zoom) { e.preventDefault(); mpViewZoom(null); } });
+  // Esc: first shrink an enlarged clip, only then close.
+  dlg.addEventListener("cancel", (e) => {
+    if (!$("mp-view-speed").hidden) { e.preventDefault(); mpSpeedPop(false); $("mp-view-speed-btn").focus(); return; }
+    if (mpv.zoom) { e.preventDefault(); mpViewZoom(null); return; }
+    if (box.classList.contains("is-pfs")) { e.preventDefault(); mpViewFullscreen(); }
+  });
   dlg.addEventListener("close", () => {
     mpv.token++;
     mpv.zoom = null;
     mpv.pb.stop();
     if (document.fullscreenElement && dlg.contains(document.fullscreenElement)) document.exitFullscreen?.();
+    box.classList.remove("is-pfs");
+    mpViewFsChanged();
     for (const v of mpv.views) { v.video?.removeAttribute("src"); v.video?.load(); }
     mpv.views = [];
     $("mp-view-body").replaceChildren();
@@ -827,7 +908,7 @@ async function mpOpenView(info, base, { t = null } = {}) {
     mpAttachVideo(v, token, (tk) => tk === mpv.token);
     const title = el("button", { class: "mp-title", type: "button", title: tx("mp.openClip"), onclick: (e) => { e.stopPropagation(); mpOpenClipFromView(v); } },
       [avatarNode(v.clip.owner, "avatar avatar-sm"), el("span", { text: mpTitle(v.clip) }), mpIcon("arrow-right", "icon-xs")]);
-    // Zvětšit: vlastní tlačítko v rohu, klik na video dál přepíná zvuk.
+    // Enlarge: its own button in the corner, clicking the video still switches the audio.
     const zoom = el("button", { class: "mp-zoom", type: "button", onclick: (e) => { e.stopPropagation(); mpViewZoom(mpv.zoom === v.id ? null : v.id); } });
     const tile = mpTile(v, [title, zoom]);
     tile.style.setProperty("--c", v.color);
@@ -837,23 +918,24 @@ async function mpOpenView(info, base, { t = null } = {}) {
   mpv.zoom = null;
   mpViewZoom(null);
 
-  // Začít tam, kde byl klip z přehrávače (stejná chvíle), jinak na začátku.
+  // Start where the clip in the player was (the same moment), otherwise at the beginning.
   const pb = mpv.pb;
   pb.manual = null;
-  pb.speed = 1;
-  $("mp-view-speed").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.textContent === "1×")));
+  mpViewSetSpeed(1);
+  mpSpeedPop(false);
+  mpRenderVolume();
   const playerTime = baseView && playerClip?.public_id === baseView.id && isFinite(mainPlayer.video.currentTime) ? mainPlayer.video.currentTime : null;
   pb.t = t ?? (playerTime != null ? baseView.offset + playerTime : pb.span().s);
-  mainPlayer.hold(); // i kdyby se teprve načítal (jinak by se pak pustil sám)
+  mainPlayer.hold(); // even if it's still loading (otherwise it would start by itself later)
   if (!dlg.open) dlg.showModal();
-  $("mp-view-play").focus(); // ne „Upravit čas a zvuk“ (mezerník ho dřív otevřel)
+  $("mp-view-play").focus(); // not "Edit time and audio" (space used to open it)
   mpViewSetPlaying(true);
   pb.start();
   requestAnimationFrame(() => { mpFitGrid(body, mpv.views.length); mpRenderAxis(); });
 }
 
-// Zvětšený klip: velký vlevo, ostatní malé ve sloupci vpravo (dál jde
-// klikem přepínat zvuk). null = všechny stejně velké.
+// Enlarged clip: big on the left, the others small in a column on the right (clicking
+// still switches the audio). null = all the same size.
 function mpViewZoom(id) {
   mpv.zoom = id;
   const body = $("mp-view-body");
@@ -890,11 +972,71 @@ function mpViewSetPlaying(on) {
   const b = $("mp-view-play");
   b.replaceChildren(mpIcon(on ? "pause" : "play", "icon"));
   b.setAttribute("aria-label", on ? tx("mp.pause") : tx("mp.play"));
+  mpViewWake();
+}
+
+const mpSpeedText = (s) => `${String(s).replace(".", ",")}×`;
+function mpViewSetSpeed(s) {
+  mpv.pb.speed = s;
+  const b = $("mp-view-speed-btn");
+  b.textContent = mpSpeedText(s);
+  b.classList.toggle("is-changed", s !== 1);
+  $("mp-view-speed").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(Number(x.dataset.v) === s)));
+}
+function mpSpeedPop(open) {
+  $("mp-view-speed").hidden = !open;
+  $("mp-view-speed-btn").setAttribute("aria-expanded", String(open));
+}
+
+// The volume is the one of the normal player (it also remembers it), so it's the same everywhere.
+function mpSetVolume(v) {
+  const vid = mainPlayer.video;
+  vid.volume = mpClamp(Math.round(v * 100) / 100, 0, 1);
+  vid.muted = vid.volume === 0;
+}
+function mpToggleMute() {
+  const vid = mainPlayer.video;
+  if (vid.muted || vid.volume === 0) { vid.muted = false; if (vid.volume === 0) vid.volume = 0.6; }
+  else vid.muted = true;
+}
+function mpRenderVolume() {
+  const vid = mainPlayer.video, silent = vid.muted || vid.volume === 0;
+  const b = $("mp-view-mute");
+  b.replaceChildren(mpIcon(silent ? "volume-x" : "volume", "icon"));
+  b.title = silent ? tx("cp.unmuteM") : tx("cp.muteM");
+  b.setAttribute("aria-label", b.title);
+  $("mp-view-vol").value = String(vid.muted ? 0 : vid.volume);
 }
 
 function mpViewFullscreen() {
+  const box = $("mp-view-screen");
   if (document.fullscreenElement) { document.exitFullscreen?.(); return; }
-  $("mp-view-body").requestFullscreen?.();
+  if (document.fullscreenEnabled) { box.requestFullscreen().catch(() => {}); return; }
+  // Discord Activity and iPhone can't do fullscreen: at least fill the whole window.
+  box.classList.toggle("is-pfs");
+  mpViewFsChanged();
+}
+function mpViewFsChanged() {
+  const box = $("mp-view-screen"), on = document.fullscreenElement === box || box.classList.contains("is-pfs");
+  box.classList.toggle("is-fs", on);
+  const b = $("mp-view-fs");
+  b.replaceChildren(mpIcon(on ? "minimize" : "maximize", "icon"));
+  b.title = on ? tx("cp.exitFsF") : tx("mp.fullscreenKey");
+  b.setAttribute("aria-label", b.title);
+  mpViewWake();
+}
+// Fullscreen: the controls lie over the video and hide after 3 s without moving the mouse,
+// the same as in the normal player. They stay while paused.
+let mpIdleTimer = 0;
+function mpViewWake() {
+  const box = $("mp-view-screen"), bar = box.querySelector(".mp-transport");
+  clearTimeout(mpIdleTimer);
+  box.classList.remove("is-idle");
+  if (!box.classList.contains("is-fs") || !mpv.pb.playing) return;
+  mpIdleTimer = setTimeout(() => {
+    if (bar.matches(":hover") || bar.querySelector(":focus-visible") || !$("mp-view-speed").hidden) mpViewWake();
+    else box.classList.add("is-idle");
+  }, 3000);
 }
 
 let mpLastAxisKey = "";
@@ -909,7 +1051,7 @@ function mpViewFrame() {
   if (key !== mpLastAxisKey) { mpLastAxisKey = key; mpRenderAxis(); }
 }
 
-// Úseky osy podle toho, kdo je slyšet. Připnutý zvuk přebíjí střih do konce klipu.
+// Parts of the timeline by who can be heard. Pinned audio overrides the cut until the end of the clip.
 function mpViewPlan() {
   const pb = mpv.pb;
   let plan = mpAudioPlan(mpv.views, mpv.marks);
@@ -937,7 +1079,9 @@ function mpRenderAxis() {
     const seg = el("span", { class: "mp-seg", style: `left:${(sg.a - sp.s) / sp.len * 100}%;width:${w * 100}%;--c:${v.color}`, title: `${name}: ${mpTitle(v.clip)}` });
     if (w * W > name.length * 7 + 14) seg.append(el("span", { text: name }));
     return seg;
-  }), el("span", { class: "mp-playhead", id: "mp-view-head" }));
+  }), ...mpGaps(mpv.views).map((g) => el("span", {
+    class: "mp-gap", style: `left:${(g.a - sp.s) / sp.len * 100}%;width:${(g.b - g.a) / sp.len * 100}%`, title: tx("mp.gap", { s: Math.max(1, Math.round(g.b - g.a)) }),
+  })), el("span", { class: "mp-playhead", id: "mp-view-head" }));
   mpViewFrameHead();
 }
 function mpViewFrameHead() {
@@ -946,7 +1090,7 @@ function mpViewFrameHead() {
 }
 
 function mpViewKeys(e) {
-  if (e.target.closest("input, textarea, select")) return;
+  if (e.target.closest("input:not([type=range]), textarea, select")) return;
   const pb = mpv.pb;
   if (e.key === " " || e.key.toLowerCase() === "k") { e.preventDefault(); mpViewSetPlaying(!pb.playing); return; }
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -954,8 +1098,15 @@ function mpViewKeys(e) {
     pb.seek(pb.t + (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1 : 5));
     return;
   }
+  if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+    e.preventDefault();
+    const vid = mainPlayer.video;
+    mpSetVolume((vid.muted ? 0 : vid.volume) + (e.key === "ArrowUp" ? 0.05 : -0.05));
+    return;
+  }
+  if (e.key.toLowerCase() === "m" && !e.ctrlKey && !e.metaKey) { e.preventDefault(); mpToggleMute(); return; }
   if (e.key.toLowerCase() === "f" && !e.ctrlKey && !e.metaKey) { e.preventDefault(); mpViewFullscreen(); return; }
-  // Číslo = připnout zvuk, Shift+číslo = zvětšit (e.code, Shift mění znak klávesy)
+  // Number = pin the audio, Shift+number = enlarge (e.code, Shift changes the key's character)
   const n = /^Digit([1-9])$/.test(e.code) ? Number(e.code.slice(5)) : Number(e.key);
   if (n >= 1 && n <= mpv.views.length) {
     e.preventDefault();
@@ -966,17 +1117,21 @@ function mpViewKeys(e) {
 }
 
 // ========================================================================
-// Editor: srovnání času a zvuk
+// Editor: time alignment and audio
 // ========================================================================
-// Režimy:
-//   create – klip zatím v momentu není, kandidáti jsou samostatné klipy
-//   join   – klip není v momentu, ale kandidáti ano: přidat ho do jejich momentu
-//   edit   – klip je v momentu, kandidáti jsou nové klipy, které by tam patřily
+// Modes:
+//   create: the clip isn't in a moment yet, candidates are separate clips
+//   join:   the clip isn't in a moment but the candidates are: add it to their moment
+//   edit:   the clip is in a moment, candidates are new clips that could belong there
+//
+// views has all clips. include = the clip is in the multi-POV (has a video and a row on the
+// timeline). The rest is only offered in the list below the timeline.
+const mpIn = () => mpe.views.filter((v) => v.include);
 const mpe = {
   dlg: null, pb: null, token: 0,
   mode: "create", momentId: null, self: null, views: [], marks: [], hidden: [],
   sel: null, undo: [], redo: [], initial: "", scale: null, rows: new Map(),
-  busy: false, flashTimer: 0, autoFlash: null, autoPending: false, autoBase: null,
+  busy: false, aligning: false, big: null, flashTimer: 0, autoFlash: null, autoPending: false, autoBase: null,
 };
 
 function mpEnsureEditor() {
@@ -985,6 +1140,7 @@ function mpEnsureEditor() {
     el("div", { class: "mp-head" }, [
       el("h2", { id: "mp-edit-title" }),
       el("span", { class: "mp-count", id: "mp-edit-count" }),
+      el("span", { class: "mp-head-note", id: "mp-edit-note" }),
       el("span", { class: "spacer" }),
       el("button", { class: "icon-btn", type: "button", id: "mp-edit-close", "aria-label": tx("common.close") }, mpIcon("x", "icon")),
     ]),
@@ -993,6 +1149,7 @@ function mpEnsureEditor() {
       el("div", { class: "mp-al-ruler", id: "mp-al-ruler", title: tx("mp.seekHere") }),
       el("div", { class: "mp-al-rows", id: "mp-al-rows" }),
       el("div", { class: "mp-al-extra" }, [
+        el("details", { class: "mp-hidden mp-more", id: "mp-more", open: true }, [el("summary", { id: "mp-more-sum" }), el("div", { class: "mp-hidden-list", id: "mp-more-list" })]),
         el("details", { class: "mp-hidden", id: "mp-hidden" }, [el("summary", { id: "mp-hidden-sum" }), el("div", { class: "mp-hidden-list", id: "mp-hidden-list" })]),
       ]),
     ]),
@@ -1017,8 +1174,8 @@ function mpEnsureEditor() {
   document.body.append(dlg);
   mpe.dlg = dlg;
   mpe.pb = createMpPlayback({
-    views: () => mpe.views,
-    audible: () => mpe.views.filter((v) => v.include),
+    views: mpIn,
+    audible: mpIn,
     marks: () => mpe.marks,
     isActive: () => dlg.open,
     onFrame: mpEditFrame,
@@ -1038,23 +1195,23 @@ function mpEnsureEditor() {
   dlg.addEventListener("keydown", mpEditKeys);
   mpSpaceIsPlay(dlg);
   $("mp-al-play").addEventListener("click", () => mpEditSetPlaying(!mpe.pb.playing));
-  $("mp-al-auto").addEventListener("click", mpAutoAlign);
+  $("mp-al-auto").addEventListener("click", () => mpAutoAlign());
   $("mp-al-reset").addEventListener("click", mpResetAlign);
   $("mp-al-save").addEventListener("click", mpSave);
   $("mp-al-add").addEventListener("click", mpOpenAddDialog);
-  // Značky přepnutí zvuku jsou v pixelech: přepočítat při každé změně
-  // rozložení (načtení videí, posuvník, okno), ne jen při změně okna.
+  // The audio switch marks are in pixels: recalculate them on every layout
+  // change (videos loaded, scrollbar, window), not only when the window changes.
   new ResizeObserver(() => { if (dlg.open) mpRefreshAlign(); }).observe($("mp-al-rows"));
   return dlg;
 }
 
-// ---- Otevření ----------------------------------------------------------
+// ---- Opening -----------------------------------------------------------
 function mpViewFromClip(clip, extra = {}) {
   return { id: clip.public_id, clip, offset: null, volume: 100, include: false, member: false, ...extra };
 }
 
-// Odhad posunů z časů klipnutí (pro klipy, které posun ještě nemají).
-// Známé posuny (členové momentu) určují, kde na ose je „skutečný čas“.
+// Guess of the offsets from the clip times (for clips that don't have an offset yet).
+// Known offsets (members of the moment) decide where on the timeline the "real time" is.
 function mpEstimateOffsets(views, self) {
   const known = views.filter((v) => v.offset != null && mpEstStart(v.clip) != null);
   let shift;
@@ -1066,29 +1223,30 @@ function mpEstimateOffsets(views, self) {
     shift = s != null ? -s : 0;
   }
   const ref = self.offset ?? (mpEstStart(self.clip) != null ? mpEstStart(self.clip) + shift : 0);
-  if (self.offset == null) { self.offset = Math.round(ref * 10) / 10; self.estimated = true; }
+  if (self.offset == null) self.offset = Math.round(ref * 10) / 10;
   for (const v of views) {
     if (v.offset != null) continue;
     const est = mpEstStart(v.clip);
-    // Špatné nebo chybějící datum → klip se dá ke klipu, ze kterého se editor otevřel.
-    v.offset = est == null || Math.abs(est + shift - ref) > MP_FAR ? ref : est + shift;
+    // Wrong or missing date -> the clip is put next to the clip the editor was opened from.
+    v.noTime = est == null || Math.abs(est + shift - ref) > MP_FAR;
+    v.offset = v.noTime ? ref : est + shift;
     v.offset = Math.round(v.offset * 10) / 10;
-    v.estimated = true;
-  }
-  // Nový klip, který by se podle času klipnutí s ničím nepřekrýval (špatný
-  // čas klipnutí), se postaví na začátek už propojených klipů. Srovnání
-  // podle zvuku ho pak doladí a při uložení se nabídne oprava času.
-  const anchors = known.length ? known : [self];
-  for (const v of views) {
-    if (!v.estimated || anchors.includes(v)) continue;
-    v.estimated = false;
-    const overlaps = anchors.some((a) => Math.min(mpTo(v), mpTo(a)) - Math.max(mpFrom(v), mpFrom(a)) >= MP_MIN_OVERLAP);
-    if (!overlaps) v.offset = Math.round((mpFrom(anchors[0]) - (Number(v.clip.start_time) || 0)) * 10) / 10;
   }
 }
 
-// Klip mimo moment: nový moment z klipu a jeho kandidátů.
-// Klip v momentu: úprava momentu + nové kandidáty (nezaškrtnuté).
+// The user adds a clip whose clip time is too far from the others (wrong clip time): it's put at
+// the start of the clips that are already there. The audio alignment then fine-tunes it
+// and saving offers to fix the time.
+function mpPullCloser(v) {
+  const others = mpIn().filter((x) => x !== v);
+  if (!others.length || others.some((a) => mpNear(v, a))) return;
+  const to = others.includes(mpe.self) ? mpe.self : others[0];
+  v.offset = Math.round((mpFrom(to) - (Number(v.clip.start_time) || 0)) * 10) / 10;
+  v.pulled = true;
+}
+
+// Clip outside a moment: a new moment from the clip and its candidates.
+// Clip in a moment: editing the moment, new candidates are only offered.
 async function mpOpenEditor(info, base) {
   const self = info.moment?.clips.find((c) => c.public_id === base.public_id);
   if (info.moment) {
@@ -1105,14 +1263,20 @@ async function mpOpenEditor(info, base) {
   }
   const selfView = mpViewFromClip(mpSelfClip(info, base), { include: true });
   const active = (info.candidates || []).filter((c) => !c.dismissed && !c.moment_id);
-  const views = [selfView, ...active.map((c) => mpViewFromClip(c, { include: true }))];
+  // Only clips of other people that really overlap by time go in right away. The others
+  // (the backend looks a minute around) are only offered, they're often from another round.
+  const mine = selfView.clip.owner?.discord_uid;
+  const views = [selfView, ...active
+    .map((c) => mpViewFromClip(c, { include: c.owner?.discord_uid !== mine && mpClockGap(c, selfView.clip) < 0 }))
+    .sort((a, b) => mpClockGap(a.clip, selfView.clip) - mpClockGap(b.clip, selfView.clip))];
+  views.forEach((v, i) => { if (i >= MP_MAX_CLIPS) v.include = false; });
   await mpStartEditor({
     mode: "create", momentId: null, views, self: selfView, marks: [],
     hidden: (info.candidates || []).filter((c) => c.dismissed),
   });
 }
 
-// Klip, ze kterého se editor otevřel, ve tvaru jako klipy momentu.
+// The clip the editor was opened from, in the same shape as the clips of the moment.
 function mpSelfClip(info, base) {
   const { moment: _m, candidates: _c, tags: _t, ...fields } = info;
   return {
@@ -1124,7 +1288,7 @@ function mpSelfClip(info, base) {
   };
 }
 
-// Přidat klip do existujícího momentu (kandidáti jsou z něj).
+// Add a clip to an existing moment (the candidates are from it).
 async function mpOpenEditorJoin(info, base, group) {
   let memberInfo;
   try { memberInfo = await mpFetchInfo(group[0].public_id); } catch (err) {
@@ -1147,34 +1311,36 @@ async function mpStartEditor({ mode, momentId, views, self, marks, hidden }) {
   mpe.mode = mode;
   mpe.momentId = momentId;
   mpe.self = self;
-  mpe.views = views.slice(0, 24);
+  mpe.views = views;
   mpe.marks = marks.map((m) => ({ t: Number(m.t), c: m.c }));
   mpe.hidden = hidden.slice();
-  mpe.sel = (views.find((v) => v !== self) || self).id;
+  mpe.sel = mpe.big = (views.find((v) => v !== self && v.include) || self).id;
   mpEstimateOffsets(mpe.views, self);
-  await mpAssignColors(mpe.views);
+  await mpAssignColors(mpIn());
   if (token !== mpe.token) return;
 
-  $("mp-edit-title").textContent = mode === "edit" ? tx("mp.editTitle") : tx("mp.linkTitle");
-  for (const v of mpe.views) mpAttachVideo(v, token, (tk) => tk === mpe.token);
+  $("mp-edit-title").textContent = tx({ edit: "mp.editTitle", join: "mp.joinHead", create: "mp.linkTitle" }[mode]);
+  $("mp-edit-note").textContent = mode === "join" ? tx("mp.joinNote") : "";
+  for (const v of mpIn()) mpAttachVideo(v, token, (tk) => tk === mpe.token);
   mpRenderTiles();
   mpe.undo = [];
   mpe.redo = [];
   mpe.initial = mpSnap();
-  // Nové klipy se po stažení srovnají podle zvuku samy (jen když je
-  // uživatel mezitím ručně neposunul).
+  // New clips align by audio by themselves after downloading (only when the
+  // user didn't move them by hand in the meantime).
   mpe.autoPending = mode !== "edit";
   mpe.autoBase = new Map(mpe.views.map((v) => [v.id, v.offset]));
   mpFlashAuto(null);
   mpRenderAlignRows();
+  mpRenderMore();
   mpRenderHidden();
 
   const pb = mpe.pb;
   pb.manual = null;
   pb.t = mpFrom(self);
-  mainPlayer.hold(); // i kdyby se teprve načítal (jinak by se pak pustil sám)
+  mainPlayer.hold(); // even if it's still loading (otherwise it would start by itself later)
   if (!dlg.open) dlg.showModal();
-  $("mp-al-play").focus(); // ne „Propojit“ (mezerník by moment uložil)
+  $("mp-al-play").focus(); // not "Link" (space would save the moment)
   mpEditSetPlaying(false);
   pb.start();
   requestAnimationFrame(mpRefreshAlign);
@@ -1182,16 +1348,8 @@ async function mpStartEditor({ mode, momentId, views, self, marks, hidden }) {
 }
 
 function mpRenderTiles() {
-  $("mp-al-tiles").replaceChildren(...mpe.views.map((v) => {
-    const tile = mpTile(v);
-    tile.classList.add("is-round");
-    tile.addEventListener("click", () => {
-      mpSelect(v.id);
-      mpe.pb.manual = mpe.pb.manual === v.id ? null : v.id;
-      mpRefreshAlign();
-    });
-    return tile;
-  }));
+  $("mp-al-tiles").replaceChildren(...mpIn().map(mpEditTile));
+  mpSelect(mpe.sel);
 }
 
 async function mpRequestCloseEditor() {
@@ -1203,19 +1361,33 @@ async function mpRequestCloseEditor() {
   mpe.dlg.close();
 }
 
-// ---- Výběr, posuny, zpět/znovu -----------------------------------------
-// Posun klipu na ose. Značky zvuku „od tady hraje tenhle klip“ se posunou
-// s ním, jinak by po posunu skončily mimo klip a přestaly platit.
+// ---- Selection, offsets, undo/redo -------------------------------------
+// Moving a clip on the timeline. Audio marks "this clip plays from here" move
+// with it, otherwise they would end up outside the clip and stop working.
 function mpMoveView(v, offset) {
   const d = offset - v.offset;
   if (!d) return;
   v.offset = offset;
+  v.sync = null;
   for (const m of mpe.marks) if (m.c === v.id) m.t = Math.round((m.t + d) * 1000) / 1000;
 }
 
+// With more clips the videos would be tiny, so two of them are big: the clip the editor
+// was opened from and the selected one, which is the pair you compare when aligning.
 function mpSelect(id) {
   mpe.sel = id;
-  document.querySelectorAll("#mp-al-tiles .mp-tile").forEach((t) => t.classList.toggle("is-sel", t.dataset.id === id));
+  const inc = mpIn();
+  const main = inc.includes(mpe.self) ? mpe.self : inc[0];
+  if (id !== main?.id) mpe.big = id;
+  if (!inc.some((v) => v.id === mpe.big && v !== main)) mpe.big = inc.find((v) => v !== main)?.id;
+  const box = $("mp-al-tiles");
+  box.classList.toggle("is-many", inc.length > 4);
+  box.querySelectorAll(".mp-tile").forEach((t) => {
+    t.classList.toggle("is-sel", t.dataset.id === id);
+    const big = t.dataset.id === main?.id || t.dataset.id === mpe.big;
+    t.classList.toggle("is-large", big);
+    t.style.order = t.dataset.id === main?.id ? "0" : big ? "1" : "2";
+  });
 }
 
 function mpSnap() {
@@ -1224,7 +1396,7 @@ function mpSnap() {
     m: mpe.marks,
   });
 }
-// Pro „neuložené změny“: nezaškrtnutí kandidáti se nepočítají (nic se s nimi neuloží).
+// For "unsaved changes": unchecked candidates don't count (nothing gets saved with them).
 function mpDirtyKey(s = mpSnap()) {
   const d = JSON.parse(s);
   const members = new Set(mpe.views.filter((v) => v.member).map((v) => v.id));
@@ -1243,11 +1415,14 @@ function mpRestore(s) {
   const byId = new Map(d.v.map((x) => [x[0], x]));
   for (const v of mpe.views) {
     const x = byId.get(v.id);
-    if (x) { v.offset = x[1]; v.volume = x[2]; v.include = x[3] || v === mpe.self; }
+    if (x) { v.offset = x[1]; v.volume = x[2]; v.include = x[3]; }
+    else v.include = false; // added later than this state
+    v.sync = null;
+    if (v.include) mpPrepareView(v);
   }
   mpe.marks = d.m.filter((m) => mpe.views.some((v) => v.id === m.c));
   mpFlashAuto(null);
-  mpRenderAlignRows();
+  mpRenderEditor();
 }
 function mpUndo() { const s = mpe.undo.pop(); if (!s) return; mpe.redo.push(mpSnap()); mpRestore(s); }
 function mpRedo() { const s = mpe.redo.pop(); if (!s) return; mpe.undo.push(mpSnap()); mpRestore(s); }
@@ -1257,9 +1432,9 @@ function mpResetAlign() {
   mpRestore(mpe.initial);
 }
 
-// ---- Měřítko osy --------------------------------------------------------
+// ---- Timeline scale -----------------------------------------------------
 function mpAlignScale() {
-  const vs = mpe.views;
+  const vs = mpIn();
   const s = Math.min(...vs.map(mpFrom)), e = Math.max(...vs.map(mpTo));
   return { s: s - 3, len: Math.max(1, e - s + 6) };
 }
@@ -1268,24 +1443,25 @@ function mpXToTime(clientX, node, sp) {
   return sp.s + (clientX - r.left) / r.width * sp.len;
 }
 
-// ---- Kontrola před uložením ---------------------------------------------
+// ---- Check before saving ------------------------------------------------
 function mpAlignErrors() {
-  const inc = mpe.views.filter((v) => v.include);
+  const inc = mpIn();
   const errs = new Map();
-  for (const v of inc) {
-    const overlaps = inc.some((w) => w !== v && Math.min(mpTo(v), mpTo(w)) - Math.max(mpFrom(v), mpFrom(w)) >= MP_MIN_OVERLAP);
-    if (!overlaps && inc.length > 1) errs.set(v.id, tx("mp.err.noOverlap", { name: mpName(v) }));
-  }
+  // From the clip the editor is opened from you have to be able to get to every
+  // other one through gaps of at most MP_MAX_GAP.
+  const reached = inc.includes(mpe.self) ? [mpe.self] : inc.slice(0, 1);
+  for (const v of reached) for (const w of inc) if (!reached.includes(w) && mpNear(v, w)) reached.push(w);
+  for (const v of inc) if (!reached.includes(v)) errs.set(v.id, tx("mp.err.gap", { name: mpName(v), n: MP_MAX_GAP }));
   if (inc.length > MP_MAX_CLIPS) errs.set("max", tx("mp.err.tooMany", { n: MP_MAX_CLIPS }));
   return errs;
 }
 
-// ---- Řádky s pruhy ------------------------------------------------------
-// Krátký klik do pruhu = od toho místa hraje zvuk toho klipu, tažení = posun.
+// ---- Rows with bars -----------------------------------------------------
+// Short click on a bar = that clip's audio plays from that spot, drag = move.
 function mpRenderAlignRows() {
   mpe.rows = new Map();
   mpCutHandles.clear();
-  const rows = mpe.views.map((v) => {
+  const rows = mpIn().map((v) => {
     const audible = el("span", { class: "mp-aud" });
     const preview = el("span", { class: "mp-cut-preview", hidden: true }, [mpIcon("volume", "icon-xs"), tx("mp.audioFromHere")]);
     const wave = el("canvas", { class: "mp-wave", "aria-hidden": "true" });
@@ -1315,6 +1491,7 @@ function mpRenderAlignRows() {
         if (!moved && Math.abs(ev.clientX - startX) > 4) { moved = true; mpPushUndo(); }
         if (!moved) return;
         preview.hidden = true;
+        v.byHand = true;
         mpMoveView(v, Math.round((startOff + (ev.clientX - startX) / tr.width * mpe.scale.len) * 10) / 10);
         mpFlashAuto(null);
         mpRefreshAlign();
@@ -1334,22 +1511,24 @@ function mpRenderAlignRows() {
     range.addEventListener("keydown", mpPushUndo);
     range.addEventListener("input", () => { v.volume = Number(range.value); vol.textContent = `${range.value} %`; });
 
-    const isSelf = v === mpe.self;
-    const include = el("input", { type: "checkbox", checked: v.include, disabled: isSelf, "aria-label": tx("mp.include", { name: mpName(v) }) });
-    include.addEventListener("change", () => { mpPushUndo(); v.include = include.checked; mpNormalizeMarks(mpe.views.filter((x) => x.include), mpe.marks); mpRefreshAlign(); });
-    // ✕ „Nepatří do tohoto momentu“: u kandidátů, v režimu join u klipu, ze kterého se přidává.
-    const canDismiss = (!v.member && !isSelf) || (mpe.mode === "join" && isSelf);
-    const dismiss = canDismiss ? el("button", {
-      class: "icon-btn icon-btn-sm mp-dismiss", type: "button", title: tx("mp.dismiss"), "aria-label": `${tx("mp.dismiss")}: ${mpName(v)}`,
-      onclick: (e) => { e.stopPropagation(); mpDismiss(v); },
+    // ✕ takes the clip out of this multi-POV and moves it to the list below, the clip itself stays.
+    // When joining, the clips that are already in the multi-POV can't be removed (that would
+    // change someone else's multi-POV), only the one being added.
+    const joining = mpe.mode === "join";
+    const canRemove = joining ? !v.member : mpe.mode === "edit" || v !== mpe.self;
+    const label = tx(joining && v === mpe.self ? "mp.dismiss" : "mp.remove");
+    const remove = canRemove ? el("button", {
+      class: "icon-btn icon-btn-sm mp-dismiss", type: "button", title: label, "aria-label": `${label}: ${mpName(v)}`,
+      onclick: (e) => { e.stopPropagation(); if (joining && v === mpe.self) mpDismiss(v); else mpExclude(v); },
     }, mpIcon("x", "icon-xs")) : null;
+    const sub = el("span", { class: "mp-sub" });
 
     const row = el("div", { class: "mp-row", "data-id": v.id }, [
       el("div", { class: "mp-label" }, [
-        el("label", { class: "mp-inc", title: isSelf ? tx("mp.selfTitle") : tx("mp.includeTitle") }, include),
-        el("span", { class: "mp-who" }, [avatarNode(v.clip.owner, "avatar avatar-sm"), el("span", { class: "mp-who-name", text: mpName(v) })]),
+        avatarNode(v.clip.owner, "avatar avatar-sm"),
+        el("span", { class: "mp-who" }, [el("span", { class: "mp-who-name", text: mpName(v) }), sub]),
         off,
-        dismiss,
+        remove,
         el("div", { class: "mp-vol" }, [mpIcon("volume", "icon-xs"), range, vol]),
       ]),
       el("div", { class: "mp-track", title: tx("mp.seekHere") }, bar),
@@ -1365,11 +1544,11 @@ function mpRenderAlignRows() {
       track.onpointerup = track.onpointercancel = () => { track.onpointermove = null; };
     });
     row.addEventListener("pointerdown", (e) => { if (!e.target.closest("input, .mp-bar, label, button")) { mpSelect(v.id); mpRefreshAlign(); } });
-    mpe.rows.set(v.id, { row, bar, off, audible, wave, include });
+    mpe.rows.set(v.id, { row, bar, off, audible, wave, sub });
     return row;
   });
   $("mp-al-rows").replaceChildren(...rows, el("div", { class: "mp-cuts", id: "mp-cuts" }), el("span", { class: "mp-al-head", id: "mp-al-head" }));
-  $("mp-edit-count").textContent = tx("clips.count", { n: mpe.views.length });
+  $("mp-edit-count").textContent = tx("clips.count", { n: rows.length });
   mpSelect(mpe.sel);
   mpRefreshAlign();
 }
@@ -1385,12 +1564,12 @@ function mpAddMark(t, v) {
   mpRefreshAlign();
 }
 
-// Spojnice přepnutí zvuku mezi pruhy. Úchyty se mezi překresleními
-// používají znovu (podle objektu značky), jinak by se při tažení ztratil pointer capture.
+// Connecting lines of audio switches between the bars. The handles are reused between
+// redraws (by the mark object), otherwise pointer capture would be lost while dragging.
 const mpCutHandles = new Map();
-// Poloha prvku uvnitř root v CSS pixelech. getBoundingClientRect počítá
-// i s transformací (animace otevření dialogu zmenšuje na 98 %), proto
-// se přepočítá zpět na rozměry rozložení.
+// Position of an element inside root in CSS pixels. getBoundingClientRect includes
+// the transform (the dialog opening animation shrinks it to 98 %), so
+// it's converted back to layout sizes.
 function mpLocalRect(node, root) {
   const r = node.getBoundingClientRect(), b = root.getBoundingClientRect();
   const k = (root.offsetWidth && b.width / root.offsetWidth) || 1;
@@ -1430,8 +1609,8 @@ function mpRenderCuts(sp, plan) {
   lines.replaceChildren(...lineNodes);
   for (const [mark, handle] of mpCutHandles) if (!used.has(mark)) { handle.remove(); mpCutHandles.delete(mark); }
 }
-// Úchyt přepnutí zvuku: klik = smazat (při najetí se místo profilovky
-// ukáže bílé ✕), tažení = posunout. Z klávesnice Delete / Enter = smazat.
+// Audio switch handle: click = delete (on hover a white ✕ shows instead of the
+// avatar), drag = move. From the keyboard Delete / Enter = delete.
 function mpMakeCutHandle(mark) {
   const handle = el("span", { class: "mp-cut-handle", role: "button", tabindex: "0" });
   handle._del = el("span", { class: "mp-cut-del", "aria-hidden": "true" }, mpIcon("x", "icon-xs"));
@@ -1470,12 +1649,12 @@ function mpMakeCutHandle(mark) {
 }
 
 function mpRefreshAlign() {
-  if (!mpe.dlg?.open || !mpe.views.length) return;
+  if (!mpe.dlg?.open || !mpIn().length) return;
   const sp = mpe.scale || mpAlignScale();
   const errs = mpAlignErrors();
   const ruler = $("mp-al-ruler");
   const step = sp.len > 120 ? 30 : sp.len > 50 ? 10 : 5;
-  const origin = Math.min(...mpe.views.map(mpFrom)); // 0:00 = začátek prvního klipu
+  const origin = Math.min(...mpIn().map(mpFrom)); // 0:00 = start of the first clip
   ruler.replaceChildren();
   for (let t = origin; t <= sp.s + sp.len; t += step) {
     ruler.append(el("span", { style: `left:${(t - sp.s) / sp.len * 100}%`, text: formatTime(t - origin, 0) }));
@@ -1487,19 +1666,18 @@ function mpRefreshAlign() {
     ruler.onpointermove = seek;
     ruler.onpointerup = ruler.onpointercancel = () => { ruler.onpointermove = null; };
   };
-  const inc = mpe.views.filter((v) => v.include);
+  const inc = mpIn();
   const plan = mpAudioPlan(inc, mpe.marks);
-  for (const v of mpe.views) {
+  for (const v of inc) {
     const r = mpe.rows.get(v.id);
     if (!r) continue;
     const start = Number(v.clip.start_time) || 0, len = mpEnd(v.clip) - start;
     r.bar.style.left = `${(mpFrom(v) - sp.s) / sp.len * 100}%`;
     r.bar.style.width = `${len / sp.len * 100}%`;
-    r.bar.style.opacity = v.include ? "1" : ".35";
     r.bar.classList.toggle("is-bad", errs.has(v.id));
     r.row.classList.toggle("is-sel", v.id === mpe.sel);
-    r.include.checked = v.include;
-    // Slyšitelná část: plná barva + reproduktor na začátku („odsud je slyšet tenhle klip“).
+    mpRenderSync(v, r.sub);
+    // The part you can hear: full color + speaker at the start ("from here you can hear this clip").
     r.audible.replaceChildren(...plan.filter((s) => s.id === v.id).map((s) => el("span", {
       style: `left:${(s.a - mpFrom(v)) / len * 100}%;width:${(s.b - s.a) / len * 100}%`,
       title: tx("mp.audibleTitle", { name: mpName(v) }),
@@ -1509,15 +1687,25 @@ function mpRefreshAlign() {
     mpDrawWave(v, r.wave);
   }
   mpRenderCuts(sp, plan);
-  document.querySelectorAll("#mp-al-tiles .mp-tile").forEach((t) => {
-    const v = mpe.views.find((x) => x.id === t.dataset.id);
-    t.classList.toggle("is-excluded", !v?.include);
-  });
   const warn = $("mp-al-warn");
   warn.hidden = !errs.size;
   warn.replaceChildren(...(errs.size ? [mpIcon("alert"), [...errs.values()][0]] : []));
   mpRenderSaveBtn(errs);
   $("mp-al-reset").disabled = !mpDirty();
+}
+
+// Second line in the row: how the audio alignment ended for this clip.
+function mpRenderSync(v, box) {
+  const [cls, ico, key] = {
+    ok: ["is-ok", "tick", "mp.sync.ok"],
+    miss: ["is-miss", "alert", "mp.sync.miss"],
+    apart: ["", null, "mp.sync.apart"],
+    noAudio: ["is-miss", "alert", "mp.sync.noAudio"],
+  }[v.sync] || ["", null, null];
+  box.className = `mp-sub ${cls}`;
+  box.title = key ? tx(`${key}Title`) : "";
+  box.replaceChildren(...(ico ? [mpIcon(ico, "icon-xs")] : []), el("span", { text: key ? tx(key) : mpTitle(v.clip) }));
+  mpe.rows.get(v.id)?.row.classList.toggle("is-miss", cls === "is-miss");
 }
 
 function mpRenderSaveBtn(errs = mpAlignErrors()) {
@@ -1569,29 +1757,30 @@ function mpEditKeys(e) {
     if (!v) return;
     e.preventDefault();
     mpPushUndo();
+    v.byHand = true;
     mpMoveView(v, Math.round((v.offset + (e.key === "," || e.key === "<" ? -1 : 1) * (e.shiftKey ? 1 : 0.1)) * 10) / 10);
     mpFlashAuto(null);
     mpRefreshAlign();
   }
 }
 
-// ---- Srovnání podle zvuku ------------------------------------------------
-// Celé v prohlížeči: stáhnout klip, dekódovat zvuk (Web Audio), spočítat
-// průběh hlasitosti a „nástupy“ (prudké zesílení: výstřely, hlasy) a najít
-// posun, kde se nástupy klipů nejvíc shodují (křížová korelace).
-// Potřebuje CORS na úložišti (R2) – stejně jako výběr snímku v úpravě klipu.
-const mpAudioCache = new Map(); // public_id → { pct, env, rms, error, promise }
+// ---- Audio alignment -----------------------------------------------------
+// All in the browser: download the clip, decode the audio (Web Audio), compute
+// the volume curve and "onsets" (sudden loud sounds: shots, voices) and find
+// the offset where the onsets of the clips match the most (cross-correlation).
+// Needs CORS on the storage (R2), same as picking a frame in clip editing.
+const mpAudioCache = new Map(); // public_id -> { pct, env, rms, error, promise }
 
 function mpCancelAudioLoads() {
   for (const [id, a] of mpAudioCache) if (a.error) mpAudioCache.delete(id);
 }
 
 function mpStartAudioLoads(token) {
-  for (const v of mpe.views) mpLoadAudio(v.id).then(() => { if (token === mpe.token) mpRefreshAlign(); }).catch(() => {});
+  for (const v of mpIn()) mpLoadAudio(v.id).then(() => { if (token === mpe.token) mpRefreshAlign(); }).catch(() => {});
   mpRenderAutoBtn();
 }
 
-// Zvuk klipu ze staženého videa (mpDownload) → průběh hlasitosti.
+// Clip audio from the downloaded video (mpDownload) -> volume curve.
 function mpLoadAudio(id) {
   let a = mpAudioCache.get(id);
   if (a?.env) return Promise.resolve(a);
@@ -1617,7 +1806,7 @@ function mpLoadAudio(id) {
   return a.promise;
 }
 
-// Průběh hlasitosti (rms, pro kreslení) a nástupy (env, pro srovnání), 100× za sekundu.
+// Volume curve (rms, for drawing) and onsets (env, for the alignment), 100× per second.
 function mpEnvelope(audio) {
   const hop = Math.round(audio.sampleRate / MP_ENV_RATE);
   const n = Math.floor(audio.length / hop);
@@ -1661,40 +1850,59 @@ function mpDrawWave(v, canvas) {
   canvas.classList.add("is-on");
 }
 
-// Najde posun klipu b proti klipu a (v sekundách, b.offset − a.offset), nebo null.
+// On how many sounds the match stands. One loud shot in a short overlap fits on any other shot,
+// so it says nothing. The match is summed by 0.1 s, equal parts count as one each and small ones less.
+function mpMatchEvents(A, B, lag) {
+  const j0 = Math.max(0, -lag), j1 = Math.min(B.length, A.length - lag), step = MP_ENV_RATE / 10;
+  let sum = 0, squares = 0;
+  for (let j = j0; j < j1; j += step) {
+    let part = 0;
+    for (let i = j; i < Math.min(j1, j + step); i++) part += A[i + lag] * B[i];
+    if (part > 0) { sum += part; squares += part * part; }
+  }
+  return squares > 0 ? sum * sum / squares : 0;
+}
+
+// Finds the offset of clip b against clip a (b.offset − a.offset): { lag: seconds, score }, or null.
 function mpFindLag(a, b, current) {
   const ea = a.env, eb = b.env;
   const center = Math.round(current * MP_ENV_RATE);
   const range = MP_SYNC_RANGE * MP_ENV_RATE, minOverlap = 2 * MP_ENV_RATE;
-  // Průměr a rozptyl kvůli normalizaci
+  // Mean and variance for the normalization
   const norm = (e) => { let s = 0; for (const x of e) s += x; const m = s / e.length; const out = new Float32Array(e.length); for (let i = 0; i < e.length; i++) out[i] = e[i] - m; return out; };
   const A = norm(ea), B = norm(eb);
   const shorter = Math.min(A.length, B.length);
   const scores = [];
   let best = { score: -Infinity, lag: null };
   for (let lag = center - range; lag <= center + range; lag++) {
-    // b[j] leží na ose ve stejném čase jako a[j + lag]
+    // b[j] is at the same time on the timeline as a[j + lag]
     const j0 = Math.max(0, -lag), j1 = Math.min(B.length, A.length - lag);
     if (j1 - j0 < minOverlap) continue;
     let sab = 0, saa = 0, sbb = 0;
     for (let j = j0; j < j1; j++) { const x = A[j + lag], y = B[j]; sab += x * y; saa += x * x; sbb += y * y; }
-    // Krátký překryv (pár sekund) dává náhodou vysokou shodu → váha podle délky překryvu.
-    const score = saa > 0 && sbb > 0 ? sab / Math.sqrt(saa * sbb) * Math.sqrt((j1 - j0) / shorter) : 0;
+    // A short overlap (a few seconds) gives a high match by accident -> weight by the overlap length.
+    const match = saa > 0 && sbb > 0 ? sab / Math.sqrt(saa * sbb) * Math.sqrt(j1 - j0) : 0;
+    const score = match / Math.sqrt(shorter);
     scores.push({ lag, score });
-    if (score > best.score) best = { score, lag };
+    if (score > best.score) best = { score, lag, match };
   }
   if (best.lag == null) return null;
-  // Jistota: nejlepší shoda musí být výrazně lepší než nejlepší jinde (mimo ±0,5 s).
+  // Confidence: the best match has to be clearly better than the best one elsewhere (outside ±0.5 s).
   let second = 0;
   for (const s of scores) if (Math.abs(s.lag - best.lag) > 50 && s.score > second) second = s.score;
   if (best.score < 0.15 || best.score < second * 1.25) return null;
-  return best.lag / MP_ENV_RATE;
+  // Two unrelated clips always match somewhere a bit by accident. Clip times are usually only a few
+  // seconds off, so a match further away has to be a lot stronger, or stand on many sounds, to be believed.
+  const far = Math.abs(best.lag - center) > MP_SYNC_NEAR * MP_ENV_RATE;
+  const sounds = mpMatchEvents(A, B, best.lag);
+  if (sounds < 3 || best.match < (far && sounds < 15 ? 10.5 : 7)) return null;
+  return { lag: best.lag / MP_ENV_RATE, score: best.score };
 }
 
 function mpAudioProgress() {
   const inc = mpe.views.filter((v) => v.include);
   const list = inc.map((v) => mpAudioCache.get(v.id));
-  // Průběh = stahování videí (dekódování zvuku je pak rychlé).
+  // Progress = downloading the videos (decoding the audio is fast then).
   const pct = inc.length ? inc.reduce((s, v) => { const a = mpAudioCache.get(v.id); return s + (a?.env || a?.error ? 1 : (mpMedia.get(v.id)?.pct || 0) * 0.98); }, 0) / inc.length : 0;
   const ready = list.length > 1 && list.every((a) => a?.env || a?.error) && list.filter((a) => a?.env).length > 1;
   const failed = list.length > 1 && list.every((a) => a?.env || a?.error) && !ready;
@@ -1709,20 +1917,21 @@ function mpRenderAutoBtn() {
     mpe.autoPending = false;
     if (ready && mpe.dlg?.open && !mpMovedByHand()) setTimeout(() => mpAutoAlign(true));
   }
-  const waiting = !ready && !failed;
+  const waiting = !mpe.aligning && !ready && !failed && mpIn().length > 1;
   const pending = waiting && mpe.autoPending;
-  b.disabled = !ready;
+  b.disabled = !ready || mpe.aligning;
   b.classList.remove("is-done");
   b.classList.toggle("is-loading", waiting);
   b.style.setProperty("--p", `${Math.round(pct * 100)}%`);
-  b.title = failed ? tx("mp.autoFailed") : ready ? tx("mp.autoTitle") : pending ? tx("mp.autoPendingTitle") : tx("mp.autoWaiting");
+  b.title = failed ? tx("mp.autoFailed") : ready || mpIn().length < 2 ? tx("mp.autoTitle") : pending ? tx("mp.autoPendingTitle") : tx("mp.autoWaiting");
+  if (mpe.aligning) { b.replaceChildren(el("span", { class: "spinner", "aria-hidden": "true" }), tx("mp.autoRunning")); return; }
   if (failed) { b.replaceChildren(mpIcon("alert"), tx("mp.autoFailedShort")); return; }
   b.replaceChildren(mpIcon("sparkles"), pending ? tx("mp.autoPending") : tx("mp.auto"), ...(waiting ? [el("span", { class: "mp-prog", text: `${Math.round(pct * 100)} %` })] : []));
 }
 
-// Posunul uživatel od otevření editoru nějaký klip ručně?
+// Did the user move some clip by hand since the editor opened?
 function mpMovedByHand() {
-  return mpe.views.some((v) => mpe.autoBase?.has(v.id) && mpe.autoBase.get(v.id) !== v.offset);
+  return mpIn().some((v) => mpe.autoBase?.has(v.id) && mpe.autoBase.get(v.id) !== v.offset);
 }
 
 function mpFlashAuto(text, ok = true) {
@@ -1736,45 +1945,92 @@ function mpFlashAuto(text, ok = true) {
   mpe.flashTimer = setTimeout(() => mpFlashAuto(null), 2200);
 }
 
-// auto = spuštěné samo po stažení: nepřetáčí a nepouští přehrávání.
-function mpAutoAlign(auto = false) {
-  if (mpe.autoFlash || !mpe.dlg?.open) return;
-  const inc = mpe.views.filter((v) => v.include && mpAudioCache.get(v.id)?.env);
-  // Pevný bod: u existujícího multiclipu jeho klip (ty už jsou srovnané
-  // a i se značkami zvuku zůstanou na místě), jinak klip, ze kterého je
-  // editor otevřený.
+// auto = started by itself after downloading: doesn't seek and doesn't start playback.
+// only = align just these clips (added ones).
+//
+// Clips are aligned one by one against all clips that are already in place, not only against the first
+// one. So when A overlaps with B and B with C, C gets aligned too, even if it has nothing in common with A.
+async function mpAutoAlign(auto = false, only = null) {
+  if (mpe.autoFlash || mpe.aligning || !mpe.dlg?.open) return;
+  const token = mpe.token;
+  const audio = (v) => mpAudioCache.get(v.id);
+  const inc = mpIn();
+  // Fixed point: for an existing multiclip its clips (those are already aligned
+  // and stay in place with their audio marks), otherwise the clip the
+  // editor is opened from.
   const members = inc.filter((v) => v.member);
-  const ref = members.length ? (members.includes(mpe.self) ? mpe.self : members[0]) : inc.includes(mpe.self) ? mpe.self : inc[0];
-  if (!ref || inc.length < 2) return;
-  // Srovnávají se jen nové klipy. Když žádné nejsou, znovu se srovnají všechny.
-  const fresh = inc.filter((v) => !v.member && v !== ref);
-  const toAlign = fresh.length ? fresh : inc.filter((v) => v !== ref);
-  mpPushUndo();
-  let moved = 0, missed = 0;
-  for (const v of toAlign) {
-    // Posun v ose momentu: v.offset − ref.offset (posuny jsou od 0. s videa).
-    const lag = mpFindLag(mpAudioCache.get(ref.id), mpAudioCache.get(v.id), v.offset - ref.offset);
-    if (lag == null) { missed++; continue; }
-    const next = Math.round((ref.offset + lag) * 10) / 10;
-    if (Math.abs(next - v.offset) >= 0.05) moved++;
-    mpMoveView(v, next);
+  let placed, rest;
+  if (only) {
+    rest = only.filter((v) => inc.includes(v));
+    placed = inc.filter((v) => !rest.includes(v));
+  } else {
+    // Only new clips are aligned. When there are none, all of them are aligned again.
+    const ref = inc.includes(mpe.self) && (!members.length || mpe.self.member) ? mpe.self : members[0] || inc[0];
+    placed = members.length && members.length < inc.length ? members : [ref];
+    rest = inc.filter((v) => !placed.includes(v));
   }
-  if (!moved && !missed) mpe.undo.pop();
+  placed = placed.filter((v) => audio(v)?.env);
+  if (!placed.length || !rest.length) return;
+  const before = mpSnap();
+  const state = new Map();
+  for (const v of rest) if (!audio(v)?.env) state.set(v, "noAudio");
+  rest = rest.filter((v) => !state.has(v));
+  mpe.aligning = true;
+  mpRenderAutoBtn();
+  let moved = 0;
+  const tried = new Set();
+  try {
+    for (let again = true; again && rest.length;) {
+      again = false;
+      for (const v of [...rest]) {
+        let best = null;
+        for (const p of placed) {
+          const key = `${p.id}|${v.id}`;
+          if (tried.has(key)) continue;
+          // A clip that doesn't overlap by time isn't moved automatically: they have no shared
+          // audio and a random match would put them over each other. The button can do it.
+          if (auto && !v.pulled && mpGap(v, p) > 0) continue;
+          tried.add(key);
+          await new Promise((res) => setTimeout(res)); // so the window doesn't freeze with more clips
+          // The editor closed or the user changed something in the meantime: their change wins.
+          if (token !== mpe.token || mpSnap() !== before) return;
+          const hit = mpFindLag(audio(p), audio(v), v.offset - p.offset);
+          if (hit && (!best || hit.score > best.score)) best = { score: hit.score, offset: (state.get(p) ?? p.offset) + hit.lag };
+        }
+        if (!best) continue;
+        state.set(v, Math.round(best.offset * 10) / 10);
+        placed.push(v);
+        rest = rest.filter((x) => x !== v);
+        again = true;
+      }
+    }
+  } finally {
+    mpe.aligning = false;
+    if (token === mpe.token) mpRenderAutoBtn();
+  }
+  const near = (v) => [...inc].some((p) => p !== v && mpGap(v, p) <= 0);
+  for (const v of rest) state.set(v, auto && !v.pulled && !near(v) ? "apart" : "miss");
+  for (const [v, x] of state) if (typeof x === "number" && Math.abs(x - v.offset) >= 0.05) moved++;
+  if (moved) mpPushUndo();
+  let missed = 0;
+  for (const [v, x] of state) {
+    if (typeof x === "number") { mpMoveView(v, x); v.sync = "ok"; v.pulled = false; }
+    else { v.sync = x; if (x !== "apart") missed++; }
+  }
   mpe.rows.forEach(({ bar }) => bar.classList.add("is-anim"));
   mpRefreshAlign();
   setTimeout(() => mpe.rows.forEach(({ bar }) => bar.classList.remove("is-anim")), 500);
-  if (missed && !moved) mpFlashAuto(tx("mp.autoNone"), false);
-  else if (missed) mpFlashAuto(tx("mp.autoPartial", { n: missed }), false);
-  else mpFlashAuto(moved ? tx("mp.autoDone") : tx("mp.autoSame"));
+  if (missed) mpFlashAuto(missed === state.size ? tx("mp.autoNone") : tx("mp.autoPartial", { n: missed }), false);
+  else if (moved || [...state.values()].some((x) => typeof x === "number")) mpFlashAuto(moved ? tx("mp.autoDone") : tx("mp.autoSame"));
   if (auto) return;
   mpe.pb.seek(Math.max(...inc.map(mpFrom)));
   mpEditSetPlaying(true);
 }
 
-// ---- Odmítnutí kandidáta („Nepatří do tohoto momentu“) -------------------
+// ---- Dismissing a candidate ("Doesn't belong to this moment") ------------
 async function mpDismiss(v) {
   const join = mpe.mode === "join" && v === mpe.self;
-  // join: klip, ze kterého přidáváme, odmítneme vůči všem klipům momentu
+  // join: the clip we're adding from is dismissed against all clips of the moment
   const body = join
     ? { clip: v.id, candidates: mpe.views.filter((x) => x.member).map((x) => x.id) }
     : { clip: mpe.self.id, candidates: [v.id] };
@@ -1801,7 +2057,7 @@ async function mpDismiss(v) {
   mpUndoToast(tx("mp.dismissed"), async () => {
     await undo();
     mpe.hidden = mpe.hidden.filter((c) => c.public_id !== v.id);
-    if (mpe.dlg.open && !mpe.views.some((x) => x.id === v.id)) mpAddView(v.clip, { include: false });
+    if (mpe.dlg.open) mpAddView(v.clip, { include: false });
     mpRenderHidden();
   });
   mpRefreshPlayer();
@@ -1815,10 +2071,79 @@ function mpRemoveView(v) {
   if (mpe.sel === v.id) mpe.sel = mpe.self.id;
   if (mpe.pb.manual === v.id) mpe.pb.manual = null;
   mpe.initial = mpSnapWithout(mpe.initial, v.id);
-  mpRenderAlignRows();
-  mpRenderAutoBtn();
+  mpRenderEditor();
 }
-// Odebraný klip se nemá počítat jako neuložená změna.
+
+// Everything that depends on which clips are in.
+function mpRenderEditor() {
+  mpRenderTiles();
+  mpRenderAlignRows();
+  mpRenderMore();
+  mpRenderAutoBtn();
+  // The clicked button is gone after the redraw. Without focus in the window the shortcuts (Ctrl+Z) wouldn't work.
+  if (!mpe.dlg.contains(document.activeElement)) $("mp-al-play").focus({ preventScroll: true });
+}
+
+// Video and audio are only loaded for clips that are in the multi-POV.
+function mpPrepareView(v) {
+  if (!v.video) mpAttachVideo(v, mpe.token, (tk) => tk === mpe.token);
+  return mpLoadAudio(v.id).then(() => mpRefreshAlign()).catch(() => {});
+}
+
+function mpExclude(v) {
+  mpPushUndo();
+  v.include = false;
+  v.sync = null;
+  v.byHand = false;
+  v.video?.pause();
+  if (mpe.pb.manual === v.id) mpe.pb.manual = null;
+  if (mpe.sel === v.id) mpe.sel = (mpIn().find((x) => x !== mpe.self) || mpe.self).id;
+  mpNormalizeMarks(mpIn(), mpe.marks);
+  mpRenderEditor();
+}
+
+// Adds an offered clip and then aligns it by audio, unless the user moves it by hand first.
+async function mpInclude(v) {
+  if (v.include) return;
+  if (mpIn().length >= MP_MAX_CLIPS) { toast(tx("mp.err.tooMany", { n: MP_MAX_CLIPS }), "error"); return; }
+  mpPushUndo();
+  v.include = true;
+  mpPullCloser(v);
+  mpe.sel = v.id;
+  const token = mpe.token;
+  const loaded = mpPrepareView(v);
+  await mpAssignColors(mpIn());
+  if (token !== mpe.token) return;
+  mpRenderEditor();
+  await Promise.all([loaded, ...mpIn().map((x) => mpLoadAudio(x.id).catch(() => {}))]);
+  // Another alignment can be running (more clips added quickly), wait for it.
+  while (token === mpe.token && (mpe.aligning || mpe.autoFlash)) await new Promise((res) => setTimeout(res, 200));
+  if (token !== mpe.token) return;
+  // Adding a clip stops an alignment that is just running, so everything that waits for it goes again.
+  mpAutoAlign(true, mpIn().filter((x) => x !== mpe.self && !x.member && !x.sync && !x.byHand));
+}
+
+// List below the timeline: clips from around that time that aren't in the multi-POV.
+function mpRenderMore() {
+  const list = mpe.mode === "join" ? [] : mpe.views.filter((v) => !v.include);
+  $("mp-more").hidden = !list.length;
+  $("mp-more-sum").textContent = tx("mp.more", { n: list.length });
+  const when = (v) => {
+    if (v.noTime) return tx("mp.moreNoTime");
+    const g = mpGap(v, mpe.self);
+    if (g <= 0) return tx("mp.moreSame");
+    return tx(mpFrom(v) > mpFrom(mpe.self) ? "mp.moreAfter" : "mp.moreBefore", { s: Math.max(1, Math.round(g)) });
+  };
+  $("mp-more-list").replaceChildren(...list.map((v) => el("div", { class: "mp-more-row" }, [
+    v.clip.thumbnail_url || mpKnownClip(v.id)?.thumbnail_url
+      ? el("img", { src: v.clip.thumbnail_url || mpKnownClip(v.id).thumbnail_url, alt: "", loading: "lazy" }) : avatarNode(v.clip.owner, "avatar avatar-sm"),
+    el("span", { class: "mp-add-txt" }, [el("strong", { text: mpTitle(v.clip) }), el("span", { text: `${mpName(v)} · ${when(v)}` })]),
+    window.CLIPSHARE_ACTIVITY ? null : el("a", { class: "btn btn-ghost btn-sm", href: mpClipUrl(v.id), target: "_blank", rel: "noopener", title: tx("mp.openClipTab"), text: tx("mp.open") }),
+    el("button", { class: "btn btn-secondary btn-sm", type: "button", "aria-label": `${tx("mp.add")}: ${mpTitle(v.clip)}`, onclick: () => mpInclude(v) }, [mpIcon("plus", "icon-xs"), tx("mp.add")]),
+    v.member ? null : el("button", { class: "icon-btn icon-btn-sm mp-dismiss", type: "button", title: tx("mp.dontOffer"), "aria-label": `${tx("mp.dontOffer")}: ${mpTitle(v.clip)}`, onclick: () => mpDismiss(v) }, mpIcon("x", "icon-xs")),
+  ])));
+}
+// A removed clip shouldn't count as an unsaved change.
 function mpSnapWithout(s, id) {
   const d = JSON.parse(s);
   d.v = d.v.filter((x) => x[0] !== id);
@@ -1827,22 +2152,14 @@ function mpSnapWithout(s, id) {
 }
 
 async function mpAddView(clip, { include = true } = {}) {
-  if (mpe.views.some((v) => v.id === clip.public_id)) return;
-  const v = mpViewFromClip(clip, { include });
-  mpe.views.push(v);
-  mpEstimateOffsets(mpe.views, mpe.self);
-  await mpAssignColors(mpe.views);
-  mpAttachVideo(v, mpe.token, (tk) => tk === mpe.token);
-  $("mp-al-tiles").append((() => {
-    const tile = mpTile(v);
-    tile.classList.add("is-round");
-    tile.addEventListener("click", () => { mpSelect(v.id); mpe.pb.manual = mpe.pb.manual === v.id ? null : v.id; mpRefreshAlign(); });
-    return tile;
-  })());
-  // Přidání klipu je změna (jde uložit), ale ne krok pro Ctrl+Z.
-  mpRenderAlignRows();
-  mpLoadAudio(v.id).then(() => mpRefreshAlign()).catch(() => {});
-  mpRenderAutoBtn();
+  let v = mpe.views.find((x) => x.id === clip.public_id);
+  if (!v) {
+    v = mpViewFromClip(clip);
+    mpe.views.push(v);
+    mpEstimateOffsets(mpe.views, mpe.self);
+  }
+  if (include) await mpInclude(v);
+  else mpRenderMore();
 }
 
 function mpRenderHidden() {
@@ -1871,7 +2188,7 @@ function mpRenderHidden() {
   ])));
 }
 
-// Toast s tlačítkem „Vrátit“.
+// Toast with a "Bring back" button.
 function mpUndoToast(message, onUndo) {
   const btn = el("button", { class: "btn btn-ghost btn-sm toast-action", type: "button", text: tx("mp.undo") });
   const node = el("div", { class: "toast toast-success" }, [mpIcon("check"), el("span", { text: message }), btn]);
@@ -1893,10 +2210,10 @@ function mpUndoToast(message, onUndo) {
   });
 }
 
-// ---- Přidat jiný klip (třeba se špatným datem) ---------------------------
-// Modal „Přidat jiný klip“ (tlačítko + vedle Propojit). Hledá se podle názvu
-// nebo autora. Bez hledání ukáže klipy nahrané časově nejblíž (typicky ty
-// se špatným datem klipnutí, které se mezi kandidáty neukázaly).
+// ---- Add another clip (e.g. with a wrong date) ----------------------------
+// The "Add another clip" modal (the + button next to Link). Searches by title
+// or author. Without a search it shows clips uploaded closest in time (usually the ones
+// with a wrong clip date that didn't show up in the candidates).
 let mpAddDlg = null;
 function mpOpenAddDialog() {
   if (!mpAddDlg) {
@@ -1924,8 +2241,8 @@ function mpOpenAddDialog() {
   $("mp-add-input").focus();
 }
 
-// Kandidáti z megasearch: s textem fuzzy hledání, bez textu klipy nahrané
-// nejpozději pár dní po tomhle (seřadí se podle blízkosti času nahrání).
+// Candidates from megasearch: fuzzy search with text, without text clips uploaded
+// at most a few days after this one (sorted by how close the upload time is).
 const mpAdd = { clips: null, loading: false, reqId: 0, timer: null };
 
 function mpAddFetch() {
@@ -1954,9 +2271,9 @@ function mpRenderAddResults() {
   const box = $("mp-add-results");
   const q = $("mp-add-input").value.trim();
   const selfUp = Date.parse(mpe.self.clip.uploaded_at || "") || Date.now();
-  const taken = new Set(mpe.views.map((v) => v.id));
+  const taken = new Set(mpIn().map((v) => v.id));
   let list = (mpAdd.clips || []).filter((c) => !taken.has(c.public_id) && (!c.moment || c.moment.id === mpe.momentId));
-  // S textem pořadí podle shody z backendu, bez textu podle blízkosti času nahrání.
+  // With text the order is by match from the backend, without text by how close the upload time is.
   if (!q) list = list.sort((a, b) => Math.abs((Date.parse(a.uploaded_at) || 0) - selfUp) - Math.abs((Date.parse(b.uploaded_at) || 0) - selfUp));
   list = list.slice(0, 12);
   box.replaceChildren(...(list.length ? list.map((c) => el("button", { class: "mp-add-item", type: "button", onclick: () => {
@@ -1971,13 +2288,13 @@ function mpRenderAddResults() {
   ])) : [el("div", { class: "mp-add-empty", text: mpAdd.loading || !mpAdd.clips ? tx("common.loading") : tx("mp.addNone") })]));
 }
 
-// ---- Uložení ------------------------------------------------------------
-// Návrh opravy času klipnutí: čas, který vyjde ze srovnání, proti uloženému.
-// Za správné hodiny bereme klip, ze kterého se editor otevřel.
+// ---- Saving -------------------------------------------------------------
+// Suggested fix of the clip time: the time from the alignment against the saved one.
+// We take the clip the editor was opened from as the one with the right clock.
 function mpDateFixes(inc) {
   const refStart = mpEstStart(mpe.self.clip);
   if (refStart == null) return [];
-  const axis0 = refStart - mpe.self.offset; // unix čas nuly osy
+  const axis0 = refStart - mpe.self.offset; // unix time of the timeline's zero
   const limit = Number(window.CLIPSHARE_CONFIG?.multiPovDateFixSec) || 2;
   const out = [];
   for (const v of inc) {
@@ -1993,10 +2310,11 @@ function mpDateFixes(inc) {
 const mpFixFmt = new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const mpFixTime = new Intl.DateTimeFormat(LOCALE, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
-// Dialog: „Opravit i čas klipnutí?“ s řádky „staré → nové“. Vrací vybrané opravy, [] nebo null (zpět).
+// Dialog: "Fix the clip time too?" with rows "old -> new". Returns the selected fixes, [] or null (back).
 function mpAskDateFix(fixes) {
   return new Promise((resolve) => {
-    const checks = fixes.map(() => el("input", { type: "checkbox", checked: true }));
+    // When the audio didn't match, the position is only a guess, so the time isn't fixed unless the user wants it.
+    const checks = fixes.map((f) => el("input", { type: "checkbox", checked: f.v.sync !== "miss" }));
     const dlg = el("dialog", { class: "modal modal-sm mp-fix", "aria-labelledby": "mp-fix-title" }, [
       el("div", { class: "modal-head" }, [el("h2", { id: "mp-fix-title", text: tx("mp.fixTitle") })]),
       el("div", { class: "modal-body" }, [
@@ -2042,7 +2360,7 @@ async function mpSave() {
   const inc = mpe.views.filter((v) => v.include);
   const btn = $("mp-al-save");
 
-  // Méně než 2 klipy v existujícím momentu = zrušit propojení.
+  // Less than 2 clips in an existing moment = unlink it.
   if (inc.length < 2) {
     if (!mpe.momentId) return;
     const ok = await confirmAction({
@@ -2065,7 +2383,7 @@ async function mpSave() {
     if (chosen == null) return;
   }
 
-  // Osa začíná nulou u klipu, který začíná nejdřív.
+  // The timeline starts at zero with the clip that starts first.
   const zero = Math.min(...inc.map((v) => v.offset));
   const ids = new Set(inc.map((v) => v.id));
   const body = {
@@ -2086,7 +2404,7 @@ async function mpSave() {
     mpRenderSaveBtn();
     if (err.status === 401) return;
     if (err.status === 409 && err.data?.error === "clip_in_moment") {
-      // Někdo to mezitím propojil: otevřít aktuální stav znovu.
+      // Someone linked it in the meantime: open the current state again.
       toast(tx("mp.err.conflict"), "error");
       mpe.initial = mpSnap();
       const self = mpe.self.clip;
@@ -2099,15 +2417,15 @@ async function mpSave() {
           if (other.length) mpOpenEditorJoin(info, self, other.filter((c) => c.moment_id === other[0].moment_id));
           else mpOpenEditor(info, self);
         }
-      } catch { /* toast už je */ }
+      } catch { /* there's already a toast */ }
       return;
     }
-    const msg = { no_overlap: tx("mp.err.noOverlapSave"), too_many_clips: tx("mp.err.tooMany", { n: MP_MAX_CLIPS }), clip_not_found: tx("mp.err.clipGone"), moment_not_found: tx("mp.err.momentGone") }[err.data?.error];
+    const msg = { gap_too_long: tx("mp.err.gapSave", { n: MP_MAX_GAP }), no_overlap: tx("mp.err.noOverlapSave"), too_many_clips: tx("mp.err.tooMany", { n: MP_MAX_CLIPS }), clip_not_found: tx("mp.err.clipGone"), moment_not_found: tx("mp.err.momentGone") }[err.data?.error];
     toast(msg || tx("mp.err.save", { msg: err.message }), "error");
     return;
   }
 
-  // Oprava času klipnutí (existující /api/clip/edit).
+  // Fixing the clip time (the existing /api/clip/edit).
   let fixFailed = 0;
   for (const f of chosen) {
     const iso = f.want.toISOString();
@@ -2115,7 +2433,7 @@ async function mpSave() {
       await api("/api/clip/edit", { method: "POST", body: JSON.stringify({ public_id: f.v.id, clipped_at: iso }) });
       applyClipUpdate(f.v.id, { clipped_at: iso });
     } catch (err) {
-      if (err.status === 401) return;
+      if (err.status === 401) { mpe.busy = false; mpRenderSaveBtn(); return; }
       fixFailed++;
     }
   }
@@ -2130,30 +2448,30 @@ async function mpSave() {
   const self = mpe.self;
   mpe.dlg.close();
   mpRefreshPlayer();
-  // Hned ukázat výsledek: multi-POV z pohledu klipu, ze kterého se editor otevřel.
+  // Show the result right away: multi-POV from the view of the clip the editor was opened from.
   const viewFrom = self.include ? self.clip : mpe.views.find((v) => v.include)?.clip;
   try {
     const info = await mpFetchInfo(viewFrom.public_id);
     if (info.moment) mpOpenView(info, mpKnownClip(viewFrom.public_id) || viewFrom);
-  } catch { /* uloženo je, jen se neotevřel přehled */ }
+  } catch { /* it's saved, just the viewer didn't open */ }
 }
 
-// Přehrávač pod dialogy: načíst znovu tlačítko / kandidáty.
+// Player below the dialogs: load the button / candidates again.
 function mpRefreshPlayer() {
   if (player.open && playerClip) mpPlayerOpened(playerClip);
 }
 
 // ========================================================================
-// Mazání klipu, který je v multi-POV
+// Deleting a clip that is in a multi-POV
 // ========================================================================
-// Nejdřív se klip odebere z momentu (PUT bez něj, nebo DELETE, když by
-// zůstal jen jeden), teprve pak se maže. Backend klip v momentu smazat nedovolí.
+// The clip is first removed from the moment (PUT without it, or DELETE when only
+// one would be left), only then deleted. The backend won't let you delete a clip in a moment.
 async function mpMomentOfClip(clip) {
   try {
     const info = await mpFetchInfo(clip.public_id);
     return info.moment || null;
   } catch {
-    return clip.moment ? undefined : null; // undefined = nevíme
+    return clip.moment ? undefined : null; // undefined = we don't know
   }
 }
 
@@ -2172,8 +2490,8 @@ async function mpUnlinkClip(moment, clipId) {
       audio_marks: (moment.audio_marks || []).filter((m) => ids.has(m.c)).map((m) => ({ t: m.t - zero, c: m.c })),
     }) });
   } catch (err) {
-    // Mazaný klip spojoval ostatní (bez něj se nepřekrývají) → zrušit celý moment.
-    if (err.data?.error !== "no_overlap") throw err;
+    // The deleted clip connected the others (without it the gap between them is too big) -> delete the whole moment.
+    if (!["gap_too_long", "no_overlap"].includes(err.data?.error)) throw err; // no_overlap = older backend
     await api(`/api/moment?id=${moment.id}`, { method: "DELETE" });
     mpUpdateCards(moment.clips.map((c) => c.public_id), null);
     return;

@@ -1,21 +1,21 @@
-// Clipshare SPA – gif.js
-// Animovaný náhled klipu: úsek videa → GIF přímo v prohlížeči (bez knihoven).
-//  • úsek 5 s, začíná 10 s před koncem (krátká videa: ze středu),
-//  • nejvýš 640 px na delší straně (pod 720p), cíl ≤ 500 kB,
-//  • rozlišení a fps se hledají půlením: bere se nejlepší nastavení, které se vejde.
+// Clipshare SPA: gif.js
+// Animated clip thumbnail: a part of the video -> GIF right in the browser (no libraries).
+//  • 5 s part, starts 10 s before the end (short videos: from the middle),
+//  • at most 640 px on the longer side (below 720p), target ≤ 500 kB,
+//  • resolution and fps are found by halving: it takes the best setting that fits.
 //
-// Rychlost:
-//  • snímky se sbírají za přehrávání videa (requestVideoFrameCallback, 3× rychleji),
-//    posun po jednom snímku slouží jen jako záloha,
-//  • do limitu se trefíme ~4 zkušebními kódováními (půlení), ne zkoušením všeho,
-//  • kódování, které přesáhne limit, se hned přeruší.
+// Speed:
+//  • frames are collected while the video plays (requestVideoFrameCallback, 3x faster),
+//    seeking frame by frame is only a fallback,
+//  • we hit the limit with ~4 test encodings (halving), not by trying everything,
+//  • an encoding that goes over the limit stops right away.
 //
-// Velikost (kvalita při stejné velikosti):
-//  • jedna společná paleta (median cut), nezměněné pixely jsou průhledné
-//    a snímek se ořízne na změněnou oblast,
-//  • „ztrátové“ LZW: když přesný další pixel ve slovníku není, ale skoro stejná
-//    barva ano, vezme se ta → delší shody, výrazně menší soubor.
-// Soubory se načítají v pevném pořadí (viz spa.html) a sdílejí jeden globální obor.
+// Size (quality at the same size):
+//  • one shared palette (median cut), unchanged pixels are transparent
+//    and the frame is cropped to the changed area,
+//  • "lossy" LZW: when the exact next pixel isn't in the dictionary but an almost identical
+//    color is, it takes that one -> longer matches, much smaller file.
+// Files load in a fixed order (see spa.html) and share one global scope.
 "use strict";
 
 const GIF_MAX_BYTES = 500 * 1024;
@@ -24,16 +24,16 @@ const GIF_FROM_END_S = 10;
 const GIF_CAPTURE_FPS = 15;
 const GIF_MAX_SIDE = 640;
 const GIF_PLAYBACK_RATE = 3;
-const GIF_TOL = 9;      // pixel se nepřekresluje, když se barva liší jen o tolik (≈ rozdíl v jednom kanálu)
-const GIF_LOSSY = 14;   // náhrada barvy za podobnou, když tak prodloužíme shodu ve slovníku LZW
-const GIF_NEAR = 6;     // kolik podobných barev zkoušet
-// Od nejlepší kvality; vybere se první, která se vejde do limitu.
+const GIF_TOL = 9;      // a pixel isn't redrawn when its color differs only by this much (≈ difference in one channel)
+const GIF_LOSSY = 14;   // replace a color with a similar one when it makes the match in the LZW dictionary longer
+const GIF_NEAR = 6;     // how many similar colors to try
+// From the best quality; the first one that fits the limit is picked.
 const GIF_CONFIGS = [
   [640, 15], [576, 15], [512, 15], [480, 12], [448, 12], [416, 12], [384, 12], [352, 10], [320, 10],
   [288, 10], [256, 8], [224, 8], [192, 8], [160, 6],
 ];
 
-// Výchozí úsek: 5 s začínajících 10 s před koncem.
+// Default part: 5 s starting 10 s before the end.
 function gifSegment(duration) {
   if (!(duration > 0)) return [0, GIF_SEGMENT_S];
   if (duration <= GIF_SEGMENT_S) return [0, duration];
@@ -41,21 +41,21 @@ function gifSegment(duration) {
   return [start, Math.min(duration, start + GIF_SEGMENT_S)];
 }
 
-// Předání řízení prohlížeči (UI nezamrzne). MessageChannel není škrcený jako setTimeout.
+// Give control back to the browser (the UI doesn't freeze). MessageChannel isn't throttled like setTimeout.
 const gifChannel = typeof MessageChannel === "function" ? new MessageChannel() : null;
 const gifTick = () => new Promise((resolve) => {
   if (!gifChannel) { setTimeout(resolve, 0); return; }
   gifChannel.port1.onmessage = () => resolve();
   gifChannel.port2.postMessage(0);
 });
-// Dokud uživatel přehrává video, GIF se nepočítá (jinak by přehrávání sekalo). gifShouldPause() dodává upload.js.
+// While the user plays a video, the GIF isn't computed (playback would stutter). gifShouldPause() comes from upload.js.
 async function gifYield() {
   while (typeof gifShouldPause === "function" && gifShouldPause()) await new Promise((r) => setTimeout(r, 250));
   await gifTick();
 }
 const gifAbort = () => new DOMException("Aborted", "AbortError");
 
-// ---- Zachycení snímků ----------------------------------------------------
+// ---- Capturing frames ----------------------------------------------------
 function gifSeek(v, t) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(tx("gif.err.seek"))), 6000);
@@ -64,7 +64,7 @@ function gifSeek(v, t) {
   });
 }
 
-// Rychlá cesta: video se přehrává a snímky se berou při každém zobrazení.
+// Fast way: the video plays and frames are taken every time one is shown.
 function gifCapturePlayback(v, a, b, count, grab, signal, onProgress) {
   return new Promise((resolve, reject) => {
     const frames = new Array(count);
@@ -90,12 +90,12 @@ function gifCapturePlayback(v, a, b, count, grab, signal, onProgress) {
       try {
         let img = null;
         while (i < count && mt >= a + i / GIF_CAPTURE_FPS - 0.001) {
-          if (!img) img = grab();   // vyhodí SecurityError, když URL nepovoluje CORS
+          if (!img) img = grab();   // throws SecurityError when the URL doesn't allow CORS
           frames[i++] = img;
         }
         onProgress?.(i / count);
         if (i >= count) return finish();
-        if (mt >= b + 0.5 || v.ended) { // video skončilo dřív → zbylé cíle dostanou poslední snímek
+        if (mt >= b + 0.5 || v.ended) { // the video ended earlier -> the remaining targets get the last frame
           if (!img) img = grab();
           while (i < count) frames[i++] = img;
           return finish();
@@ -111,7 +111,7 @@ function gifCapturePlayback(v, a, b, count, grab, signal, onProgress) {
   });
 }
 
-// source: File/Blob (nahrávání) nebo URL (úprava klipu; musí povolit CORS GET).
+// source: File/Blob (upload) or URL (clip editing; has to allow CORS GET).
 async function captureGifFrames(source, { start = null, length = GIF_SEGMENT_S, duration = null, signal, onProgress } = {}) {
   const isBlob = source instanceof Blob;
   const url = isBlob ? URL.createObjectURL(source) : source;
@@ -154,7 +154,7 @@ async function captureGifFrames(source, { start = null, length = GIF_SEGMENT_S, 
         frames = await gifCapturePlayback(v, a, b, count, grab, signal, onProgress);
       } catch (err) {
         if (err?.name === "AbortError" || err?.name === "SecurityError") throw err;
-        frames = null; // záloha: snímek po snímku
+        frames = null; // fallback: frame by frame
       }
     }
     if (!frames) {
@@ -172,12 +172,12 @@ async function captureGifFrames(source, { start = null, length = GIF_SEGMENT_S, 
   }
 }
 
-// ---- Paleta: median cut nad 15bit histogramem ------------------------------
+// ---- Palette: median cut over a 15-bit histogram ---------------------------
 function gifPalette(frameList, maxColors = 255) {
   const hist = new Uint32Array(32768);
   for (const f of new Set(frameList)) {
     const d = f.data;
-    for (let p = 0; p < d.length; p += 16) { // každý čtvrtý pixel stačí
+    for (let p = 0; p < d.length; p += 16) { // every fourth pixel is enough
       hist[((d[p] >> 3) << 10) | ((d[p + 1] >> 3) << 5) | (d[p + 2] >> 3)]++;
     }
   }
@@ -243,13 +243,13 @@ function gifPalette(frameList, maxColors = 255) {
   return { pal, size: Math.max(1, boxes.length) };
 }
 
-// Vzdálenost barev (váhy ≈ vnímání; součet vah 9, takže práh = 9 · rozdíl²).
+// Color distance (weights ≈ perception; the weights add up to 9, so threshold = 9 · difference²).
 const gifDist = (pal, i, r, g, b) => {
   const dr = pal[i * 3] - r, dg = pal[i * 3 + 1] - g, db = pal[i * 3 + 2] - b;
   return 2 * dr * dr + 4 * dg * dg + 3 * db * db;
 };
 
-// Pro každou barvu seznam podobných (nejpodobnější první) – pro ztrátové LZW.
+// For every color a list of similar ones (most similar first), for the lossy LZW.
 function gifNearLists(pal, colors, lossy) {
   const limit = 9 * lossy * lossy;
   const list = new Uint8Array(256 * GIF_NEAR);
@@ -268,7 +268,7 @@ function gifNearLists(pal, colors, lossy) {
   return { list, cnt };
 }
 
-// ---- Zápis GIF ---------------------------------------------------------------
+// ---- Writing the GIF ---------------------------------------------------------
 class GifBytes {
   constructor(cap = 1 << 20) { this.buf = new Uint8Array(cap); this.pos = 0; }
   byte(b) {
@@ -280,8 +280,8 @@ class GifBytes {
   bytes(arr) { for (let i = 0; i < arr.length; i++) this.byte(arr[i]); }
 }
 
-// LZW (min. velikost kódu 8) s pod-bloky po 255 B.
-// Ztrátově: při chybějící shodě ve slovníku zkusí podobné barvy (near) a idx přepíše.
+// LZW (min. code size 8) with sub-blocks of 255 B.
+// Lossy: when there's no match in the dictionary, it tries similar colors (near) and overwrites idx.
 const lzwCodes = new Int32Array(1 << 20);
 const lzwGen = new Int32Array(1 << 20);
 let lzwGeneration = 0;
@@ -340,12 +340,12 @@ function gifLzw(out, idx, near) {
     out.byte(cur & 0xff);
     if (out.pos === block + 256) { out.buf[block] = 255; block = out.pos; out.byte(0); }
   }
-  if (out.pos === block + 1) out.buf[block] = 0; // prázdný blok = ukončení
+  if (out.pos === block + 1) out.buf[block] = 0; // empty block = end
   else { out.buf[block] = out.pos - block - 1; out.byte(0); }
 }
 
-// Zakóduje snímky (ImageData stejné velikosti) do GIF. Vrátí Blob,
-// nebo null, když výsledek přesáhne maxBytes (kódování se hned přeruší).
+// Encodes frames (ImageData of the same size) into a GIF. Returns a Blob,
+// or null when the result goes over maxBytes (the encoding stops right away).
 async function encodeGif(frameList, width, height, fps, maxBytes = Infinity, signal, { tol = GIF_TOL, lossy = GIF_LOSSY } = {}) {
   const { pal, size: colors } = gifPalette(frameList);
   const near = lossy > 0 ? gifNearLists(pal, colors, lossy) : null;
@@ -372,15 +372,15 @@ async function encodeGif(frameList, width, height, fps, maxBytes = Infinity, sig
   out.str("GIF89a");
   out.u16(width);
   out.u16(height);
-  out.byte(0xf7); // globální paleta, 8 bitů
+  out.byte(0xf7); // global palette, 8 bits
   out.byte(0);
   out.byte(0);
   out.bytes(pal);
-  // nekonečná smyčka
+  // infinite loop
   out.byte(0x21); out.byte(0xff); out.byte(11); out.str("NETSCAPE2.0"); out.byte(3); out.byte(1); out.u16(0); out.byte(0);
 
   const n = width * height;
-  const shown = new Uint8Array(n);   // index barvy, který je teď opravdu vidět
+  const shown = new Uint8Array(n);   // index of the color that is really visible now
   const curr = new Uint8Array(n);
   const delayFor = (k) => Math.round(((k + 1) * 100) / fps) - Math.round((k * 100) / fps);
   let lastDelayPos = 0;
@@ -396,7 +396,7 @@ async function encodeGif(frameList, width, height, fps, maxBytes = Infinity, sig
       for (let p = 0, q = 0; p < n; p++, q += 4) curr[p] = nearest(((d[q] >> 3) << 10) | ((d[q + 1] >> 3) << 5) | (d[q + 2] >> 3));
       idx = curr.slice();
     } else {
-      // změněná oblast: pixel, který je od zobrazené barvy dál než `tol`
+      // changed area: a pixel that is further than `tol` from the shown color
       let minX = width, minY = height, maxX = -1, maxY = -1;
       for (let y = 0, p = 0; y < height; y++) {
         for (let x = 0; x < width; x++, p++) {
@@ -413,7 +413,7 @@ async function encodeGif(frameList, width, height, fps, maxBytes = Infinity, sig
           if (y > maxY) maxY = y;
         }
       }
-      if (maxX < 0) { // beze změny → prodloužit předchozí snímek
+      if (maxX < 0) { // no change -> make the previous frame longer
         lastDelay += delay;
         out.buf[lastDelayPos] = lastDelay & 0xff;
         out.buf[lastDelayPos + 1] = (lastDelay >> 8) & 0xff;
@@ -425,7 +425,7 @@ async function encodeGif(frameList, width, height, fps, maxBytes = Infinity, sig
     }
 
     out.byte(0x21); out.byte(0xf9); out.byte(4);
-    out.byte((1 << 2) | (f > 0 ? 1 : 0)); // disposal: nechat, (průhlednost)
+    out.byte((1 << 2) | (f > 0 ? 1 : 0)); // disposal: keep, (transparency)
     lastDelayPos = out.pos;
     lastDelay = Math.max(2, delay);
     out.u16(lastDelay);
@@ -435,7 +435,7 @@ async function encodeGif(frameList, width, height, fps, maxBytes = Infinity, sig
     out.u16(x0); out.u16(y0); out.u16(w); out.u16(h);
     out.byte(0);
     gifLzw(out, idx, near);
-    // ztrátové LZW mohlo barvy změnit → `shown` musí odpovídat tomu, co je opravdu vidět
+    // lossy LZW could have changed colors -> `shown` has to match what is really visible
     for (let y = 0; y < h; y++) {
       const row = (y0 + y) * width + x0;
       for (let x = 0; x < w; x++) {
@@ -451,7 +451,7 @@ async function encodeGif(frameList, width, height, fps, maxBytes = Infinity, sig
   return new Blob([out.buf.subarray(0, out.pos)], { type: "image/gif" });
 }
 
-// Přeškáluje snímky na delší stranu `side` a vybere je pro dané fps.
+// Scales frames to the longer side `side` and picks them for the given fps.
 async function gifScaleFrames(cap, side, fps) {
   const scale = Math.min(1, side / Math.max(cap.width, cap.height));
   const w = Math.max(2, Math.round(cap.width * scale));
@@ -468,7 +468,7 @@ async function gifScaleFrames(cap, side, fps) {
   dst.height = h;
   const dctx = dst.getContext("2d", { willReadFrequently: true });
   dctx.imageSmoothingQuality = "high";
-  const cache = new Map(); // snímky se opakují (zachyceno víckrát stejné) → škálovat jednou
+  const cache = new Map(); // frames repeat (the same one captured more times) -> scale once
   const frames = [];
   for (const f of pick) {
     let r = cache.get(f);
@@ -484,9 +484,9 @@ async function gifScaleFrames(cap, side, fps) {
   return { frames, w, h };
 }
 
-// Hlavní funkce: video → GIF Blob (≤ maxBytes), nebo null když se nevejde.
-// Nejlepší nastavení z GIF_CONFIGS, které se vejde, se hledá půlením.
-// Vyhazuje jen při chybě čtení videa / zrušení.
+// Main function: video -> GIF Blob (≤ maxBytes), or null when it doesn't fit.
+// The best setting from GIF_CONFIGS that fits is found by halving.
+// Only throws on a video reading error / when cancelled.
 async function makeVideoGif(source, { start = null, duration = null, maxBytes = GIF_MAX_BYTES, signal, onProgress } = {}) {
   const cap = await captureGifFrames(source, {
     start, duration, signal,
@@ -495,7 +495,7 @@ async function makeVideoGif(source, { start = null, duration = null, maxBytes = 
   const capSide = Math.max(cap.width, cap.height);
   const ladder = [];
   for (const [side, fps] of GIF_CONFIGS) {
-    const s = Math.min(side, capSide); // malé video nezvětšujeme
+    const s = Math.min(side, capSide); // we don't enlarge a small video
     if (!ladder.some((l) => l[0] === s && l[1] === fps)) ladder.push([s, fps]);
   }
   let lo = 0;

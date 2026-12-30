@@ -1,5 +1,7 @@
 <div align="center">
 
+<h3>🇬🇧 English &nbsp;|&nbsp; <a href="README.cs.md">🇨🇿 Česky</a></h3>
+
 <a href="https://clipshare.tech/en/"><img src="docs/images/banner.webp" alt="Clipshare: clip like you always do, the clip uploads itself after the game and your whole party has it" width="100%"></a>
 
 <h3>Self-hosted game clips for your whole party</h3>
@@ -8,7 +10,7 @@
 
 </div>
 
-Keep clipping with NVIDIA, Medal or SteelSeries. Clipshare picks the clips up, converts them to AV1, uploads them after the game and tags them with who was in voice and what you played. Everyone finds them in one library, on the web or inside Discord.
+Clip with Clipshare itself, or keep using NVIDIA, Medal or SteelSeries. Clipshare picks the clips up, converts them to AV1, uploads them after the game and tags them with who was in voice and what you played. Everyone finds them in one library, on the web or inside Discord.
 
 You run it on your own hardware and your videos stay in your own storage.
 
@@ -16,6 +18,7 @@ You run it on your own hardware and your videos stay in your own storage.
 
 | | |
 |---|---|
+| **Built-in recording** | The Windows client can save the last moments of your screen with one key. If you already use NVIDIA, Medal or SteelSeries, it takes their clips instead. |
 | **Automatic uploads** | A Windows client watches your clip folder. It stays off the network while you play and uploads after the game, if you were in voice with your party. |
 | **Smaller files** | Clips are converted to AV1 on the GPU when it supports it, otherwise on the CPU. Resolution and frame rate stay the same. |
 | **Tags itself** | An optional Discord bot reports who is in voice and what they are playing, so you can search by friend or game. |
@@ -23,15 +26,13 @@ You run it on your own hardware and your videos stay in your own storage.
 | **Multi-POV** | Clips of the same moment are matched by time and sound, then play side by side on one timeline. |
 | **Private by default** | Sign-in is through Discord and only accounts added by the admin get in. You choose which clips are public. |
 
-<!-- Screenshots: put the files in docs/images/ and uncomment.
 ## Screenshots
 
-| Library | Multi-POV |
+<img src="docs/images/app-multipov.webp" alt="Three views of one moment playing side by side">
+
+| Library | Discord Activity |
 |---|---|
-| <img src="docs/images/app-library.png" alt="Clip library"> | <img src="docs/images/app-multipov.png" alt="Three views of one moment"> |
-| **Windows client** | **Discord Activity** |
-| <img src="docs/images/app-client.png" alt="Windows client with the upload queue"> | <img src="docs/images/app-activity.png" alt="Clipshare in a voice channel"> |
--->
+| <img src="docs/images/app-library.webp" alt="Clip library"> | <img src="docs/images/app-activity.webp" alt="Clipshare in a voice channel"> |
 
 ## How it works
 
@@ -55,7 +56,7 @@ flowchart LR
 
 - **Video does not pass through your server.** Clients upload multipart directly to S3 with presigned URLs and playback streams from S3 too, so an old laptop or a Raspberry Pi is enough.
 - **No open ports.** The API is reachable only through Cloudflare Tunnel. You do not need a public IP or your own TLS certificates.
-- **The client is idle when you are.** It uses file system and process events instead of polling, and 2 to 4 MB of private memory at rest.
+- **The client is idle when you are.** It uses file system and process events instead of polling, and 2 to 4 MB of private memory when it is not recording.
 
 ### Stack
 
@@ -77,7 +78,9 @@ cd clipshare
 sudo ./setup.sh
 ```
 
-The script asks for your keys and starts the server part. The website is then deployed to Cloudflare from your fork. Allow about 20 minutes and follow the **[self-hosting guide](docs/DEPLOYMENT.md)**, which has screenshots for every step.
+The script asks for your keys and starts the server part. The website is then deployed to Cloudflare from your fork. The whole setup takes about 20 minutes. Follow the **[self-hosting guide](docs/DEPLOYMENT.md)**, which has screenshots along the way.
+
+**Already running it?** See [Updating](docs/DEPLOYMENT.md#updating).
 
 **What it costs:** with your own server and a free domain, only storage. Backblaze B2 charges $6.95 per TB per month and the first 10 GB are free, so 300 GB of clips is about $2 a month for the whole party.
 

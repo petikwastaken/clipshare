@@ -1,17 +1,10 @@
--- ============================================================================
--- Clipshare – schéma databáze (kopie produkční DB)
--- ============================================================================
--- Jen pro novou prázdnou DB:  psql "$DATABASE_URL" -f deploy/initdb/schema.sql
--- Existující DB se mění migracemi v deploy/migrations/.
+-- Creates the empty Clipshare tables. Docker runs this by itself on the first start.
+-- By hand (only for a new empty DB):  psql "$DATABASE_URL" -f deploy/initdb/schema.sql
 --
--- Soubor má odpovídat aktuálnímu stavu produkce. Po každé migraci ho
--- vygeneruj znovu z produkce (jen schéma, bez dat, vlastníků a práv):
---   pg_dump "$DATABASE_URL" --schema-only --no-owner --no-privileges > deploy/initdb/schema.sql
--- a vrať tuhle hlavičku.
+-- Needs the extensions pg_trgm and unaccent. Some hosted databases want you to allow
+-- them in the settings first, otherwise CREATE EXTENSION fails.
 --
--- Azure Database for PostgreSQL: extenze pg_trgm a unaccent musí být povolené
--- v parametru serveru `azure.extensions`, jinak CREATE EXTENSION selže.
--- Poslední export: 2026-12-04 (PostgreSQL 18.6).
+-- When you change the database, change it here too, so new installs get it.
 
 --
 -- PostgreSQL database dump
@@ -164,6 +157,7 @@ CREATE TABLE public.clips (
     storage_key text NOT NULL,
     thumbnail_key text,
     duration double precision,
+    size_bytes bigint,
     can_be_public boolean DEFAULT true NOT NULL,
     clipped_at timestamp with time zone,
     uploaded_via text,

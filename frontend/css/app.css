@@ -1,19 +1,19 @@
-/* Clipshare SPA – styly (design tokeny: clipshare-brand-identity-v2-0.md) */
+/* Clipshare SPA styles (design tokens: clipshare-brand-identity-v2-0.md) */
 /* ==========================================================================
-   Design tokeny (clipshare-brand-identity-v2-0.md)
+   Design tokens (clipshare-brand-identity-v2-0.md)
    ========================================================================== */
 :root {
   color-scheme: dark;
 
-  /* Paleta D4: monochrom + žlutá = tvůj cíl, fialová = Clipshare pracuje */
-  --color-cta: #EFE521;                         /* hlavní akce: žlutý obrys + žlutý text */
+  /* Palette D4: monochrome + yellow = where you want to go, purple = Clipshare is working */
+  --color-cta: #EFE521;                         /* main action: yellow outline + yellow text */
   --color-cta-hover-bg: rgba(239, 229, 33, .10);
   --color-cta-pressed-bg: rgba(239, 229, 33, .18);
-  --color-primary: #7C5CFF;                     /* průběh, načítání, posuvníky, přehrávač */
+  --color-primary: #7C5CFF;                     /* progress, loading, sliders, player */
   --color-primary-hover: #8D70FF;
   --color-primary-pressed: #6A3EFF;
-  --color-primary-soft: rgba(255, 255, 255, .08); /* podklad vybraného prvku (monochrom) */
-  --color-primary-tint: #F2F2F3;                /* ikona vybraného prvku (monochrom) */
+  --color-primary-soft: rgba(255, 255, 255, .08); /* background of the selected item (monochrome) */
+  --color-primary-tint: #F2F2F3;                /* icon of the selected item (monochrome) */
   --color-select-border: rgba(255, 255, 255, .45);
   --color-focus: #A894FF;
   --color-accent: #EFE521;
@@ -77,8 +77,8 @@
   --motion-fast: 120ms;
   --motion-normal: 160ms;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);   /* příchody: rychlý start, měkké dosednutí */
-  --ease-in: cubic-bezier(0.4, 0, 1, 1);        /* odchody */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);   /* entering: fast start, soft landing */
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);        /* leaving */
   --motion-enter: 240ms;
   --motion-exit: 160ms;
 }
@@ -200,7 +200,7 @@ h1, h2, h3, p { margin: 0; }
 .login-lang { display: flex; justify-content: center; }
 .login-lang:empty { display: none; }
 
-/* Inline alert (chyba / info) */
+/* Inline alert (error / info) */
 .alert {
   display: flex; gap: var(--space-3); align-items: flex-start;
   padding: var(--space-3) var(--space-4);
@@ -234,7 +234,7 @@ h1, h2, h3, p { margin: 0; }
 .sidebar { overflow: hidden; z-index: 20; }
 .nav-item { white-space: nowrap; }
 
-/* ---- Postranní panel: změna šířky, jen ikony, skrytý (sidebar.js) ---- */
+/* ---- Sidebar: resizing, icons only, hidden (sidebar.js) ---- */
 .sidebar-resizer {
   position: absolute; top: 0; right: 0; bottom: 0; z-index: 2; width: 8px;
   cursor: col-resize; touch-action: none;
@@ -250,7 +250,7 @@ h1, h2, h3, p { margin: 0; }
 .app.is-sidebar-dragging, .app.is-sidebar-dragging * { cursor: col-resize !important; user-select: none; }
 .app.is-sidebar-resizing { transition: none; }
 
-/* Jen ikony */
+/* Icons only */
 .app[data-sidebar="icons"] .sidebar { padding-left: var(--space-3); padding-right: var(--space-3); }
 .app[data-sidebar="icons"] .sidebar-brand { padding: 0 6px; }
 .app[data-sidebar="icons"] .brand-full { display: none; }
@@ -263,9 +263,9 @@ h1, h2, h3, p { margin: 0; }
 .app[data-sidebar="icons"] .user-btn { flex: none; margin: 0; padding: 2px; border-radius: var(--radius-full); }
 .app[data-sidebar="icons"] .user-meta { display: none; }
 
-/* Skrytý: panel leží mimo obrazovku, u levého okraje je úzká zóna pro vysunutí */
+/* Hidden: the panel is off the screen, a narrow zone at the left edge slides it out */
 .sidebar-edge { display: none; }
-.app[data-sidebar="hidden"] .main { grid-column: 2; } /* panel je mimo grid → obsah musí zůstat ve 2. sloupci */
+.app[data-sidebar="hidden"] .main { grid-column: 2; } /* the panel is outside the grid -> the content has to stay in the 2nd column */
 .app[data-sidebar="hidden"] .sidebar-edge { display: block; position: fixed; left: 0; top: 0; bottom: 0; width: 8px; z-index: 19; }
 .app[data-sidebar="hidden"] .sidebar {
   position: fixed; left: 0; top: 0; width: var(--sidebar-full, 240px); z-index: 30;
@@ -416,14 +416,14 @@ h1, h2, h3, p { margin: 0; }
   font-size: var(--text-caption); font-weight: 500;
   background: var(--color-elevated); color: var(--color-text-secondary);
   max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  /* Tenký obrys z barvy textu tagu: na tmavém tagu světlejší, na světlém tmavší. */
+  /* Thin outline from the tag's text color: lighter on a dark tag, darker on a light one. */
   box-shadow: var(--tag-ring);
 }
 :root { --tag-ring: inset 0 0 0 1px color-mix(in srgb, currentColor 24%, transparent); }
 
 .clip-actions { flex: none; display: flex; margin-top: -6px; margin-right: -8px; }
 
-/* Délka, „Soukromý“ a akce na kartě jen při najetí (na dotykových zařízeních vždy). */
+/* Length, "Private" and actions on the card only on hover (always on touch devices). */
 @media (hover: hover) and (pointer: fine) {
   .clip-card .badge, .clip-card .clip-actions {
     opacity: 0;
@@ -445,7 +445,7 @@ h1, h2, h3, p { margin: 0; }
 .sk-line { height: 14px; }
 @keyframes pulse { 50% { opacity: .55; } }
 
-/* Stavy: empty / error */
+/* States: empty / error */
 .state {
   display: flex; flex-direction: column; align-items: center; text-align: center;
   gap: var(--space-3);
@@ -463,10 +463,10 @@ h1, h2, h3, p { margin: 0; }
 .list-end { text-align: center; color: var(--color-text-muted); font-size: var(--text-small); margin-top: var(--space-8); }
 
 /* ==========================================================================
-   Dialog (přehrávač)
+   Dialog (player)
    ========================================================================== */
 dialog.player::backdrop { background: rgba(8, 8, 12, .72); }
-/* Dialogy: příchod (posun + zvětšení + průhlednost), odchod přes .is-closing */
+/* Dialogs: entering (move + zoom + opacity), leaving through .is-closing */
 dialog[open] { animation: dialog-in var(--motion-enter) var(--ease-out); }
 dialog[open]::backdrop { animation: backdrop-in var(--motion-enter) var(--ease-out); }
 dialog.is-closing { animation: dialog-out var(--motion-exit) var(--ease-in) forwards; pointer-events: none; }
@@ -496,7 +496,7 @@ dialog.is-closing::backdrop { animation: backdrop-out var(--motion-exit) var(--e
   display: flex; flex-direction: column; gap: var(--space-2);
   max-width: calc(100% - 32px);
 }
-/* popover (kvůli zobrazení nad modálními dialogy): zrušit výchozí vzhled popoveru */
+/* popover (so it shows above modal dialogs): reset the default popover look */
 .toasts[popover] { inset: auto var(--space-6) var(--space-6) auto; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; overflow: visible; }
 .toasts[popover]:not(:popover-open) { display: flex; }
 .toast {
@@ -618,7 +618,7 @@ dialog.modal[open] { display: flex; flex-direction: column; }
 
 .icon-xs { width: 14px; height: 14px; flex: none; }
 
-/* ---- Tlačítka navíc ---- */
+/* ---- Extra buttons ---- */
 .btn-sm { height: 32px; padding: 0 var(--space-3); font-size: var(--text-small); }
 .btn-danger { background: var(--color-error); color: var(--color-on-accent); }
 .btn-danger:hover:not(:disabled) { background: #FF7D91; }
@@ -632,7 +632,7 @@ dialog.modal[open] { display: flex; flex-direction: column; }
 dialog.modal.modal-sm { width: min(480px, calc(100% - 32px)); }
 .tag mark { background: transparent; color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
 
-/* ---- Kontextové menu ---- */
+/* ---- Context menu ---- */
 .menu {
   position: fixed; z-index: 200; min-width: 200px;
   display: flex; flex-direction: column; padding: var(--space-1);
@@ -656,7 +656,7 @@ dialog.modal.modal-sm { width: min(480px, calc(100% - 32px)); }
 .menu .danger:hover, .menu .danger:focus-visible { background: var(--color-error-bg); }
 .menu hr { border: 0; border-top: 1px solid var(--color-border); margin: var(--space-1) 0; }
 
-/* ---- Picker: správa tagů ---- */
+/* ---- Picker: managing tags ---- */
 .tag-picker-bar { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .tag-picker-bar .tag-search { flex: 1 1 220px; }
 .tag-picker-bar .btn-autotag { height: 40px; }
@@ -669,7 +669,7 @@ dialog.modal.modal-sm { width: min(480px, calc(100% - 32px)); }
 .tag-manage-row > .tag { height: 26px; font-size: var(--text-small); margin-right: 2px; }
 .tag-manage-row .icon-btn { width: 28px; height: 28px; border-radius: var(--radius-full); }
 
-/* ---- Stránka Tagy ---- */
+/* ---- Tags page ---- */
 .toolbar { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; margin-bottom: var(--space-4); }
 .toolbar .tag-search { flex: 1 1 260px; max-width: 420px; }
 .count-note { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; color: var(--color-text-muted); font-size: var(--text-small); margin-bottom: var(--space-4); }
@@ -693,8 +693,8 @@ dialog.modal.modal-sm { width: min(480px, calc(100% - 32px)); }
 .tag-row-link .tag { height: 26px; font-size: var(--text-small); }
 .tag-row-count { margin-left: auto; margin-right: var(--space-1); white-space: nowrap; color: var(--color-text-secondary); }
 .tag-row .icon-btn { width: 36px; height: 36px; }
-/* Akce u tagu (přesunout, upravit, smazat) jen při najetí nebo fokusu; překryjí počet klipů.
-   Na dotykových zařízeních (bez hoveru) jsou vidět vždy. */
+/* Tag actions (move, edit, delete) only on hover or focus; they cover the clip count.
+   On touch devices (no hover) they're always visible. */
 .tag-row { position: relative; }
 .tag-row-actions {
   position: absolute; top: 0; bottom: 0; right: var(--space-2);
@@ -711,7 +711,7 @@ dialog.modal.modal-sm { width: min(480px, calc(100% - 32px)); }
 .tag-row-grip { display: grid; place-items: center; width: 14px; margin-left: -6px; color: var(--color-text-muted); opacity: .45; transition: opacity var(--motion-fast) var(--ease-standard); }
 .tag-row:hover .tag-row-grip { opacity: 1; }
 .tag-row.is-dragging { opacity: .35; border-style: dashed; }
-/* Cíle přetažení: sekce kategorie a tlačítka kategorií */
+/* Drag targets: category section and category buttons */
 .tag-section { border-radius: var(--radius-lg); transition: background-color var(--motion-fast) var(--ease-standard), outline-color var(--motion-fast) var(--ease-standard); outline: 2px dashed transparent; outline-offset: 8px; }
 .tag-section.is-empty { display: none; }
 #tags-content.is-dragging .tag-section { outline-color: var(--color-border); }
@@ -732,13 +732,13 @@ dialog.modal.modal-sm { width: min(480px, calc(100% - 32px)); }
 .tag-head { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-6); }
 .tag-big { height: 34px; padding: 0 var(--space-4); font-size: var(--text-h4); font-weight: 600; }
 
-/* ---- Úprava klipu: náhled ---- */
+/* ---- Clip editing: thumbnail ---- */
 .thumb-edit { display: flex; gap: var(--space-4); align-items: center; flex-wrap: wrap; }
 .thumb-edit .file-thumb { width: 168px; }
 .thumb-edit-actions { display: flex; flex-direction: column; gap: var(--space-2); align-items: flex-start; min-width: 0; }
 
 
-/* ---- Select (řazení) ---- */
+/* ---- Select (sorting) ---- */
 .select {
   width: auto; height: 40px; min-height: 40px; padding: 0 36px 0 var(--space-3);
   appearance: none; -webkit-appearance: none; cursor: pointer;
@@ -747,14 +747,14 @@ dialog.modal.modal-sm { width: min(480px, calc(100% - 32px)); }
 }
 .select option { background: var(--color-elevated); color: var(--color-text); }
 
-/* ---- Přehrávač: listování, odznaky ---- */
+/* ---- Player: browsing clips, badges ---- */
 .player-nav { display: flex; align-items: center; gap: 2px; margin-top: -6px; }
 .badge-duration .icon-xs { width: 12px; height: 12px; }
 .tag-link { text-decoration: none; transition: filter var(--motion-fast) var(--ease-standard); }
 .tag-link:hover { filter: brightness(1.15); }
 .input-date { max-width: 260px; }
 
-/* ---- Vlastní přehrávač ---- */
+/* ---- Custom player ---- */
 .cp { position: relative; display: flex; flex-direction: column; background: #000; color: var(--color-text); }
 .cp-stage { position: relative; aspect-ratio: 16 / 9; background: #000; overflow: hidden; }
 .cp-stage video { width: 100%; height: 100%; display: block; background: #000; cursor: pointer; }
@@ -764,7 +764,7 @@ dialog.modal.modal-sm { width: min(480px, calc(100% - 32px)); }
   background: rgba(16, 17, 19, .72); color: #fff; cursor: pointer;
   transition: opacity var(--motion-normal) var(--ease-standard), transform var(--motion-fast) var(--ease-standard);
 }
-.cp-big-play .icon { width: 28px; height: 28px; } /* glyf trojúhelníku je v symbolu už posunutý doprava, další odsazení ho rozcentrovalo */
+.cp-big-play .icon { width: 28px; height: 28px; } /* the triangle glyph is already shifted right in the symbol, more offset put it off center */
 .cp-big-play:hover { transform: scale(1.06); background: rgba(255, 255, 255, .18); }
 .cp.is-playing .cp-big-play, .cp.is-buffering .cp-big-play { opacity: 0; pointer-events: none; }
 .cp-buffering { position: absolute; left: 50%; top: 50%; width: 32px; height: 32px; margin: -16px 0 0 -16px; border-width: 3px; color: #fff; display: none; }
@@ -780,7 +780,7 @@ dialog.modal.modal-sm { width: min(480px, calc(100% - 32px)); }
 .cp-buffer { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
 .cp-buffer-seg { position: absolute; top: 0; bottom: 0; background: rgba(255, 255, 255, .3); }
 .cp-progress { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: inherit; background: var(--color-primary); }
-/* Mimo ořez: tmavší (překrývá i přehranou část). */
+/* Outside the trim: darker (covers the played part too). */
 .cp-out { position: absolute; top: 0; bottom: 0; width: 0; background: rgba(6, 6, 10, .72); pointer-events: none; }
 .cp-out-left { left: 0; border-radius: var(--radius-full) 0 0 var(--radius-full); }
 .cp-out-right { right: 0; border-radius: 0 var(--radius-full) var(--radius-full) 0; }
@@ -808,13 +808,13 @@ dialog.modal.modal-sm { width: min(480px, calc(100% - 32px)); }
 .cp-chip:hover { color: var(--color-text); border-color: var(--color-border-hover); }
 .cp-chip[aria-pressed="true"] { border-color: var(--color-select-border); background: var(--color-primary-soft); color: var(--color-text); }
 .cp-volume { width: 80px; accent-color: var(--color-primary); }
-/* Celá obrazovka: video vyplní všechno nad ovládáním (přebije max-height z dialogu) */
+/* Fullscreen: the video fills everything above the controls (overrides max-height from the dialog) */
 .cp:focus { outline: none; }
 .cp:fullscreen, .cp.is-fs { width: 100%; height: 100%; justify-content: flex-end; }
 .cp:fullscreen .cp-stage, .cp.is-fs .cp-stage { flex: 1 1 auto; min-height: 0; max-height: none !important; aspect-ratio: auto; }
 .cp:fullscreen .cp-stage video, .cp.is-fs .cp-stage video { object-fit: contain; }
-/* Activity: pseudo celá obrazovka u přehrávače bez vlastního cíle */
-/* Celá obrazovka: ovládání je průhledné přes video (to je tak větší) a po chvíli zajede dolů */
+/* Activity: pseudo fullscreen for a player without its own target */
+/* Fullscreen: the controls are transparent over the video (so it's bigger) and slide down after a while */
 .cp.is-fs:not(.is-pfs) { position: relative; }
 .cp.is-fs .cp-controls {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 3;
@@ -827,9 +827,9 @@ dialog.modal.modal-sm { width: min(480px, calc(100% - 32px)); }
 @media (prefers-reduced-motion: reduce) { .cp.is-fs .cp-controls { transition: opacity 150ms linear; } .cp.is-fs.is-idle .cp-controls { transform: none; } }
 .cp.is-pfs { position: fixed; inset: 0; z-index: 1000; background: #000; }
 
-/* Detail klipu na celé obrazovce: video přes celou plochu, info o klipu se vysune u pravého okraje. */
+/* Clip detail in fullscreen: video over the whole area, clip info slides out at the right edge. */
 .fs-peek-zone { display: none; }
-/* !important: Firefox (na rozdíl od Chromia) nepřebije max-height dialogu svým výchozím stylem pro :fullscreen */
+/* !important: Firefox (unlike Chromium) doesn't override the dialog's max-height with its default :fullscreen style */
 dialog.player .clip-layout:is(:fullscreen, .is-pfs) { display: block; position: fixed; inset: 0; width: 100vw !important; height: 100vh !important; max-width: none !important; max-height: none !important; min-height: 0; margin: 0; background: #000; }
 .clip-layout:is(:fullscreen, .is-pfs) .clip-media { height: 100%; overflow: hidden; background: #000; }
 .clip-layout:is(:fullscreen, .is-pfs) .player-stage { height: 100%; display: flex; }
@@ -851,7 +851,7 @@ dialog.player .clip-layout:is(:fullscreen, .is-pfs) { display: block; position: 
 .clip-layout:is(:fullscreen, .is-pfs) .clip-side:hover,
 .clip-layout:is(:fullscreen, .is-pfs) .clip-side:focus-within { transform: none; }
 @media (prefers-reduced-motion: reduce) { .clip-layout:is(:fullscreen, .is-pfs) .clip-side { transition: none; } }
-/* Editor ořezu */
+/* Trim editor */
 .cp-editable .cp-progress { display: none; }
 .cp-editable .cp-thumb { transform: scale(.75); }
 .cp-editable .cp-track { height: 10px; }
@@ -869,7 +869,7 @@ dialog.player .clip-layout:is(:fullscreen, .is-pfs) { display: block; position: 
 .player-stage { background: #000; }
 .share-player { border-radius: var(--radius-lg); overflow: hidden; }
 
-/* ---- Přetažení videa do aplikace ---- */
+/* ---- Dragging a video into the app ---- */
 .drop-overlay {
   position: fixed; inset: 0; z-index: 300; pointer-events: none;
   display: grid; place-items: center; padding: var(--space-6);
@@ -885,11 +885,11 @@ dialog.player .clip-layout:is(:fullscreen, .is-pfs) { display: block; position: 
 .drop-overlay-inner strong { font-size: var(--text-h3); font-weight: 700; }
 .drop-overlay-inner span { color: var(--color-text-secondary); }
 
-/* ---- Přechody stránek a klipů ---- */
+/* ---- Page and clip transitions ---- */
 .page-enter { animation: fade-up 280ms var(--ease-out); }
 dialog.is-swapping .clip-side-body, dialog.is-swapping .cp-stage { animation: fade-up 260ms var(--ease-out); }
 
-/* ---- Detail klipu: video vlevo, popis vpravo ---- */
+/* ---- Clip detail: video on the left, description on the right ---- */
 dialog.clip-dialog {
   width: min(1480px, calc(100% - 32px));
   max-height: calc(100vh - 32px);
@@ -914,7 +914,7 @@ dialog.clip-dialog[open] { display: block; }
   background: var(--color-sidebar); color: var(--color-text-muted); font-size: var(--text-small);
 }
 .clip-media-hint .icon-sm { flex: none; margin-top: 2px; color: var(--color-primary-tint); }
-/* contain: size → panel neovlivňuje výšku řádku; výšku určuje video vlevo, panel se roluje */
+/* contain: size -> the panel doesn't affect the row height; the video on the left sets it, the panel scrolls */
 .clip-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--color-border); contain: size; }
 .clip-side-head { display: flex; align-items: center; gap: var(--space-1); padding: var(--space-3) var(--space-3) 0 var(--space-5); min-height: 52px; }
 .clip-side-head .spacer { flex: 1; }
@@ -928,7 +928,7 @@ dialog.clip-dialog[open] { display: block; }
 .clip-side-actions .hint { text-align: center; }
 .player-nav { margin-top: 0; }
 
-/* ---- Úprava „přímo v klipu“ ---- */
+/* ---- Editing "right in the clip" ---- */
 .edit-badge {
   display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px;
   border-radius: var(--radius-full); background: var(--color-primary-soft);
@@ -947,7 +947,7 @@ dialog.clip-dialog[open] { display: block; }
 .inline-input[aria-invalid="true"] { border-color: var(--color-error); }
 .inline-desc { min-height: 52px; resize: vertical; color: var(--color-text-secondary); line-height: 1.5; }
 
-/* ---- Tag picker: skládací varianta + sloupce podle šířky ---- */
+/* ---- Tag picker: folding variant + columns by width ---- */
 .tag-picker { container-type: inline-size; }
 .tag-picker-panel { display: flex; flex-direction: column; gap: var(--space-3); }
 .tag-picker.is-collapsible { gap: var(--space-2); }
@@ -967,7 +967,7 @@ dialog.clip-dialog[open] { display: block; }
 @container (max-width: 560px) { .tag-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container (max-width: 280px) { .tag-columns { grid-template-columns: minmax(0, 1fr); } }
 
-/* ---- Hlasitost na obrazovce ---- */
+/* ---- On-screen volume ---- */
 .cp-osd {
   position: absolute; left: 50%; top: 18px; transform: translate(-50%, -6px);
   padding: 6px 12px; border-radius: var(--radius-full);
@@ -986,7 +986,7 @@ dialog.clip-dialog[open] { display: block; }
   .clip-media .cp-stage { max-height: none; }
 }
 
-/* ---- Klávesové zkratky ---- */
+/* ---- Keyboard shortcuts ---- */
 .kbd {
   display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 5px;
   border: 1px solid var(--color-border-hover); border-bottom-width: 2px; border-radius: 4px;
@@ -1001,8 +1001,8 @@ dialog.clip-dialog[open] { display: block; }
 .tag-picker .hint .kbd { margin: 0 1px; }
 @media (hover: none) { .kbd-hints, .btn .kbd { display: none; } }
 
-/* ---- Žluté tlačítko (signální akcent) + stav „Zkopírováno“ ---- */
-/* Žlutá jako obrys + ikona: signál zůstane, text je čitelný (žlutá plocha ho přebíjela). */
+/* ---- Yellow button (signal accent) + the "Copied" state ---- */
+/* Yellow as outline + icon: still a signal, but the text is readable (a yellow fill was too strong for it). */
 .btn-accent {
   background: color-mix(in srgb, var(--color-accent) 8%, transparent);
   border-color: var(--color-accent); color: var(--color-text);
@@ -1011,7 +1011,7 @@ dialog.clip-dialog[open] { display: block; }
 .btn-accent:hover:not(:disabled) { background: color-mix(in srgb, var(--color-accent) 16%, transparent); }
 .btn-accent:active:not(:disabled) { background: color-mix(in srgb, var(--color-accent) 24%, transparent); }
 
-/* Zkopírováno: „pop“ tlačítka, nakreslená fajfka a tečky (bez změny barvy tlačítka) */
+/* Copied: button "pop", drawn checkmark and dots (button color doesn't change) */
 .btn.is-copied, .icon-btn.is-copied { animation: copy-pop 460ms var(--ease-out); }
 .is-copied .draw-check { color: var(--color-accent); }
 .draw-check { stroke-dasharray: 24; stroke-dashoffset: 24; animation: draw-check 380ms 90ms var(--ease-out) forwards; }
@@ -1030,15 +1030,15 @@ dialog.clip-dialog[open] { display: block; }
 }
 .btn, .icon-btn { transition: background-color 200ms var(--ease-out), color 200ms var(--ease-out), border-color 200ms var(--ease-out), transform 140ms var(--ease-out), box-shadow 200ms var(--ease-out); }
 
-/* ---- Odezva na stisk: tlačítko se nepatrně zmáčkne (bez barev navíc) ---- */
+/* ---- Press feedback: the button shrinks a tiny bit (no extra colors) ---- */
 .cp-btn, .cp-chip, .seg button, .user-btn { transition: background-color 200ms var(--ease-out), color 200ms var(--ease-out), border-color 200ms var(--ease-out), transform 140ms var(--ease-out); }
 .btn:active:not(:disabled), .icon-btn:active:not(:disabled), .cp-btn:active, .cp-chip:active,
 .seg button:active, .user-btn:active, .menu button:active { transform: scale(.96); transition-duration: 60ms; }
 .btn-lg:active:not(:disabled) { transform: scale(.98); }
-/* Akce selhala (např. kopírování): krátké zatřesení */
+/* Action failed (e.g. copying): short shake */
 .is-failed { animation: nope 320ms var(--ease-out); }
 @keyframes nope { 20% { transform: translateX(-3px); } 45% { transform: translateX(3px); } 70% { transform: translateX(-2px); } 100% { transform: none; } }
-/* Obnovit: točící se ikona, dokud se načítá */
+/* Refresh: the icon spins while loading */
 .icon-btn.is-spinning svg { animation: spin 800ms linear infinite; }
 @media (prefers-reduced-motion: reduce) {
   .btn:active:not(:disabled), .icon-btn:active:not(:disabled), .cp-btn:active, .cp-chip:active,
@@ -1046,7 +1046,7 @@ dialog.clip-dialog[open] { display: block; }
   .is-failed, .icon-btn.is-spinning svg { animation: none; }
 }
 
-/* ---- Tag picker: plochý seznam (úprava klipu) ---- */
+/* ---- Tag picker: flat list (clip editing) ---- */
 .tag-flat { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); max-height: 196px; overflow-y: auto; padding: 4px; }
 .tag.tag-flat-opt { height: 26px; font-size: var(--text-caption); transition: transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out), filter 160ms var(--ease-out); }
 .tag.tag-flat-opt.is-active {
@@ -1062,7 +1062,7 @@ dialog.clip-dialog[open] { display: block; }
 .tag-create-chip strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text); }
 .tag-create-chip.is-active { height: 32px; padding: 0 14px; font-size: var(--text-label); border-style: solid; border-color: var(--color-select-border); background: var(--color-primary-soft); color: var(--color-text); }
 
-/* ---- Úprava klipu: pokročilé ---- */
+/* ---- Clip editing: advanced ---- */
 .edit-vis { margin-top: var(--space-2); padding-top: var(--space-4); border-top: 1px solid var(--color-border); }
 .edit-advanced { border-top: 1px solid var(--color-border); padding-top: var(--space-3); }
 .edit-advanced summary {
@@ -1079,7 +1079,7 @@ dialog.clip-dialog[open] { display: block; }
 .edit-advanced[open] .edit-advanced-body { animation: fade-up 220ms var(--ease-out); }
 .edit-advanced .thumb-edit .file-thumb { width: 120px; }
 
-/* ---- Výběr snímku pro náhled ---- */
+/* ---- Picking a frame for the thumbnail ---- */
 .frame-picker { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface); animation: fade-up 220ms var(--ease-out); }
 .frame-canvas-wrap { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: var(--radius-md); overflow: hidden; }
 .frame-canvas-wrap canvas { width: 100%; height: 100%; object-fit: contain; display: block; }
@@ -1092,13 +1092,13 @@ dialog.clip-dialog[open] { display: block; }
 .frame-scrub { display: flex; align-items: center; gap: var(--space-3); }
 .frame-scrub .frame-range { flex: 1; min-width: 0; width: auto; }
 .frame-time { flex: none; min-width: 7ch; text-align: right; font-size: var(--text-small); color: var(--color-text-secondary); }
-/* Tlačítka se v úzkém panelu zalomí místo přetečení; hlavní akce zůstávají vpravo */
+/* In a narrow panel the buttons wrap instead of overflowing; main actions stay on the right */
 .frame-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
 .frame-row .spacer { flex: 1; }
 .frame-row .btn { flex: none; }
 
-/* ---- HUD se zkratkami (mimo panel přehrávače, dole na obrazovce) ---- */
-/* vycentrovat, dole nechat místo pro HUD se zkratkami */
+/* ---- HUD with shortcuts (outside the player panel, at the bottom of the screen) ---- */
+/* center it, leave space at the bottom for the shortcuts HUD */
 dialog.player.clip-dialog { max-height: calc(100vh - 136px); margin: auto; }
 dialog.player .clip-layout { max-height: calc(100vh - 138px); }
 dialog.player .clip-media .cp-stage { max-height: calc(100vh - 318px); }
@@ -1111,7 +1111,7 @@ dialog.player .clip-media .cp-stage { max-height: calc(100vh - 318px); }
   animation: hud-in 420ms 220ms var(--ease-out) backwards;
 }
 .kbd-hud > span { display: inline-flex; align-items: center; gap: 4px; }
-/* Activity: při pseudo celé obrazovce HUD schovat (skutečný fullscreen ho schová sám) */
+/* Activity: hide the HUD in pseudo fullscreen (real fullscreen hides it by itself) */
 dialog.player:has(.clip-layout.is-pfs) .kbd-hud { display: none; }
 dialog.is-closing .kbd-hud { opacity: 0; transition: opacity 120ms var(--ease-in); }
 @keyframes hud-in { from { opacity: 0; transform: translate(-50%, 10px); } }
@@ -1122,7 +1122,7 @@ dialog.is-closing .kbd-hud { opacity: 0; transition: opacity 120ms var(--ease-in
   dialog.player .clip-media .cp-stage { max-height: calc(100vh - 220px); }
 }
 
-/* ---- Nahrávání: více klipů = svislé taby vlevo ---- */
+/* ---- Upload: more clips = vertical tabs on the left ---- */
 dialog.upload-dialog { width: min(880px, calc(100% - 32px)); transition: width 320ms var(--ease-out); }
 dialog.upload-dialog.is-multi { width: min(1180px, calc(100% - 32px)); }
 .up-layout {
@@ -1155,7 +1155,7 @@ dialog:not(.is-multi) .up-tabs { border-right-width: 0; }
 .up-tab-name { font-size: var(--text-small); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .up-tab-status { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-caption); color: var(--bar); font-variant-numeric: tabular-nums; }
 .up-tab[data-state="queued"] .up-tab-status { color: var(--color-text-muted); }
-/* spodní linka tabu = průběh */
+/* bottom line of the tab = progress */
 .up-tab::after, .up-tab::before {
   content: ""; position: absolute; left: 12px; bottom: 6px; height: 3px; border-radius: var(--radius-full);
 }
@@ -1181,7 +1181,7 @@ dialog:not(.is-multi) .up-tabs { border-right-width: 0; }
 .progress[data-state="uploading"] > span, .progress[data-state="saving"] > span { background: var(--color-info); }
 .up-foot-summary { margin-right: auto; }
 .modal-foot .spacer { flex: 1; }
-/* Ikona nahrávání nad profilem v postranním panelu (jen když něco běží / čeká) */
+/* Upload icon above the profile in the sidebar (only when something is running / waiting) */
 .upload-pill {
   position: relative; display: flex; align-items: center; gap: var(--space-3);
   width: 100%; margin-top: auto; margin-bottom: var(--space-2); padding: var(--space-2) var(--space-3);
@@ -1217,17 +1217,17 @@ dialog:not(.is-multi) .up-tabs { border-right-width: 0; }
   .up-tab { width: 180px; flex: none; }
 }
 
-/* ---- Přehrávač na dotykových zařízeních ---- */
+/* ---- Player on touch devices ---- */
 @media (pointer: coarse) {
   .cp-timeline { height: 40px; }
   .cp-thumb { transform: scale(1); }
   .cp-btn { width: 44px; height: 44px; }
   .cp-handle { width: 20px; height: 34px; margin: -17px 0 0 -10px; }
   .cp-editable .cp-timeline { height: 48px; }
-  /* Hlasitost na telefonu řeší tlačítka telefonu */
+  /* On a phone the volume is handled by the phone's buttons */
   .cp-mute, .cp-volume { display: none; }
 }
-/* Telefon: detail a úprava klipu přes celou obrazovku, video od kraje ke kraji */
+/* Phone: clip detail and editing over the whole screen, video from edge to edge */
 @media (max-width: 600px) {
   dialog.clip-dialog, dialog.player.clip-dialog {
     width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0;
@@ -1238,7 +1238,7 @@ dialog:not(.is-multi) .up-tabs { border-right-width: 0; }
   dialog.clip-dialog .clip-side-actions { padding-bottom: calc(var(--space-5) + env(safe-area-inset-bottom, 0px)); }
 }
 
-/* ---- Mobilní navigace ---- */
+/* ---- Mobile navigation ---- */
 .mobile-nav { display: none; }
 
 /* ---- Tag picker ---- */
@@ -1264,7 +1264,7 @@ dialog:not(.is-multi) .up-tabs { border-right-width: 0; }
 .tag-search > .icon-sm { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--color-text-muted); pointer-events: none; }
 .tag-search .input { padding-left: 36px; }
 
-/* Filtr (Vše / Lidé / Hry …): jeden přepínač se segmenty, široký jen podle obsahu. */
+/* Filter (All / People / Games ...): one switch with segments, only as wide as its content. */
 .seg {
   flex: none; display: inline-flex; flex-wrap: wrap; gap: 2px; max-width: 100%;
   padding: 3px; border: 1px solid var(--color-border); border-radius: var(--radius-md);
@@ -1279,7 +1279,7 @@ dialog:not(.is-multi) .up-tabs { border-right-width: 0; }
   transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
 }
 .seg button:hover { color: var(--color-text); background: var(--color-elevated); }
-/* Vybranou volbu zvýrazňuje posuvný .seg-indicator (viz syncSegIndicator v core.js). */
+/* The selected option is highlighted by the sliding .seg-indicator (see syncSegIndicator in core.js). */
 .seg { position: relative; }
 .seg button { position: relative; z-index: 1; }
 .seg button[aria-pressed="true"], .seg button[aria-pressed="true"]:hover { background: transparent; color: var(--color-text); }
@@ -1315,7 +1315,7 @@ dialog:not(.is-multi) .up-tabs { border-right-width: 0; }
   display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2);
   padding: 10px; min-height: 56px; max-height: 208px; overflow-y: auto;
 }
-/* flex-shrink: 0 → při hodně tazích se štítky nesmáčknou, sloupec se začne rolovat. */
+/* flex-shrink: 0 -> with a lot of tags the badges don't get squished, the column starts scrolling. */
 .tag-col-body > * { max-width: 100%; flex-shrink: 0; }
 .tag-col-empty { color: var(--color-text-muted); font-size: var(--text-small); }
 .tag-group h4 {
@@ -1325,7 +1325,7 @@ dialog:not(.is-multi) .up-tabs { border-right-width: 0; }
 }
 .tag-group h4 .count { font-family: var(--font-mono); font-weight: 500; letter-spacing: 0; margin-left: 4px; }
 .tag-options { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: 4px; }
-/* Volba tagu = stejný barevný štítek jako na kartách; výběr = prstenec + fajfka. */
+/* Tag option = same colored badge as on the cards; selected = ring + checkmark. */
 .tag.tag-option {
   gap: 4px; height: 28px; padding: 0 10px;
   border: 0; cursor: pointer;
@@ -1377,7 +1377,7 @@ dialog:not(.is-multi) .up-tabs { border-right-width: 0; }
 .swatches label:has(input:checked) .icon-xs { opacity: 1; }
 .tag-create-preview { display: flex; align-items: center; gap: var(--space-3); color: var(--color-text-secondary); font-size: var(--text-small); }
 
-/* ---- Přesun klipů do jiného tagu (js/tag-migrate.js) ---- */
+/* ---- Moving clips to another tag (js/tag-migrate.js) ---- */
 #migrate-dialog { width: min(600px, calc(100% - 32px)); }
 #migrate-form-body { display: flex; flex-direction: column; gap: var(--space-4); }
 .migrate-flow { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--space-2); padding: var(--space-2) 0; }
@@ -1395,7 +1395,7 @@ dialog:not(.is-multi) .up-tabs { border-right-width: 0; }
   color: var(--color-text-muted); font-size: var(--text-small);
   transition: border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
 }
-/* Cíl pro přetažení: při tažení tagu se zvýrazní, při najetí ještě víc */
+/* Drop target: gets highlighted while dragging a tag, even more on hover */
 #migrate-dialog.is-dragging .migrate-placeholder { border-color: var(--color-primary-tint); color: var(--color-text-secondary); }
 .migrate-drop.is-over { background: var(--color-primary-soft); box-shadow: inset 0 0 0 2px var(--color-select-border); }
 .migrate-drop.is-over .migrate-placeholder { border-color: var(--color-primary); color: var(--color-text); }
@@ -1417,13 +1417,13 @@ dialog:not(.is-multi) .up-tabs { border-right-width: 0; }
 .check-row { display: flex; align-items: flex-start; gap: var(--space-2); cursor: pointer; font-size: var(--text-small); }
 .check-row input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--color-primary); cursor: pointer; }
 
-/* Patička dialogu tagu: [Smazat]  …  [Zrušit] [Uložit], pod tím nápověda ke zkratkám */
+/* Tag dialog footer: [Delete]  ...  [Cancel] [Save], shortcut hint below */
 .tag-dlg-foot { align-items: center; }
 .tag-dlg-foot .kbd-hints { flex-basis: 100%; justify-content: flex-end; margin: 0; }
 
-/* ---- Propojení tagu s Discordem (dialog tagu, js/tag-links.js) ---- */
-/* Dialog tagu má pevnou výšku: při přepínání kategorií se nemění velikost,
-   co se nevejde, roluje uvnitř. */
+/* ---- Linking a tag with Discord (tag dialog, js/tag-links.js) ---- */
+/* The tag dialog has a fixed height: the size doesn't change when switching categories,
+   what doesn't fit scrolls inside. */
 #tag-dialog { width: min(560px, calc(100% - 32px)); }
 #tag-dialog[open] { height: min(820px, calc(100dvh - 32px)); }
 #tag-form-body { flex: 1; }
@@ -1435,7 +1435,7 @@ dialog:not(.is-multi) .up-tabs { border-right-width: 0; }
 .tag-links-body > .hint { margin: 0; }
 .link-loading { display: flex; align-items: center; gap: var(--space-2); margin: 0; }
 
-/* Vybraný člověk / hra */
+/* Selected person / game */
 .link-card {
   display: flex; align-items: center; gap: var(--space-3); min-width: 0;
   padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
@@ -1450,7 +1450,7 @@ dialog:not(.is-multi) .up-tabs { border-right-width: 0; }
 .avatar-md { width: 32px; height: 32px; font-size: var(--text-caption); }
 .link-card .avatar { width: 40px; height: 40px; }
 
-/* Vyhledávání: pole s lupou a pod ním seznam výsledků v jednom rámečku */
+/* Search: input with a magnifier and the result list below it in one frame */
 .link-search {
   display: flex; flex-direction: column;
   border: 1px solid var(--color-border-hover); border-radius: var(--radius-lg);
@@ -1496,7 +1496,7 @@ dialog:not(.is-multi) .up-tabs { border-right-width: 0; }
 
 
 /* ==========================================================================
-   Sdílený klip (?s=<token>)
+   Shared clip (?s=<token>)
    ========================================================================== */
 .share-page { min-height: 100%; display: flex; flex-direction: column; }
 .share-top {
@@ -1548,7 +1548,7 @@ dialog:not(.is-multi) .up-tabs { border-right-width: 0; }
 .share-skel-line { height: 18px; }
 
 /* ==========================================================================
-   Responzivita
+   Responsive
    ========================================================================== */
 @media (min-width: 1600px) {
   :root { --content-padding: 32px; }
@@ -1591,12 +1591,12 @@ dialog:not(.is-multi) .up-tabs { border-right-width: 0; }
     transition-duration: 1ms !important;
   }
   .clip-thumb:hover img { transform: none; }
-  /* Drobná zpětná vazba zůstává i při „omezit pohyb“: malé tlačítko a fajfka, žádné velké pohyby. */
+  /* Small feedback stays even with "reduce motion": the small button and checkmark, no big moves. */
   .btn.is-copied, .icon-btn.is-copied { animation-duration: 460ms !important; }
   .draw-check { animation-duration: 380ms !important; }
 }
 
-/* ---- Nabídka „Přidat na plochu“ (telefon) ---- */
+/* ---- "Add to home screen" offer (phone) ---- */
 .install-banner {
   position: fixed; z-index: 90; left: var(--space-3); right: var(--space-3);
   bottom: calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
@@ -1619,7 +1619,7 @@ body.has-upload-pill .install-banner { bottom: calc(96px + env(safe-area-inset-b
 @media (max-width: 380px) { .install-icon { display: none; } }
 
 /* ==========================================================================
-   Lidé (#people) a profil člena
+   People (#people) and member profile
    ========================================================================== */
 .people-head-actions { display: flex; align-items: center; gap: var(--space-2); }
 .people-ban-toggle[aria-pressed="true"] { background: var(--color-error-bg); color: var(--color-error); }
@@ -1643,11 +1643,11 @@ a.person-row:hover { border-color: var(--color-border-hover); }
 .person-row.is-pending { border-style: dashed; background: transparent; }
 .person-row.is-pending .person-name { font-weight: 500; color: var(--color-text-secondary); }
 .person-row.is-pending .avatar { opacity: .6; }
-/* Odvolání pozvánky (admin): křížek jen při najetí nebo fokusu a přes konec textu,
-   aby skrytý nezabíral místo. Na dotykových zařízeních je vidět vždy a má své místo. */
+/* Cancelling an invite (admin): the cross only shows on hover or focus and over the end of the text,
+   so it doesn't take up space when hidden. On touch devices it's always visible and has its own space. */
 .person-row.is-pending { position: relative; }
 .person-revoke {
-  /* svisle na střed přes margin, ne transform: ten při stisku přepíše scale z .icon-btn:active */
+  /* centered vertically with margin, not transform: on press that gets overwritten by scale from .icon-btn:active */
   position: absolute; top: 0; bottom: 0; margin-block: auto; right: var(--space-2);
   width: 32px; height: 32px; border-radius: var(--radius-full);
   background: var(--color-bg); box-shadow: -12px 0 12px var(--color-bg);
@@ -1659,7 +1659,7 @@ a.person-row:hover { border-color: var(--color-border-hover); }
 @media (hover: none) {
   .person-revoke { position: static; margin-block: 0; flex: none; width: 40px; height: 40px; margin-right: calc(-1 * var(--space-2)); box-shadow: none; background: transparent; opacity: 1; pointer-events: auto; }
 }
-/* Právě přidaný člen: krátce zvýrazněný, pak pozvolna splyne */
+/* Just added member: highlighted for a moment, then slowly blends in */
 .person-row.is-new { animation: person-new 1600ms var(--ease-out); }
 @keyframes person-new { from { border-color: var(--color-cta); background: var(--color-cta-hover-bg); } }
 .person-row.skeleton { border-color: transparent; }
@@ -1681,7 +1681,7 @@ a.person-row:hover { border-color: var(--color-border-hover); }
 .person-head .hint { margin-top: 2px; }
 @media (prefers-reduced-motion: reduce) { .person-row.is-new { animation: none; } }
 
-/* Nahrávání: sbalené nepovinné sekce (ořez, tagy/popis/náhled) */
+/* Upload: folded optional sections (trim, tags/description/thumbnail) */
 .up-more summary { cursor: pointer; }
 .up-player { display: flex; flex-direction: column; gap: var(--space-2); }
 .up-player .trim { border: 1px solid var(--color-border); }
@@ -1690,7 +1690,7 @@ a.person-row:hover { border-color: var(--color-border-hover); }
 .up-trim-hint { min-height: 1.4em; }
 .up-status-top { display: flex; align-items: center; gap: var(--space-3); }
 .up-status-top .file-info { flex: 1; min-width: 0; }
-/* Průběh: jeden pruh, každá část videa je v něm jeden segment */
+/* Progress: one bar, every part of the video is one segment in it */
 .up-bar { position: relative; height: 10px; }
 .up-bar.has-parts { background: transparent; overflow: visible; }
 .up-bar .bar-fill { position: absolute; inset: 0 auto 0 0; }
@@ -1732,14 +1732,14 @@ a.person-row:hover { border-color: var(--color-border-hover); }
 .cp-speed.is-changed { border-color: var(--color-select-border); background: var(--color-primary-soft); color: var(--color-text); }
 @media (max-width: 480px) { .cp-speed-box .cp-pop { width: 196px; } }
 
-/* Tagy při hledání: čím přesnější shoda, tím větší štítek */
+/* Tags while searching: the closer the match, the bigger the badge */
 .tag.tag[data-rel] { transition: height 160ms var(--ease-out), font-size 160ms var(--ease-out), padding 160ms var(--ease-out); }
 .tag.tag[data-rel="0"] { height: 40px; padding: 0 18px; font-size: var(--text-h4); font-weight: 700; }
 .tag.tag[data-rel="1"] { height: 35px; padding: 0 15px; font-size: var(--text-body); font-weight: 600; }
 .tag.tag[data-rel="2"] { height: 30px; padding: 0 12px; font-size: var(--text-small); }
 .tag.tag[data-rel="3"] { height: 26px; font-size: var(--text-caption); opacity: .9; }
 
-/* Dialog tagu: kategorie je hlavní volba, barva jen doplněk */
+/* Tag dialog: the category is the main choice, the color is just an extra */
 .cat-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
 .cat-card {
   display: flex; flex-direction: column; gap: 2px; padding: var(--space-3) var(--space-4);
@@ -1760,15 +1760,15 @@ a.person-row:hover { border-color: var(--color-border-hover); }
 @keyframes pill-land { 0% { transform: scale(.9); box-shadow: 0 0 0 0 var(--color-info); } 40% { transform: scale(1.04); } 100% { transform: scale(1); box-shadow: 0 0 0 14px transparent; } }
 @media (prefers-reduced-motion: reduce) { .upload-pill.is-landing { animation: none; } }
 
-/* Oslava po nahrání (js/celebrate.js) */
+/* Celebration after an upload (js/celebrate.js) */
 .celebrate-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; margin: 0; padding: 0; border: 0; background: transparent; overflow: visible; pointer-events: none; z-index: 2147483000; }
 
-/* ---- Auto-tagging v okně nahrávání (js/upload.js) ---- */
+/* ---- Auto-tagging in the upload window (js/upload.js) ---- */
 .field-label-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
 .field-label-row > label { font-size: var(--text-label); font-weight: 600; }
-/* ---- Auto-tagging: tlačítko v liště výběru tagů ----
-   Obyčejné sekundární tlačítko s pevným textem, takže se lišta při najetí
-   nepřeskládá. Výsledek i chyba jsou v řádku pod lištou. */
+/* ---- Auto-tagging: button in the tag picker bar ----
+   Normal secondary button with a fixed text, so the bar doesn't rearrange
+   on hover. The result and errors are in the row below the bar. */
 .autotag-status { display: flex; align-items: flex-start; gap: var(--space-2); margin: 0; font-size: var(--text-small); color: var(--color-warning); }
 .autotag-status.is-ok { color: var(--color-text-secondary); }
 .autotag-status.is-ok .icon-sm { color: var(--color-success); }
@@ -1778,14 +1778,14 @@ a.person-row:hover { border-color: var(--color-border-hover); }
 /* ==========================================================================
    Multi-POV (multipov.js)
    ========================================================================== */
-/* Štítek „3 POV“ v rohu náhledu karty */
+/* "3 POV" badge in the corner of the card thumbnail */
 .badge-pov { top: var(--space-2); bottom: auto; left: var(--space-2); font-weight: 600; backdrop-filter: blur(4px); }
-/* Štítek POV je vidět pořád, ne jen při najetí myší (jako délka a „Soukromý“). */
+/* The POV badge is always visible, not only on hover (like the length and "Private"). */
 @media (hover: hover) and (pointer: fine) { .clip-card .badge.badge-pov { opacity: 1; } }
 
-/* Přehrávač: čára s textem (kandidáti) a tlačítko Multi-POV */
+/* Player: line with text (candidates) and the Multi-POV button */
 .player-mp[hidden] { display: none; }
-/* Když je v přehrávači cokoliv k multiclipu, bez čáry nad tlačítky (jinak dvě čáry nad sebou). */
+/* When the player has anything about the multiclip, no line above the buttons (otherwise two lines on top of each other). */
 .clip-side-actions:has(> .player-mp:not([hidden])) { border-top-color: transparent; }
 .divider-link {
   all: unset; box-sizing: border-box; cursor: pointer;
@@ -1812,14 +1812,14 @@ a.person-row:hover { border-color: var(--color-border-hover); }
 .mp-btn-txt strong { font-size: var(--text-small); color: var(--color-text); }
 .mp-btn-txt span { font-size: var(--text-caption); color: var(--color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mp-new { flex: none; padding: 1px 7px; border-radius: var(--radius-full); background: var(--color-focus); color: #141413; font-size: 11px; font-weight: 700; }
-/* Profilovky lidí v tlačítku: přes sebe, při najetí se rozestoupí */
+/* Avatars of people in the button: on top of each other, they spread out on hover */
 .mp-avatars { margin-left: auto; display: flex; flex: none; padding-right: 2px; }
 .mp-avatars .avatar { width: 30px; height: 30px; font-size: 12px; box-shadow: 0 0 0 2px var(--color-surface); transition: margin var(--motion-normal); }
 .mp-avatars .avatar + .avatar { margin-left: -10px; }
 .mp-btn:hover .mp-avatars .avatar + .avatar { margin-left: 2px; }
 @media (prefers-reduced-motion: reduce) { .mp-avatars .avatar { transition: none; } }
 
-/* Dialogy multi-POV a editoru */
+/* Multi-POV and editor dialogs */
 dialog.mp-dialog {
   width: min(1600px, calc(100% - 32px)); max-height: calc(100vh - 32px);
   padding: 0; overflow: hidden;
@@ -1838,7 +1838,7 @@ dialog.mp-dialog::backdrop { background: rgba(8, 8, 12, .8); }
 .mp-keys .kbd { font-size: 10px; }
 .mp-time { font-family: var(--font-mono); font-size: var(--text-small); color: var(--color-text-secondary); min-width: 110px; }
 
-/* Dlaždice s videem */
+/* Video tile */
 .mp-tile { position: relative; background: #000; overflow: hidden; outline: 2px solid transparent; outline-offset: -2px; transition: outline-color var(--motion-fast); cursor: pointer; }
 .mp-tile video { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; }
 .mp-tile.is-round { border-radius: var(--radius-md); }
@@ -1846,7 +1846,6 @@ dialog.mp-dialog::backdrop { background: rgba(8, 8, 12, .8); }
 .mp-tile.is-audio.is-manual { outline-width: 3px; outline-offset: -3px; box-shadow: 0 0 18px rgba(239, 229, 33, .35); }
 .mp-tile:not(.is-audio):hover { outline-color: rgba(255, 255, 255, .25); }
 .mp-tile.is-sel:not(.is-audio) { outline-color: var(--color-select-border); }
-.mp-tile.is-excluded { opacity: .35; }
 .mp-ph { position: absolute; inset: 0; display: none; place-items: center; padding: var(--space-4); text-align: center; background: #0b0b10; color: rgba(255, 255, 255, .6); font-size: var(--text-small); font-weight: 600; pointer-events: none; }
 .mp-tile.is-out .mp-ph { display: grid; }
 .mp-pin { position: absolute; right: 8px; top: 8px; display: none; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--color-accent); color: #141413; box-shadow: 0 2px 8px rgba(0, 0, 0, .5); }
@@ -1860,8 +1859,12 @@ dialog.mp-dialog::backdrop { background: rgba(8, 8, 12, .8); }
 }
 .mp-title span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mp-title:hover, .mp-title:focus-visible { background: rgba(0, 0, 0, .85); text-decoration: underline; }
-.mp-tile:hover .mp-title, .mp-title:focus-visible { opacity: 1; transform: none; }
-/* Zvětšit / zmenšit: tlačítko vpravo dole, jen při najetí (klik na video = zvuk) */
+.mp-tile:hover .mp-title, .mp-title:focus-visible, .mp-title.is-shown { opacity: 1; transform: none; }
+/* Editor: the author and title are always visible, with a stripe in the color of the clip's bar */
+.mp-title.is-shown { text-decoration: none; box-shadow: 0 0 0 1.5px var(--c); }
+.mp-title.is-shown .avatar { flex: none; }
+a.mp-title.is-shown:hover { text-decoration: underline; }
+/* Enlarge / shrink: button at the bottom right, only on hover (clicking the video = audio) */
 .mp-zoom {
   position: absolute; right: 8px; bottom: 8px; display: grid; place-items: center; width: 34px; height: 34px;
   border: 0; border-radius: var(--radius-md); background: rgba(0, 0, 0, .65); color: #fff; cursor: pointer;
@@ -1871,45 +1874,84 @@ dialog.mp-dialog::backdrop { background: rgba(8, 8, 12, .8); }
 .mp-zoom:focus-visible { opacity: 1; outline: 1.5px dashed var(--color-focus); outline-offset: 2px; }
 .mp-tile:hover .mp-zoom, .mp-tile.is-big .mp-zoom { opacity: 1; }
 .mp-tile.is-big:not(:hover) .mp-zoom { opacity: .55; }
-/* Zvětšený klip: velký vlevo, ostatní ve sloupci vpravo */
+/* Enlarged clip: big on the left, the others in a column on the right */
 .mp-body.is-zoom { display: grid; grid-template-columns: minmax(0, 1fr) minmax(160px, 22%); grid-template-rows: repeat(var(--side-n, 1), minmax(0, 1fr)); grid-auto-flow: column; align-content: stretch; }
 .mp-body.is-zoom .mp-tile { width: auto; grid-column: 2; align-self: center; }
 .mp-body.is-zoom .mp-tile.is-big { grid-column: 1; grid-row: 1 / -1; align-self: stretch; display: grid; place-items: center; }
 .mp-body.is-zoom .mp-tile.is-big video { width: 100%; height: 100%; aspect-ratio: auto; }
 
-/* Multi-POV: mřížka, osa, rychlost */
+/* Multi-POV: grid, timeline, speed */
 .mp-body { position: relative; flex: 1; min-height: 300px; height: calc(100vh - 230px); background: #000; display: flex; flex-wrap: wrap; justify-content: center; align-content: center; gap: 4px; padding: 4px; overflow: hidden; }
 .mp-body .mp-tile { width: var(--tile-w, 100%); }
-.mp-body:fullscreen { height: 100vh; }
+.mp-screen { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--color-elevated); }
+/* Fullscreen: controls over the videos like in the normal player, they slide down when idle */
+.mp-screen.is-fs { position: relative; width: 100%; height: 100%; background: #000; }
+.mp-screen.is-pfs { position: fixed; inset: 0; z-index: 10; }
+.mp-screen.is-fs .mp-body { height: 100%; min-height: 0; }
+.mp-screen.is-fs .mp-transport {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; border-top: 0; color: #fff;
+  padding: 36px max(var(--space-4), env(safe-area-inset-right)) calc(var(--space-3) + env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-left));
+  background: linear-gradient(to top, rgba(0, 0, 0, .78), transparent);
+  transition: opacity 250ms var(--ease-out), transform 250ms var(--ease-out);
+}
+.mp-screen.is-fs .mp-axis { opacity: .85; }
+.mp-screen.is-fs .mp-axis:hover, .mp-screen.is-fs .mp-axis:focus-visible { opacity: 1; }
+.mp-screen.is-fs .mp-zoom { bottom: auto; top: 8px; } /* at the bottom it would be under the controls */
+.mp-screen.is-fs.is-idle { cursor: none; }
+.mp-screen.is-fs.is-idle .mp-transport { opacity: 0; transform: translateY(100%); pointer-events: none; }
+.mp-screen.is-fs.is-idle .mp-zoom { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .mp-screen.is-fs .mp-transport { transition: opacity 150ms linear; } .mp-screen.is-fs.is-idle .mp-transport { transform: none; } }
 .mp-body:focus { outline: none; }
 .mp-transport { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--color-border); }
 .mp-axis { position: relative; flex: 1 1 240px; height: 20px; border-radius: 6px; background: rgba(255, 255, 255, .05); cursor: pointer; user-select: none; touch-action: none; overflow: hidden; }
 .mp-axis:focus-visible { outline: 1.5px dashed var(--color-focus); outline-offset: 3px; }
 .mp-seg { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; padding: 0 6px; overflow: hidden; background: var(--c); color: #141413; font-size: 11px; font-weight: 600; white-space: nowrap; box-shadow: inset -1px 0 0 rgba(0, 0, 0, .35); }
 .mp-seg span { overflow: hidden; text-overflow: ellipsis; }
+.mp-gap { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .14) 0 2px, transparent 2px 7px); }
 .mp-playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; border-radius: 1px; pointer-events: none; box-shadow: 0 0 6px rgba(255, 255, 255, .6); }
-.mp-speed { display: flex; gap: 2px; }
+.mp-transport .mp-time { min-width: 0; font-size: var(--text-caption); }
+.mp-speed-box { position: relative; display: inline-flex; }
+.mp-speed-btn { min-width: 48px; justify-content: center; font-family: var(--font-mono); }
+.mp-speed-btn.is-changed { border-color: var(--color-select-border); background: var(--color-primary-soft); color: var(--color-text); }
+.mp-volume { width: 80px; accent-color: var(--color-primary); }
+.mp-speed { position: absolute; bottom: calc(100% + 8px); right: 0; z-index: 5; display: flex; gap: 2px; padding: 6px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-elevated); box-shadow: 0 8px 24px rgba(0, 0, 0, .5); }
+.mp-speed[hidden] { display: none; }
 .mp-speed button { height: 28px; min-width: 40px; border: 1px solid var(--color-border); border-radius: 6px; background: transparent; color: var(--color-text-secondary); font: 500 11px var(--font-mono); cursor: pointer; }
 .mp-speed button[aria-pressed="true"] { border-color: var(--color-accent); color: var(--color-accent); }
 
-/* Editor: srovnání času a zvuk */
+/* Editor: time alignment and audio */
 .mp-edit-scroll { flex: 1; min-height: 0; overflow-y: auto; }
 .mp-al-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-3); padding: var(--space-4) var(--space-4) var(--space-2); }
 .mp-al-tiles .mp-tile { max-height: 30vh; }
+/* 5 and more clips: the compared pair is big, the others small next to it */
+.mp-al-tiles.is-many { grid-template-columns: repeat(9, minmax(0, 1fr)); grid-auto-flow: dense; gap: var(--space-2); }
+.mp-al-tiles.is-many .mp-tile { max-height: none; }
+.mp-al-tiles.is-many .mp-tile.is-large { grid-column: span 3; grid-row: span 3; }
+.mp-al-tiles.is-many .mp-tile:not(.is-large) .mp-title { left: 4px; top: 4px; max-width: calc(100% - 8px); padding: 2px; font-size: 11px; }
+.mp-al-tiles.is-many .mp-tile:not(.is-large) .mp-title .icon-xs { display: none; }
+@media (max-width: 1100px) { .mp-al-tiles.is-many { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 .mp-al-ruler { position: relative; height: 22px; margin-left: calc(var(--space-4) + 250px + var(--space-4)); margin-right: var(--space-4); font-family: var(--font-mono); font-size: 10px; color: var(--color-text-muted); cursor: pointer; touch-action: none; }
 .mp-al-ruler span { position: absolute; top: 4px; transform: translateX(-50%); pointer-events: none; }
 .mp-al-rows { position: relative; display: grid; gap: var(--space-2); padding: 0 var(--space-4) var(--space-3); }
 .mp-row { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: var(--space-4); align-items: center; }
 .mp-label { position: relative; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 4px 0 8px; font-size: var(--text-small); color: var(--color-text-secondary); border-radius: var(--radius-md); min-width: 0; }
 .mp-row.is-sel .mp-label { background: var(--color-surface); color: var(--color-text); }
-.mp-inc { display: grid; place-items: center; flex: none; }
-.mp-inc input { accent-color: var(--color-primary); width: 16px; height: 16px; }
-.mp-who { display: flex; align-items: center; gap: 6px; font-weight: 600; min-width: 0; }
+.mp-label > .avatar { flex: none; }
+.mp-who { display: grid; font-weight: 600; min-width: 0; line-height: 1.3; }
+/* Second line: clip title, or how the audio alignment ended */
+.mp-sub { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 11px; font-weight: 500; color: var(--color-text-muted); }
+.mp-sub span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mp-sub .icon-xs { width: 12px; height: 12px; flex: none; }
+.mp-sub.is-ok { color: var(--color-success); }
+.mp-sub.is-miss { color: var(--color-warning, var(--color-error)); }
+.mp-row.is-miss .mp-bar { box-shadow: inset 0 0 0 2px var(--color-warning, var(--color-error)); }
+.mp-head-note { color: var(--color-text-muted); font-size: var(--text-small); }
+.mp-head-note:empty { display: none; }
 .mp-who-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mp-off { font-family: var(--font-mono); font-size: 11px; white-space: nowrap; margin-left: auto; color: var(--color-text-muted); }
 .mp-dismiss { width: 28px; height: 28px; flex: none; }
 .mp-dismiss:hover { color: var(--color-error); }
-/* Hlasitost: jen při najetí myší / fokusu (místo posunu) */
+/* Volume: only on hover / focus (instead of the offset) */
 .mp-vol { position: absolute; inset: 0 36px 0 auto; display: flex; align-items: center; gap: 6px; padding-left: 8px; background: var(--color-surface); opacity: 0; pointer-events: none; transition: opacity var(--motion-fast); }
 .mp-label:not(:has(.mp-dismiss)) .mp-vol { right: 4px; }
 .mp-row:hover .mp-vol, .mp-vol:focus-within { opacity: 1; pointer-events: auto; }
@@ -1918,7 +1960,7 @@ dialog.mp-dialog::backdrop { background: rgba(8, 8, 12, .8); }
 .mp-track { position: relative; height: 44px; border-radius: var(--radius-md); background: rgba(255, 255, 255, .03); touch-action: none; }
 .mp-bar {
   position: absolute; top: 4px; bottom: 4px; border-radius: 8px; cursor: grab; touch-action: none;
-  /* Video běží po celé délce pruhu → pruh je v barvě klipu (tlumeně), ne šedý. */
+  /* The video runs along the whole bar -> the bar is in the clip's color (muted), not gray. */
   background: color-mix(in srgb, var(--c) 32%, #222226);
   display: flex; align-items: center; padding: 0 10px; color: #fff; font-size: var(--text-caption); font-weight: 600; overflow: hidden; white-space: nowrap;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .15);
@@ -1929,7 +1971,7 @@ dialog.mp-dialog::backdrop { background: rgba(8, 8, 12, .8); }
 .mp-grip { position: relative; flex: none; width: 14px; height: 14px; margin: 0 4px 0 -4px; opacity: .7; pointer-events: none; }
 .mp-bar-text { position: relative; pointer-events: none; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 2px rgba(0, 0, 0, .6); }
 .mp-aud { position: absolute; inset: 0; pointer-events: none; }
-/* Slyšitelná část: plná barva, reproduktor na začátku a světlá linka na začátku úseku */
+/* The part you can hear: full color, speaker at the start and a light line at the start of the segment */
 .mp-aud span { position: absolute; top: 0; bottom: 0; display: flex; align-items: flex-start; padding: 3px 0 0 3px; background: var(--c); box-shadow: inset 2px 0 0 rgba(255, 255, 255, .85); overflow: hidden; }
 .mp-aud .mp-aud-ico { width: 12px; height: 12px; color: #141413; flex: none; }
 .mp-wave { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; transition: opacity 400ms; }
@@ -1939,7 +1981,7 @@ dialog.mp-dialog::backdrop { background: rgba(8, 8, 12, .8); }
 .mp-cuts { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
 .mp-cut-line { position: absolute; width: 0; border-left: 2px solid var(--color-accent); margin-left: -1px; }
 .mp-cut-line.is-auto { border-left-style: dashed; opacity: .6; }
-/* Úchyt přepnutí zvuku: klik = smazat (při najetí bílé ✕ na žlutém kolečku), tažení = posun */
+/* Audio switch handle: click = delete (white ✕ on a yellow circle on hover), drag = move */
 .mp-cut-handle { position: absolute; display: grid; place-items: center; width: 26px; height: 26px; transform: translate(-50%, -50%); pointer-events: auto; cursor: pointer; touch-action: none; border-radius: 50%; }
 .mp-cut-handle.is-dragging { cursor: ew-resize; }
 .mp-cut-handle:focus-visible { outline: 1.5px dashed var(--color-focus); outline-offset: 2px; }
@@ -1950,7 +1992,7 @@ dialog.mp-dialog::backdrop { background: rgba(8, 8, 12, .8); }
 .mp-cut-handle:hover:not(.is-dragging) .mp-cut-del, .mp-cut-handle:focus-visible .mp-cut-del { display: grid; }
 .mp-al-head { position: absolute; top: 0; bottom: var(--space-3); width: 2px; margin-left: -1px; background: #fff; pointer-events: none; box-shadow: 0 0 6px rgba(255, 255, 255, .6); z-index: 2; }
 
-/* Přidat jiný klip + skrytí kandidáti */
+/* Add another clip + hidden candidates */
 .mp-al-extra { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-3) var(--space-6); padding: 0 var(--space-4) var(--space-4); }
 .mp-add { position: relative; display: flex; align-items: center; gap: var(--space-2); width: 100%; height: 40px; flex: none; padding: 0 var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-text-muted); }
 .mp-add:focus-within { border-color: var(--color-border-hover); }
@@ -1971,6 +2013,14 @@ dialog.mp-dialog::backdrop { background: rgba(8, 8, 12, .8); }
 .mp-hidden summary { cursor: pointer; line-height: 36px; }
 .mp-hidden summary:hover { color: var(--color-text); }
 .mp-hidden-list { display: grid; gap: 4px; padding-top: 4px; }
+.mp-more { flex: 1 1 100%; }
+.mp-more .mp-hidden-list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: var(--space-2) var(--space-6); }
+.mp-more-row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.mp-more-row img { width: 72px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 4px; background: #000; flex: none; }
+.mp-more-row .mp-add-txt { flex: 1; white-space: nowrap; }
+.mp-more-row .mp-add-txt span { overflow: hidden; text-overflow: ellipsis; }
+.mp-more-row .btn { flex: none; }
+.mp-links { display: grid; }
 .mp-hidden-row { display: flex; align-items: center; gap: var(--space-2); }
 .mp-hidden-txt { display: flex; gap: 6px; min-width: 0; }
 .mp-hidden-txt strong { color: var(--color-text-secondary); }
@@ -1978,7 +2028,7 @@ dialog.mp-dialog::backdrop { background: rgba(8, 8, 12, .8); }
 
 .mp-al-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--color-border); }
 #mp-al-auto:disabled { opacity: 1; color: var(--color-text-muted); cursor: progress; }
-/* Průběh stahování jako výplň tlačítka */
+/* Download progress as the button's fill */
 #mp-al-auto.is-loading { background-image: linear-gradient(90deg, color-mix(in srgb, var(--color-primary) 35%, transparent) var(--p, 0%), transparent var(--p, 0%)); }
 #mp-al-auto .mp-prog { font-family: var(--font-mono); font-size: 11px; }
 #mp-al-auto.is-done { color: var(--color-success); border-color: var(--color-success); }
@@ -1986,7 +2036,7 @@ dialog.mp-dialog::backdrop { background: rgba(8, 8, 12, .8); }
 .mp-al-warn[hidden] { display: none; }
 .toast .toast-action { margin-left: var(--space-2); height: 28px; color: var(--color-text); }
 
-/* Oprava času klipnutí: „staré → nové“ */
+/* Fixing the clip time: "old -> new" */
 .mp-fix-lead { color: var(--color-text-secondary); font-size: var(--text-small); }
 .mp-fix-list { display: grid; gap: var(--space-2); }
 .mp-fix-row { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; cursor: pointer; }
@@ -2004,11 +2054,15 @@ dialog.mp-dialog::backdrop { background: rgba(8, 8, 12, .8); }
   .mp-keys { display: none; }
   .mp-vol { position: static; opacity: 1; pointer-events: auto; background: none; margin-left: auto; }
   .mp-vol input { width: 60px; }
+  .mp-volume { display: none; }
+  .mp-head-note { display: none; }
+  .mp-al-tiles.is-many { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .mp-al-tiles.is-many .mp-tile.is-large { grid-column: span 2; grid-row: span 2; }
   .mp-off { margin-left: 0; }
 }
 
 /* ==========================================================================
-   Hledání (#search): pole s našeptávačem, pilulky filtrů, panel Filtry
+   Search (#search): input with suggestions, filter pills, Filters panel
    ========================================================================== */
 .ms-head { position: relative; z-index: 20; }
 .ms-box {
@@ -2028,7 +2082,7 @@ dialog.mp-dialog::backdrop { background: rgba(8, 8, 12, .8); }
 .ms-box input::-webkit-search-cancel-button { display: none; }
 .ms-box-clear { width: 36px; height: 36px; }
 
-/* Našeptávač */
+/* Suggestions */
 .ms-sugg {
   position: absolute; top: calc(100% + 6px); left: 0; width: min(640px, 100%);
   max-height: min(460px, 65vh); overflow: auto; padding: 6px;
@@ -2065,7 +2119,7 @@ dialog.mp-dialog::backdrop { background: rgba(8, 8, 12, .8); }
 }
 @media (hover: none) { .ms-sugg-foot, .ms-opt-key { display: none; } }
 
-/* Lišta: řazení · pilulky · Vymazat vše · Filtry */
+/* Bar: sorting, pills, Clear all, Filters */
 .ms-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-3) 0 var(--space-2); }
 .ms-sort .input.select { height: 36px; min-height: 36px; border-radius: var(--radius-full); font-size: var(--text-small); font-weight: 500; }
 .ms-chips { display: contents; }
@@ -2076,13 +2130,13 @@ dialog.mp-dialog::backdrop { background: rgba(8, 8, 12, .8); }
   font-size: var(--text-small); font-weight: 500; white-space: nowrap;
 }
 .ms-chip-text { overflow: hidden; text-overflow: ellipsis; }
-/* Tag = plná barva tagu (jako na kartě klipu). */
+/* Tag = full tag color (same as on the clip card). */
 .ms-chip-tag { background: var(--color-elevated); color: var(--color-text); font-weight: 600; }
 .ms-chip-tag > .icon-xs { opacity: .85; }
-/* Autor klipu = obrys + Discord avatar + „Autor“. */
+/* Clip author = outline + Discord avatar + "Author". */
 .ms-chip-owner { padding-left: 4px; border: 1px solid var(--color-border-hover); background: var(--color-surface); color: var(--color-text); }
 .ms-chip-k { color: var(--color-text-muted); }
-/* Ostatní filtry = čárkovaný obrys. */
+/* Other filters = dashed outline. */
 .ms-chip-filter { border: 1px dashed var(--color-border-hover); color: var(--color-text); }
 .ms-chip-x {
   width: 28px; height: 28px; flex: none; display: grid; place-items: center;
@@ -2100,7 +2154,7 @@ dialog.mp-dialog::backdrop { background: rgba(8, 8, 12, .8); }
 }
 .ms-badge:empty { display: none; }
 
-/* Panel Filtry (desktop: rozbalí se pod lištou a odsune výsledky) */
+/* Filters panel (desktop: opens below the bar and pushes the results down) */
 .ms-panel {
   display: flex; flex-direction: column; gap: var(--space-5);
   margin: var(--space-2) 0 var(--space-4); padding: var(--space-5);
@@ -2141,10 +2195,10 @@ dialog.mp-dialog::backdrop { background: rgba(8, 8, 12, .8); }
 .ms-reshead p { color: var(--color-text-secondary); font-size: var(--text-small); }
 .grid.is-stale { opacity: .5; transition: opacity var(--motion-fast) var(--ease-standard); }
 
-/* Mobil: Filtry jako spodní panel */
+/* Mobile: Filters as a bottom panel */
 @media (max-width: 640px) {
   .ms-box { height: 48px; }
-  .ms-box input { font-size: 16px; } /* iOS nezvětšuje stránku */
+  .ms-box input { font-size: 16px; } /* so iOS doesn't zoom the page */
   .ms-sugg { width: 100%; max-height: 60vh; }
   .ms-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: calc(-1 * var(--content-padding)); padding: 2px var(--content-padding); }
   .ms-bar::-webkit-scrollbar { display: none; }

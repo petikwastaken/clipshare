@@ -1,10 +1,10 @@
-// Clipshare SPA – app.js
-// Přetažení videa, nekonečné načítání, klávesové zkratky a start aplikace.
-// Soubory se načítají v pevném pořadí (viz spa.html) a sdílejí jeden globální obor.
+// Clipshare SPA: app.js
+// Dragging in videos, infinite loading, keyboard shortcuts and app start.
+// Files load in a fixed order (see spa.html) and share one global scope.
 "use strict";
 
 // ========================================================================
-// Přetažení videa kamkoliv do aplikace → nahrávání
+// Drag a video anywhere into the app -> upload
 // ========================================================================
 let dragDepth = 0;
 const dragHasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
@@ -17,7 +17,7 @@ window.addEventListener("dragenter", (e) => {
 });
 window.addEventListener("dragover", (e) => {
   if (!dragHasFiles(e)) return;
-  e.preventDefault(); // jinak by prohlížeč soubor otevřel místo aplikace
+  e.preventDefault(); // otherwise the browser would open the file instead of the app
   if (e.dataTransfer) e.dataTransfer.dropEffect = canDropUpload() ? "copy" : "none";
 });
 window.addEventListener("dragleave", (e) => {
@@ -38,7 +38,7 @@ window.addEventListener("drop", (e) => {
 });
 
 // ========================================================================
-// Nekonečné načítání nejnovějších klipů
+// Infinite loading of the latest clips
 // ========================================================================
 function autoLoadMore() {
   if (state.route?.page !== "latest" || !state.hasMore || state.loading || state.autoLoadPaused || !state.clips.length) return;
@@ -49,7 +49,7 @@ function autoLoadMore() {
 new IntersectionObserver(autoLoadMore, { rootMargin: "600px 0px" }).observe($("load-more-wrap"));
 
 // ========================================================================
-// Klávesové zkratky, připojení, odkaz na klip před přihlášením
+// Keyboard shortcuts, connection, link to a clip before login
 // ========================================================================
 document.addEventListener("keydown", (e) => {
   if (e.key.toLowerCase() !== "u" || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -67,7 +67,7 @@ const PENDING_CLIP_KEY = "clipshare.pendingClip";
 $("login-btn").addEventListener("click", () => {
   const c = new URL(location.href).searchParams.get("c");
   if (!c) return;
-  try { sessionStorage.setItem(PENDING_CLIP_KEY, JSON.stringify({ c, ts: Date.now() })); } catch { /* nevadí */ }
+  try { sessionStorage.setItem(PENDING_CLIP_KEY, JSON.stringify({ c, ts: Date.now() })); } catch { /* doesn't matter */ }
 });
 function takePendingClip() {
   try {
@@ -101,8 +101,8 @@ $("player-edit").addEventListener("click", () => {
 });
 
 async function boot() {
-  // Sdílený odkaz: ?s=<token>, nebo token uložený před Discord loginem
-  // (backend po loginu přesměruje na spa.html bez ?s=).
+  // Share link: ?s=<token>, or a token saved before the Discord login
+  // (after login the backend redirects to spa.html without ?s=).
   const params = new URLSearchParams(location.search);
   let shareToken = params.get("s");
   if (!shareToken) {
@@ -112,7 +112,7 @@ async function boot() {
       history.replaceState(null, "", `${location.pathname}?${params}${location.hash}`);
     }
   } else {
-    takePendingShare(); // starý záznam už nepotřebujeme
+    takePendingShare(); // we don't need the old record anymore
   }
   state.shareToken = shareToken || null;
 
@@ -140,7 +140,7 @@ async function boot() {
   }
 
   if (state.shareToken) {
-    // Chybu z loginu (?error=) ukážeme přímo na share stránce.
+    // A login error (?error=) is shown right on the share page.
     if (!$("login-error").hidden && !serverDown) {
       $("share-alert-text").textContent = $("login-error-text").textContent;
       $("share-alert").hidden = false;

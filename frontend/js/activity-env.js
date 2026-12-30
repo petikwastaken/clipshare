@@ -1,15 +1,15 @@
-// Clipshare SPA – activity-env.js (načítá se jako první)
-// Clipshare uvnitř Discord Activity běží v iframe na <client_id>.discordsays.com.
-// CSP Discordu tam blokuje požadavky na cizí domény – všechno musí jít přes
-// proxy Discordu podle „URL Mappings“ v Developer Portalu. Tady proto absolutní
-// adresy na naše domény přepíšeme na mapované prefixy (fetch, XHR, src/poster).
+// Clipshare SPA: activity-env.js (loads first)
+// Inside a Discord Activity Clipshare runs in an iframe on <client_id>.discordsays.com.
+// Discord's CSP blocks requests to other domains there, everything has to go through
+// Discord's proxy based on "URL Mappings" in the Developer Portal. So here we rewrite
+// absolute addresses of our domains to the mapped prefixes (fetch, XHR, src/poster).
 //
-// Mapování v Developer Portalu (Activities → URL Mappings) musí odpovídat
-// hodnotám v js/config.js:
-//   /backend → host z config.apiUrl          (např. api.clipshare.tech)
-//   /s3      → config.storageHost            (host úložiště, např. R2)
-//   /games   → host z config.discordGamesUrl (proxy seznamu her pro tagy)
-//   /        → config.domain                 (kořen vždy poslední)
+// The mapping in the Developer Portal (Activities -> URL Mappings) has to match
+// the values in js/config.js:
+//   /backend -> host from config.apiUrl          (e.g. api.clipshare.tech)
+//   /s3      -> config.storageHost               (storage host, e.g. R2)
+//   /games   -> host from config.discordGamesUrl (proxy of the game list for tags)
+//   /        -> config.domain                    (root always last)
 "use strict";
 
 window.CLIPSHARE_ACTIVITY = location.hostname.endsWith(".discordsays.com");
@@ -45,13 +45,13 @@ window.CLIPSHARE_ACTIVITY = location.hostname.endsWith(".discordsays.com");
     return nativeFetch(input, init);
   };
 
-  // XMLHttpRequest (nahrávání částí do R2)
+  // XMLHttpRequest (uploading parts to R2)
   const nativeOpen = XMLHttpRequest.prototype.open;
   XMLHttpRequest.prototype.open = function (method, url, ...rest) {
     return nativeOpen.call(this, method, rewrite(String(url)), ...rest);
   };
 
-  // video/img: vlastnosti src a poster…
+  // video/img: the src and poster properties...
   for (const [proto, prop] of [
     [HTMLMediaElement.prototype, "src"],
     [HTMLImageElement.prototype, "src"],
@@ -62,7 +62,7 @@ window.CLIPSHARE_ACTIVITY = location.hostname.endsWith(".discordsays.com");
     if (!d?.set) continue;
     Object.defineProperty(proto, prop, { ...d, set(v) { d.set.call(this, rewrite(String(v))); } });
   }
-  // …i atributy (el() používá setAttribute)
+  // ...and the attributes (el() uses setAttribute)
   const nativeSetAttribute = Element.prototype.setAttribute;
   Element.prototype.setAttribute = function (name, value) {
     if ((name === "src" || name === "poster") && typeof value === "string") value = rewrite(value);

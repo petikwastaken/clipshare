@@ -1,19 +1,16 @@
-// Clipshare SPA – people.js
-// Lidé (#people), profil člena (#people/<uid>), přidání a banování člena (admin)
-// a menu účtu (profil, odhlášení, odhlášení ze všech zařízení).
-// Soubory se načítají v pevném pořadí (viz spa.html) a sdílejí jeden globální obor.
+// Clipshare SPA: people.js
+// People (#people), member profile (#people/<uid>), adding and banning a member (admin)
+// and the account menu (profile, logout, logout from all devices).
+// Files load in a fixed order (see spa.html) and share one global scope.
 "use strict";
 
 // ========================================================================
 // Data
 // ========================================================================
-// Účet přidaný adminem (pozvaný) nemá do prvního přihlášení jméno: username je null.
-// PENDING_USER_NAME = zástupný text starého backendu. Smazat, až bude nasazená
-// migrace 2026-12-05_users_nullable.sql a backend bez NEZNAMY_UZIVATEL.
-const PENDING_USER_NAME = "Uživatel se ještě nepřihlásil";
+// An account added by the admin (invited) has no name until the first login: username is null.
 const people = { all: null, loading: false, error: null, promise: null, requestId: 0, query: "", personQuery: "", highlight: null, banMode: false };
 
-const isPendingUser = (u) => !!u && (!u.username || u.username === PENDING_USER_NAME);
+const isPendingUser = (u) => !!u && !u.username;
 const isAdmin = () => state.user?.is_admin === true;
 const isMe = (uid) => !!state.user && String(uid) === String(state.user.id);
 const clipOwnerId = (c) => String(c?.owner_discord_uid ?? c?.owner?.discord_uid ?? "");
@@ -31,7 +28,7 @@ function loadPeople(force = false) {
   renderPeoplePages();
   people.promise = api("/api/users")
     .then((data) => {
-      // Ban/unban během načítání starou odpověď zneplatní, aby se seznam nevrátil zpět.
+      // A ban/unban while loading makes the old response invalid, so the list doesn't go back.
       if (requestId === people.requestId) people.all = Array.isArray(data) ? data : [];
     })
     .catch((err) => { if (requestId === people.requestId && err.status !== 401) people.error = err.message; })
@@ -48,7 +45,7 @@ function renderPeoplePages() {
 }
 
 // ========================================================================
-// Stránka Lidé
+// People page
 // ========================================================================
 function personRow(u, counts, preservedAvatar = null) {
   const pending = isPendingUser(u);
@@ -66,7 +63,7 @@ function personRow(u, counts, preservedAvatar = null) {
   const cls = `person-row${pending ? " is-pending" : ""}${people.highlight === id ? " is-new" : ""}${people.banMode ? " is-ban-mode" : ""}`;
   const avatar = preservedAvatar || (pending ? el("span", { class: "avatar" }, icon("user", "icon-sm")) : avatarNode(u, "avatar"));
 
-  // V režimu banování není celý řádek odkaz – tlačítko BAN tak není vnořené do <a>.
+  // In ban mode the whole row isn't a link, so the BAN button isn't nested in <a>.
   if (people.banMode) {
     const ban = isMe(id) ? null : el("button", {
       class: "btn btn-danger-ghost btn-sm person-ban-btn", type: "button", "data-ban-user": id,
@@ -76,8 +73,8 @@ function personRow(u, counts, preservedAvatar = null) {
     return el("div", { class: cls, "data-person": id }, [avatar, text, el("span", { class: "person-ban-actions" }, [count, ban])]);
   }
 
-  // Nepřihlášený účet nemá co ukázat → není odkaz. Admin u něj může pozvánku
-  // odvolat křížkem (vidět při najetí/fokusu, na dotykových zařízeních vždy).
+  // An account that never logged in has nothing to show -> not a link. The admin can cancel
+  // the invite with a cross (visible on hover/focus, always on touch devices).
   if (pending) {
     const revoke = isAdmin() && !isMe(id) ? el("button", {
       class: "icon-btn person-revoke", type: "button", "data-ban-user": id,
@@ -125,7 +122,7 @@ function renderPeople(preservedAvatars = null) {
   const q = fold(people.query.trim());
   const match = (u) => !q || fold(`${u.global_name || ""} ${u.username || ""} ${u.id}`).includes(q);
   const counts = clipCounts.owners ? ownerCounts() : null;
-  // Já první, pak podle počtu klipů, pak podle jména.
+  // Me first, then by number of clips, then by name.
   const list = joined.filter(match).sort((a, b) =>
     (isMe(b.id) - isMe(a.id)) ||
     ((counts?.get(String(b.id)) || 0) - (counts?.get(String(a.id)) || 0)) ||
@@ -153,15 +150,15 @@ function renderPeople(preservedAvatars = null) {
 $("people-search").addEventListener("input", (e) => { people.query = e.target.value; renderPeople(); });
 $("people-ban-toggle").addEventListener("click", () => {
   if (!isAdmin()) return;
-  // Zachovej stejné <img> elementy – nové profilovky by se znovu načítaly a problikly.
+  // Keep the same <img> elements, new avatars would load again and flicker.
   const avatars = new Map($$("#people-content [data-person]").map((row) => [row.dataset.person, row.querySelector(".avatar")]));
   people.banMode = !people.banMode;
   renderPeople(avatars);
 });
 
-// Ban člena (režim banování), nebo odvolání pozvánky u nepřihlášeného účtu
-// (křížek u pozvaného i BAN v režimu banování). Obojí volá /api/user/ban:
-// pozvaný nemá žádná data, ban ho jen vyřadí ze seznamu povolených účtů.
+// Banning a member (ban mode), or cancelling the invite of an account that never logged in
+// (cross next to the invited one and BAN in ban mode). Both call /api/user/ban:
+// an invited member has no data, the ban just removes them from the list of allowed accounts.
 async function banUserFlow(u) {
   const id = String(u.id);
   const pending = isPendingUser(u);
@@ -174,11 +171,11 @@ async function banUserFlow(u) {
       if (!isAdmin() || state.route?.page !== "people") return;
       const buttons = $$("#people-content [data-ban-user]");
       const index = Math.min(Math.max(buttonIndex, 0), Math.max(buttons.length - 1, 0));
-      // Po zrušení hledej stejného člena i když ho mezitím překreslilo načtení;
-      // po úspěšném banu už neexistuje, takže fokus přejde na další BAN / křížek.
+      // After cancelling find the same member even if loading redrew them in the meantime;
+      // after a successful ban they don't exist anymore, so the focus goes to the next BAN / cross.
       (buttons.find((b) => b.dataset.banUser === id) || buttons[index] || $(people.banMode ? "people-ban-toggle" : "people-search")).focus();
     };
-    // Při odchodové animaci je zbytek stránky ještě inertní.
+    // During the leaving animation the rest of the page is still inert.
     if (confirmDlg.open) confirmDlg.addEventListener("close", focus, { once: true });
     else focus();
   };
@@ -200,7 +197,7 @@ async function banUserFlow(u) {
   });
   if (!ok) { restoreFocus(); return; }
 
-  people.requestId++; // Probíhající GET už nesmí přepsat seznam staršími daty.
+  people.requestId++; // A running GET can't overwrite the list with older data anymore.
   people.all = (people.all || []).filter((p) => String(p.id) !== id);
   if (people.highlight === id) people.highlight = null;
   renderPeople();
@@ -211,7 +208,7 @@ async function banUserFlow(u) {
 }
 
 // ========================================================================
-// Profil člena (#people/<uid>)
+// Member profile (#people/<uid>)
 // ========================================================================
 function findPerson(uid) {
   const u = people.all?.find((p) => String(p.id) === uid);
@@ -258,7 +255,7 @@ function renderPerson() {
   personFeed.ensure();
 }
 
-// „@jméno · 12 klipů“ – počet z výsledku (bez hledání) nebo z počtů u lidí.
+// "@name · 12 clips", the count is from the result (without a search) or from the people counts.
 function personCountText(u) {
   const uid = String(u.id);
   const f = personFeed;
@@ -290,7 +287,7 @@ const personFeed = createClipFeed({
   },
   onUpdate: (f) => {
     if (state.route?.page !== "person") return;
-    // Hledání ukáže jen při nějakých klipech (nebo když se už hledá).
+    // Only show the search when there are some clips (or when a search is already on).
     $("person-clips-toolbar").hidden = !(f.clips.length || people.personQuery.trim() || f.loading);
     const u = findPerson(String(state.route.id));
     const hint = $("person-count");
@@ -301,7 +298,7 @@ const personFeed = createClipFeed({
 $("person-clips-search").addEventListener("input", (e) => { people.personQuery = e.target.value; personFeed.schedule(); });
 
 // ========================================================================
-// Přidání člena (jen admin)
+// Adding a member (admin only)
 // ========================================================================
 const memberDlg = $("member-dialog");
 const memberInput = $("member-uid");
@@ -330,7 +327,7 @@ function closeMemberDialog() {
   if (memberReturnFocus?.isConnected) memberReturnFocus.focus();
 }
 
-// Vložená zmínka <@123…> nebo ID s mezerami → jen číslice.
+// Pasted mention <@123...> or an ID with spaces -> only digits.
 function parseDiscordId(raw) {
   const s = raw.trim();
   const m = s.match(/^<@!?(\d+)>$/);
@@ -349,7 +346,7 @@ $("member-form").addEventListener("submit", async (e) => {
   setBusy(submit, true, tx("member.adding"));
   try {
     const res = await api("/api/user", { method: "POST", body: JSON.stringify({ discord_uid: uid }) });
-    const u = res?.user || { id: uid, username: PENDING_USER_NAME, global_name: PENDING_USER_NAME };
+    const u = res?.user || { id: uid, username: null, global_name: null };
     people.requestId++;
     if (people.all) people.all = [...people.all.filter((p) => String(p.id) !== String(u.id)), u];
     people.highlight = String(u.id);
@@ -379,13 +376,13 @@ closeOnBackdrop(memberDlg, closeMemberDialog);
 $("people-add-btn").addEventListener("click", openMemberDialog);
 
 // ========================================================================
-// Menu účtu
+// Account menu
 // ========================================================================
 function openAccountMenu(anchor) {
   if (menuState?.anchor === anchor) { closeMenu(true); return; }
   openMenu(anchor, [
     { label: tx("account.profile"), icon: "user", onSelect: () => { location.hash = `#people/${state.user.id}`; } },
-    // Přepnutí jazyka (nabídne ostatní jazyky z js/lang/)
+    // Language switch (offers the other languages from js/lang/)
     ...availableLangs().filter((l) => l.code !== LANG).map((l) => ({ label: l.name, icon: "globe", onSelect: () => setLang(l.code) })),
     { label: tx("account.logout"), icon: "logout", onSelect: () => logout(null) },
     "sep",

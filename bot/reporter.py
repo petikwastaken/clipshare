@@ -1,23 +1,23 @@
 """
-Posílání reportů o hlasových kanálech a seznamu členů na backend.
+Sending voice channel reports and the member list to the backend.
 
-Hlavní myšlenka: bot neposílá „co se změnilo“, ale vždy CELÝ aktuální stav
-serveru (kdo je ve kterém hlasovém kanálu, jestli je ohlušený a co hraje).
-Backend si každý report uloží jako „snímek“ s časem. Když se jeden report
-ztratí, další ho opraví.
+Main idea: the bot doesn't send "what changed", it always sends the WHOLE current state
+of the server (who is in which voice channel, if they're deafened and what they play).
+The backend saves each report as a "snapshot" with a time. When one report
+gets lost, the next one fixes it.
 
-Omezení na jeden report za 15 s:
+Limit of one report per 15 s:
 
-    změna → uběhlo od posledního reportu 15 s?
-              ano → přečti stav serveru a pošli hned
-              ne  → naplánuj odeslání na chvíli, kdy 15 s uběhne
-                    (další změny mezitím už nic neplánují, jen počkají
-                    na tenhle naplánovaný report)
+    change -> have 15 s passed since the last report?
+              yes -> read the server state and send it right away
+              no  -> schedule it for when the 15 s pass
+                     (other changes in the meantime don't schedule anything,
+                     they just wait for this scheduled report)
 
-Stav se čte až těsně před odesláním, takže naplánovaný report pobere
-i změny, které přišly mezitím. Žádná změna se neztratí, jen se několik
-rychlých změn (např. join + deafen do 5 s) spojí do jednoho reportu.
-Ani spam (100× deafen za sekundu) nic nezahltí: čeká vždy nejvýš jeden report.
+The state is only read right before sending, so the scheduled report also picks up
+changes that came in the meantime. No change gets lost, a few quick changes
+(e.g. join + deafen within 5 s) are just merged into one report.
+Even spam (100x deafen in a second) won't overload anything: at most one report is waiting.
 """
 
 import asyncio
@@ -33,22 +33,22 @@ log = logging.getLogger("clipshare.reporter")
 
 
 # ==============================================================================
-# Sestavení JSONu
+# Building the JSON
 # ==============================================================================
 def current_games(member: discord.Member) -> list[dict]:
-    """Vrátí seznam her, které člen právě hraje: [{"id": ..., "name": ...}].
+    """Returns the games the member is playing right now: [{"id": ..., "name": ...}].
 
-    Seznam, protože Discord umí ukázat víc aktivit naráz (např. CS2
-    a k tomu Wallpaper Engine). Které hry se budou tagovat, rozhoduje backend.
+    It's a list because Discord can show more activities at once (e.g. CS2
+    and Wallpaper Engine with it). The backend decides which games get tagged.
 
-    `id` je ID aplikace z Discordu. Mají ho jen hry, které Discord zná
-    (rich presence). Hra přidaná ručně nebo rozpoznaná jen podle názvu
-    procesu ID nemá (`None`) — proto posíláme i název.
+    `id` is the application ID from Discord. Only games that Discord knows have it
+    (rich presence). A game added by hand or recognized only by its process name
+    has no ID (`None`), that's why we send the name too.
     """
     games = []
     for activity in member.activities:
         if activity.type == discord.ActivityType.playing:
-            # discord.Game (bez rich presence) atribut application_id vůbec nemá.
+            # discord.Game (without rich presence) doesn't have the application_id attribute at all.
             app_id = getattr(activity, "application_id", None)
             games.append({
                 "id": str(app_id) if app_id else None,
@@ -58,34 +58,34 @@ def current_games(member: discord.Member) -> list[dict]:
 
 
 def is_muted(voice: discord.VoiceState | None) -> bool:
-    """Ztlumený mikrofon – sám (self_mute) nebo moderátorem (mute).
+    """Muted mic, either by themselves (self_mute) or by a moderator (mute).
 
-    Pozor: ohlušený člověk (deafen) má mikrofon vždycky vypnutý, i když
-    Discord u něj `self_mute` nenastaví. Proto se počítá i ohlušení.
+    Careful: a deafened person always has their mic off, even though
+    Discord doesn't set `self_mute` for them. That's why deafen counts too.
     """
     return bool(voice and (voice.mute or voice.self_mute)) or is_deafened(voice)
 
 
 def is_deafened(voice: discord.VoiceState | None) -> bool:
-    """Ohlušený (neslyší ostatní) – sám (self_deaf) nebo moderátorem (deaf)."""
+    """Deafened (can't hear others), either by themselves (self_deaf) or by a moderator (deaf)."""
     return bool(voice and (voice.deaf or voice.self_deaf))
 
 
 def build_payload(guild: discord.Guild) -> dict:
-    """Sestaví JSON pro /bot/reportactivity z aktuálního stavu celého serveru.
+    """Builds the JSON for /bot/reportactivity from the current state of the whole server.
 
-    Jeden záznam v `users` = jeden člověk v hlasovém kanálu. Kdo v `users`
-    není, ve voicu není. Prázdný seznam = nikdo není ve voicu.
-    AFK kanál je kanál jako každý jiný (backend porovnává jen, kdo byl
-    ve stejném kanálu jako autor klipu).
+    One record in `users` = one person in a voice channel. Whoever isn't in `users`
+    isn't in voice. An empty list = nobody is in voice.
+    The AFK channel is a channel like any other (the backend only compares who was
+    in the same channel as the clip author).
 
-    ID posíláme jako řetězce, protože Discord ID jsou větší, než co
-    JavaScript umí v čísle přesně uložit (stejně to dělá i zbytek API).
+    We send IDs as strings because Discord IDs are bigger than what
+    JavaScript can store exactly in a number (the rest of the API does it too).
     """
     users = []
     for channel in guild.voice_channels + guild.stage_channels:
         for member in channel.members:
-            # Ostatní boti (hudební apod.) nás nezajímají.
+            # We don't care about other bots (music ones etc.).
             if member.bot:
                 continue
 
@@ -97,15 +97,15 @@ def build_payload(guild: discord.Guild) -> dict:
                 "games": current_games(member),
             })
 
-    # Čas reportu si doplní backend sám (při uložení), proto ho neposíláme.
+    # The backend adds the report time by itself (when saving), so we don't send it.
     return {"users": users}
 
 
 def build_members_payload(guild: discord.Guild) -> dict:
-    """Sestaví JSON pro /bot/members: všichni členové serveru (bez botů).
+    """Builds the JSON for /bot/members: all server members (without bots).
 
-    Backend si podle toho přepíše tabulku `discord_members` – posíláme
-    vždy celý seznam, ne jen změny, aby se nemohl rozejít.
+    The backend overwrites the `discord_members` table with it. We always send
+    the whole list, not just the changes, so it can't get out of sync.
     """
     members = []
     for member in guild.members:
@@ -114,20 +114,20 @@ def build_members_payload(guild: discord.Guild) -> dict:
         members.append({
             "discord_uid": str(member.id),
             "username": member.name,
-            # display_name = přezdívka na serveru, jinak globální jméno, jinak username.
+            # display_name = nickname on the server, otherwise global name, otherwise username.
             "nickname": member.display_name,
-            # display_avatar = profilovka na serveru, jinak vlastní, jinak výchozí.
+            # display_avatar = server avatar, otherwise their own, otherwise the default one.
             "avatar_url": member.display_avatar.replace(size=128, static_format="png").url,
         })
     return {"members": members}
 
 
 # ==============================================================================
-# Čitelné chyby z backendu
+# Readable errors from the backend
 # ==============================================================================
-# Backend je za Cloudflare Tunnelem. Když backend nebo `cloudflared` neběží,
-# neodpoví backend, ale Cloudflare: kódem 5xx a celou HTML stránkou.
-# Tu do logu nechceme, jen krátké vysvětlení.
+# The backend is behind a Cloudflare Tunnel. When the backend or `cloudflared` isn't running,
+# Cloudflare answers instead of the backend: with a 5xx code and a whole HTML page.
+# We don't want that in the log, just a short explanation.
 CLOUDFLARE_ERRORS = {
     502: "Cloudflare: backend za tunelem neodpovídá (502)",
     503: "Cloudflare: služba je nedostupná (503)",
@@ -141,12 +141,12 @@ CLOUDFLARE_ERRORS = {
 
 
 async def describe_error(response: aiohttp.ClientResponse) -> str:
-    """Krátký popis chybné odpovědi pro log (bez HTML stránek)."""
+    """Short description of an error response for the log (without HTML pages)."""
     known = CLOUDFLARE_ERRORS.get(response.status)
     if known:
         return known
 
-    # Backend vrací chyby jako JSON {"error": "..."}.
+    # The backend returns errors as JSON {"error": "..."}.
     if response.content_type == "application/json":
         try:
             data = await response.json()
@@ -155,19 +155,19 @@ async def describe_error(response: aiohttp.ClientResponse) -> str:
         except (aiohttp.ContentTypeError, ValueError):
             pass
 
-    # Cokoliv jiného (HTML, prázdná odpověď): jen kód a jeho název.
+    # Anything else (HTML, empty response): just the code and its name.
     return f"{response.status} {response.reason or ''}".strip()
 
 
 # ==============================================================================
-# Odesílání na backend s limitem 15 s
+# Sending to the backend with the 15 s limit
 # ==============================================================================
 class ThrottledSender:
-    """Posílá jeden druh dat (reporty, nebo seznam členů) nejvýš jednou za 15 s.
+    """Sends one kind of data (reports or the member list) at most once per 15 s.
 
-    `path` je cesta na backendu, `build` funkce, která z serveru sestaví JSON.
-    Bot má dva takové odesílače, každý s vlastním limitem, aby změna členů
-    nezdržela report o voicu a naopak.
+    `path` is the path on the backend, `build` is a function that builds the JSON from the server.
+    The bot has two of these senders, each with its own limit, so that a member change
+    doesn't delay a voice report and the other way around.
     """
 
     def __init__(self, client: discord.Client, path: str, build):
@@ -176,17 +176,17 @@ class ThrottledSender:
         self.build = build
         self.session: aiohttp.ClientSession | None = None
 
-        # Čas posledního odeslání (time.monotonic(), ne hodiny systému,
-        # aby to nerozbila změna času).
+        # Time of the last send (time.monotonic(), not the system clock,
+        # so a time change doesn't break it).
         self.last_sent: float = 0.0
 
-        # Naplánované odeslání, které ještě čeká (nebo None).
+        # Scheduled send that is still waiting (or None).
         self.pending: asyncio.Task | None = None
 
     def something_changed(self):
-        """Zavolej, kdykoliv se něco změní. Sám rozhodne, kdy poslat."""
-        # Už čeká naplánované odeslání? To si stav přečte až při odeslání,
-        # takže tuhle změnu pobere taky. Není co dělat.
+        """Call this whenever something changes. It decides by itself when to send."""
+        # Is a scheduled send already waiting? It only reads the state when sending,
+        # so it will pick up this change too. Nothing to do.
         if self.pending is not None:
             return
 
@@ -197,9 +197,9 @@ class ThrottledSender:
 
     async def _send_later(self, wait: float):
         try:
-            # Opakujeme, dokud se odeslání nepovede. `pending` je celou dobu
-            # nastavené, takže změny mezitím nic dalšího neplánují: každý
-            # pokus si stav serveru přečte znovu a pobere je.
+            # Repeat until the send works. `pending` is set the whole
+            # time, so changes in the meantime don't schedule anything else: every
+            # attempt reads the server state again and picks them up.
             failures = 0
             while True:
                 if wait > 0:
@@ -210,7 +210,7 @@ class ThrottledSender:
                 if guild is None:
                     return
 
-                # Stav čteme až teď, těsně před odesláním.
+                # Only read the state now, right before sending.
                 sent = await self._post(self.build(guild))
                 self.last_sent = time.monotonic()
                 if sent:
@@ -218,23 +218,23 @@ class ThrottledSender:
                         log.info("Backend je zase dostupný (%s).", self.path)
                     return
 
-                # Nepovedlo se: další pokus za 15 s, pak 30 s, 60 s…
-                # nejvýš po intervalu pravidelné synchronizace.
+                # It failed: next attempt in 15 s, then 30 s, 60 s...
+                # at most the interval of the regular sync.
                 failures += 1
                 wait = min(config.REPORT_INTERVAL_SECONDS * 2 ** (failures - 1), config.RESYNC_MINUTES * 60)
                 log.info("%s zkusím znovu za %.0f s.", self.path, wait)
         finally:
-            # Ať to dopadne jakkoliv, uvolníme místo pro další plánování.
+            # However it ends, free the slot for the next scheduling.
             self.pending = None
 
     async def _post(self, payload: dict) -> bool:
-        """Pošle JSON na backend. Vrátí True, když ho backend přijal."""
+        """Sends JSON to the backend. Returns True when the backend accepted it."""
         url = f"{config.BACKEND_URL}{self.path}"
         try:
-            # ssl=True: certifikát backendu se musí ověřit (jen v testovacím
-            #   režimu povolíme self-signed).
-            # allow_redirects=False: kdyby backend (nebo někdo podvržený) odpověděl
-            #   přesměrováním jinam, bot tam klíč v hlavičce nepošle.
+            # ssl=True: the backend's certificate has to be verified (we only allow
+            #   self-signed in test mode).
+            # allow_redirects=False: if the backend (or someone pretending to be it) answered
+            #   with a redirect elsewhere, the bot won't send the key in the header there.
             async with self.session.post(
                 url,
                 json=payload,
@@ -247,13 +247,13 @@ class ThrottledSender:
                 log.info("Odesláno %s", self.path)
                 return True
         except (aiohttp.ClientError, asyncio.TimeoutError) as error:
-            # Backend neběží nebo neodpovídá (výpadek internetu, DNS…).
+            # The backend isn't running or doesn't respond (internet down, DNS...).
             log.warning("%s se nepodařilo odeslat: %s", self.path, error or type(error).__name__)
             return False
 
 
 class Backend:
-    """Spojení s backendem: jedno HTTP spojení a dva odesílače."""
+    """Connection to the backend: one HTTP session and two senders."""
 
     def __init__(self, client: discord.Client):
         self.session: aiohttp.ClientSession | None = None
@@ -261,11 +261,11 @@ class Backend:
         self.members = ThrottledSender(client, "/bot/members", build_members_payload)
 
     async def start(self):
-        """Otevře HTTP spojení. Volá se jednou při startu bota."""
+        """Opens the HTTP session. Called once when the bot starts."""
         session = aiohttp.ClientSession(
             headers={
                 "Authorization": f"Bearer {config.BOT_API_TOKEN}",
-                # Vlastní User-Agent, ať je bot v logách (a v Cloudflare) poznat.
+                # Our own User-Agent so the bot is easy to spot in the logs (and in Cloudflare).
                 "User-Agent": "ClipshareBot/1.0",
             },
             timeout=aiohttp.ClientTimeout(total=10),
@@ -275,10 +275,10 @@ class Backend:
         self.session = session
 
     async def get_stats(self) -> dict | None:
-        """Statistiky z backendu (GET /bot/stats), např. {"clips": 248}.
+        """Stats from the backend (GET /bot/stats), e.g. {"clips": 248}.
 
-        Volá se při příkazu /clipshare. Když backend neodpoví do 2 s,
-        vrátí None a zpráva se pošle bez statistik.
+        Called by the /clipshare command. When the backend doesn't respond within 2 s,
+        it returns None and the message is sent without the stats.
         """
         try:
             async with self.session.get(

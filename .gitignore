@@ -167,7 +167,7 @@ cython_debug/
 
 cert.pem
 key.pem
-# Deploy (tajemství)
+# Deploy (secrets)
 deploy/.env
 deploy/.env.prod
 deploy/certs/

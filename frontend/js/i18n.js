@@ -1,19 +1,19 @@
-// Clipshare – i18n.js (po config.js a js/lang/*.js)
-// Překlady: texty jsou v js/lang/cs.js a js/lang/en.js, tady je jen mechanika.
+// Clipshare: i18n.js (after config.js and js/lang/*.js)
+// Translations: the texts are in js/lang/cs.js and js/lang/en.js, here is just the logic.
 //
-//   tx("upload.title")                      → text podle klíče
-//   tx("clips.count", { n: 3 })             → množné číslo (klíč má tvary one/few/many/other)
-//   tx("player.trimmedOf", { len: "1:20" }) → {len} v textu se nahradí
+//   tx("upload.title")                      -> text by key
+//   tx("clips.count", { n: 3 })             -> plural (the key has the forms one/few/many/other)
+//   tx("player.trimmedOf", { len: "1:20" }) -> {len} in the text gets replaced
 //
-// V HTML:
-//   <span data-i18n="nav.latest">…</span>                 → nahradí text prvku
-//   <input data-i18n-attr="placeholder:search.ph;title:x"> → nahradí atributy
-// Má-li prvek uvnitř ikonu (<svg>) nebo jiné prvky, nahradí se jen jeho poslední
-// textový uzel, takže ikony zůstanou.
+// In HTML:
+//   <span data-i18n="nav.latest">...</span>                -> replaces the element's text
+//   <input data-i18n-attr="placeholder:search.ph;title:x"> -> replaces attributes
+// If the element has an icon (<svg>) or other elements inside, only its last
+// text node is replaced, so the icons stay.
 //
-// Jazyk: <html data-page-lang> (úvodní stránka z buildu má jazyk daný adresou) →
-// localStorage "clipshare.lang" → jazyk prohlížeče → config.defaultLanguage.
-// Přepnutí jazyka (setLang) stránku znovu načte.
+// Language: <html data-page-lang> (the built landing page has its language given by the address) ->
+// localStorage "clipshare.lang" -> browser language -> config.defaultLanguage.
+// Switching the language (setLang) reloads the page.
 "use strict";
 
 const I18N = (() => {
@@ -25,7 +25,7 @@ const I18N = (() => {
     try {
       const saved = localStorage.getItem(KEY);
       if (saved && packs[saved]) return saved;
-    } catch { /* localStorage nedostupné */ }
+    } catch { /* localStorage not available */ }
     for (const l of navigator.languages || [navigator.language || ""]) {
       const base = String(l).toLowerCase().split("-")[0];
       if (packs[base]) return base;
@@ -48,7 +48,7 @@ document.documentElement.lang = LANG;
 function tx(key, vars) {
   let s = I18N.strings[key] ?? I18N.fbStrings[key];
   if (s == null) {
-    console.warn(`[i18n] chybí překlad: ${key}`);
+    console.warn(`[i18n] missing translation: ${key}`);
     return key;
   }
   if (typeof s === "object") {
@@ -61,10 +61,10 @@ function tx(key, vars) {
 }
 
 function saveLang(lang) {
-  try { localStorage.setItem(I18N.KEY, lang); } catch { /* nevadí, platí jen do znovunačtení */ }
+  try { localStorage.setItem(I18N.KEY, lang); } catch { /* doesn't matter, it only applies until a reload */ }
 }
 
-// Jazyk, který by si návštěvník vybral sám, i když má stránka jazyk daný adresou
+// The language the visitor would pick themselves, even when the page's language is given by the address
 function preferredLang() { return I18N.pick(); }
 
 function setLang(lang) {
@@ -73,12 +73,12 @@ function setLang(lang) {
   location.reload();
 }
 
-// Seznam jazyků pro přepínač: [{ code, name }]
+// List of languages for the switch: [{ code, name }]
 function availableLangs() {
   return Object.entries(I18N.packs).map(([code, p]) => ({ code, name: p.name || code }));
 }
 
-// Text prvku bez rozbití ikon: přepíše poslední neprázdný textový uzel.
+// Element text without breaking icons: overwrites the last non-empty text node.
 function setI18nText(node, text) {
   if (!node.children.length) { node.textContent = text; return; }
   const texts = [...node.childNodes].filter((n) => n.nodeType === 3 && n.nodeValue.trim());

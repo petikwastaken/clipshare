@@ -1,9 +1,9 @@
-// Úvodní stránka pro vyhledávače (spouští build.sh po vyplnění dist/js/config.js).
-// Z dist/index.html udělá stránku v každém jazyce s texty rovnou v HTML:
-//   /       výchozí jazyk (defaultLanguage)
-//   /en/    (nebo /cs/) druhý jazyk
-// a k nim canonical, hreflang, náhled odkazu, robots.txt a sitemap.xml.
-// Texty jsou jen v js/lang/*.js, tady se nic nepřekládá.
+// Landing page for search engines (build.sh runs this after filling in dist/js/config.js).
+// Turns dist/index.html into a page in each language with the texts right in the HTML:
+//   /       default language (defaultLanguage)
+//   /en/    (or /cs/) the other language
+// and adds canonical, hreflang, link preview, robots.txt and sitemap.xml.
+// The texts are only in js/lang/*.js, nothing gets translated here.
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -28,7 +28,7 @@ function text(lang, key) {
   return esc(s);
 }
 
-// Stejně jako setI18nText v i18n.js: ikony zůstanou, nahradí se poslední text
+// Same as setI18nText in i18n.js: icons stay, the last text gets replaced
 function replaceText(inner, value) {
   if (!inner.includes("<")) return value;
   const parts = inner.split(/(<[^>]*>)/);
@@ -68,8 +68,8 @@ function render(html, lang) {
     `<meta property="og:image:width" content="1200">`,
     `<meta property="og:image:height" content="630">`,
   ];
-  // Kdo si dřív ručně zvolil jiný jazyk, dostane z kořene svoji verzi
-  // (robot žádnou volbu nemá; Discord Activity se nepřesměrovává).
+  // Whoever picked another language by hand before gets their version from the root
+  // (a crawler has no choice saved; Discord Activity isn't redirected).
   if (lang === main) {
     const paths = Object.fromEntries(langs.filter((l) => l !== main).map((l) => [l, pathOf(l)]));
     head.push(`<script>try{var p=${JSON.stringify(paths)}[localStorage.getItem("clipshare.lang")];if(p&&!/[?&]frame_id=/.test(location.search))location.replace(p+location.search+location.hash)}catch(e){}</script>`);

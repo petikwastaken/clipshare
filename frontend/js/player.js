@@ -1,17 +1,17 @@
-// Clipshare SPA – player.js
-// Detail klipu (dialog přehrávače): metadata, listování, odkaz ?c=, historie.
-// Soubory se načítají v pevném pořadí (viz spa.html) a sdílejí jeden globální obor.
+// Clipshare SPA: player.js
+// Clip detail (player dialog): metadata, browsing clips, the ?c= link, history.
+// Files load in a fixed order (see spa.html) and share one global scope.
 "use strict";
 
-// ---- Přehrávač ----------------------------------------------------------
+// ---- Player -------------------------------------------------------------
 const player = $("player");
-// Na celou obrazovku jde celý detail, aby šlo u pravého okraje vysunout info o klipu.
+// The whole detail goes fullscreen, so the clip info can slide out at the right edge.
 const mainPlayer = createClipPlayer($("player-stage"), { fullscreenTarget: player.querySelector(".clip-layout") });
 const video = mainPlayer.video;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 let playerReturnFocus = null;
 let playerClip = null;
-let playerList = [];   // klipy, mezi kterými jde v přehrávači listovat
+let playerList = [];   // clips you can browse through in the player
 let playerToken = 0;
 const setPlayerStatus = (text, isError = false) => mainPlayer.setStatus(text, isError);
 
@@ -21,7 +21,7 @@ function urlWithClip(id) {
   return u.pathname + u.search + u.hash;
 }
 
-// Klipy ze stejné mřížky jako karta, ze které se přehrávač otevřel.
+// Clips from the same grid as the card the player was opened from.
 function siblingClips(node) {
   const grid = node?.closest?.(".grid");
   return grid ? [...grid.children].map((n) => n._clip).filter(Boolean) : [];
@@ -45,7 +45,7 @@ function refreshDurationBadges(clip) {
   });
 }
 
-// Tag jako odkaz na stránku tagu.
+// Tag as a link to the tag page.
 function tagLink(tag, { inPlayer = false } = {}) {
   const a = el("a", { class: "tag tag-link", href: `#tags/${tag.id}`, text: tl(tag), title: tagTip(tag, tx("player.tagPrefix")) });
   tagChipColors(a, tag);
@@ -60,7 +60,7 @@ function tagLink(tag, { inPlayer = false } = {}) {
   return a;
 }
 
-// Autor · datum · soukromý (délku v detailu klipu záměrně neukazujeme).
+// Author · date · private (we don't show the length in the clip detail on purpose).
 function renderPlayerMeta(clip, box = $("player-meta")) {
   const when = clip.clipped_at || clip.uploaded_at;
   const whenDate = when ? new Date(when) : null;
@@ -74,7 +74,7 @@ function renderPlayerMeta(clip, box = $("player-meta")) {
   box.replaceChildren(...nodes);
 }
 
-// Ze /api/clip/stream se dozvíme start/end → uložit ke klipu (bez překreslení karet).
+// /api/clip/stream tells us start/end -> save it to the clip (without redrawing cards).
 function rememberTrim(clip, data) {
   const patch = {};
   for (const k of ["start_time", "end_time", "duration"]) {
@@ -109,7 +109,7 @@ function stepPlayer(dir) {
 async function openPlayer(clip, opts = {}) {
   const wasOpen = isShown(player);
   if (wasOpen) {
-    // plynulé prolnutí při přepnutí na jiný klip
+    // smooth crossfade when switching to another clip
     player.classList.remove("is-swapping");
     void player.offsetWidth;
     player.classList.add("is-swapping");
@@ -132,7 +132,7 @@ async function openPlayer(clip, opts = {}) {
   mainPlayer.clear();
   setPlayerStatus(tx("player.loading"));
 
-  // Historie: Zpět přehrávač zavře, adresa s ?c= jde poslat dál.
+  // History: Back closes the player, the address with ?c= can be sent to others.
   if (!opts.fromHistory) {
     const st = { ...(history.state || {}), player: clip.public_id };
     if (wasOpen) history.replaceState(st, "", urlWithClip(clip.public_id));
@@ -144,18 +144,18 @@ async function openPlayer(clip, opts = {}) {
     $("player-close").focus();
   }
   renderPlayerNav();
-  mpPlayerOpened(clip); // multi-POV: tlačítko / kandidáti (multipov.js)
+  mpPlayerOpened(clip); // multi-POV: button / candidates (multipov.js)
 
   try {
     const data = await api(`/api/clip/stream?c=${encodeURIComponent(clip.public_id)}`);
     if (token !== playerToken || !player.open) return;
     rememberTrim(clip, data);
-    mpSeedStream(clip.public_id, data); // multiclip použije stejnou adresu
+    mpSeedStream(clip.public_id, data); // the multiclip uses the same address
     mainPlayer.load({
       src: data.stream_url,
       start: data.start_time, end: data.end_time, duration: data.duration,
       poster: hasCustomThumb(clip) ? clip.thumbnail_url : null,
-      autoplay: !mpDialogOpen(), // multiclip otevřený dřív, než se video načetlo
+      autoplay: !mpDialogOpen(), // the multiclip was opened before the video loaded
     });
   } catch (err) {
     if (token !== playerToken || err.status === 401) return;
@@ -163,7 +163,7 @@ async function openPlayer(clip, opts = {}) {
   }
 }
 
-// Otevření podle public_id (odkaz ?c=, krok vpřed v historii).
+// Opening by public_id (the ?c= link, a step forward in history).
 async function openClipById(id, opts = {}) {
   if (!UUID_RE.test(id || "")) {
     history.replaceState(history.state, "", urlWithClip(null));
@@ -186,7 +186,7 @@ async function openClipById(id, opts = {}) {
 
 function closePlayer() {
   if (!player.open) return;
-  if (history.state?.player) history.back(); // popstate přehrávač zavře
+  if (history.state?.player) history.back(); // popstate closes the player
   else player.close();
 }
 
@@ -215,14 +215,14 @@ player.addEventListener("close", () => {
   if (playerReturnFocus && document.contains(playerReturnFocus)) playerReturnFocus.focus();
   playerReturnFocus = null;
 });
-// Šipky ←/→ listují klipy (mimo časovou osu, kde posouvají čas), ↑/↓ hlasitost, K = play/pauza, F = celá obrazovka.
+// Arrows ←/→ browse clips (except on the timeline, where they seek), ↑/↓ volume, K = play/pause, F = fullscreen.
 player.addEventListener("keydown", (e) => {
   const outside = !e.target.closest(".cp, input, textarea, select");
   if (e.key.toLowerCase() === "k" && outside) { e.preventDefault(); mainPlayer.toggle(); return; }
   if (e.key.toLowerCase() === "f" && outside && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); mainPlayer.toggleFullscreen(); return; }
   if ((e.key === "ArrowUp" || e.key === "ArrowDown") && outside) { e.preventDefault(); mainPlayer.volumeStep(e.key === "ArrowUp" ? 0.05 : -0.05); return; }
   if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-  // Časová osa a posuvníky šipky potřebují; jinde (i na tlačítkách přehrávače a na celé obrazovce) listují klipy.
+  // The timeline and sliders need the arrows; elsewhere (even on player buttons and in fullscreen) they browse clips.
   if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest(".cp-timeline, [role=\"slider\"], input, textarea, select")) return;
   e.preventDefault();
   stepPlayer(e.key === "ArrowLeft" ? -1 : 1);

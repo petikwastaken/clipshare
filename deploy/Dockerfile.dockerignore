@@ -1,4 +1,4 @@
-# Co se NEMÁ dostat do image (platí pro build z kořene repa)
+# What should NOT get into the image (applies to a build from the repo root)
 .git
 .env
 .env.*

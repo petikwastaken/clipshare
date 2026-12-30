@@ -1,19 +1,19 @@
 """
 Clipshare Discord bot.
 
-Co dělá:
-  1. Sleduje hlasové kanály (připojení, odpojení, ztlumení, ohlušení) a hry,
-     které lidé v kanálech hrají (jen hry, ne Spotify apod.). Při změně pošle
-     stav všech hlasových kanálů na backend (POST /bot/reportactivity).
-  2. Posílá seznam členů serveru (POST /bot/members) při startu a při změně.
-  3. Má příkaz /clipshare: co je Clipshare, počet klipů (GET /bot/stats) a odkaz.
-Obojí odesílá nejvýš jednou za 15 s.
+What it does:
+  1. Watches voice channels (join, leave, mute, deafen) and the games people
+     in the channels play (only games, not Spotify etc.). On a change it sends
+     the state of all voice channels to the backend (POST /bot/reportactivity).
+  2. Sends the list of server members (POST /bot/members) on startup and on a change.
+  3. Has the /clipshare command: what Clipshare is, number of clips (GET /bot/stats) and a link.
+Both 1 and 2 are sent at most once per 15 s.
 
-Spuštění (ze složky bot/):
+How to run (from the bot/ folder):
     pip install -r requirements.txt
     python bot.py
 
-Podrobný popis návrhu je v README.md.
+The design is described in detail in README.md.
 """
 
 import logging
@@ -30,13 +30,13 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 log = logging.getLogger("clipshare.bot")
 
 # ==============================================================================
-# Intenty = o jaké události si bot u Discordu řekne
+# Intents = which events the bot asks Discord for
 # ==============================================================================
-# `members` a `presences` jsou tzv. privilegované intenty. Musíš je zapnout
-# v Developer Portalu (Bot → Privileged Gateway Intents), jinak se bot nepřipojí.
-#   - voice_states: kdo je v kterém kanálu a jestli má deafen
-#   - members:      seznam členů serveru (bez něj by channel.members byl neúplný)
-#   - presences:    co člověk hraje (activities)
+# `members` and `presences` are so called privileged intents. You have to turn them on
+# in the Developer Portal (Bot -> Privileged Gateway Intents), otherwise the bot won't connect.
+#   - voice_states: who is in which channel and if they're deafened
+#   - members:      list of server members (without it channel.members would be incomplete)
+#   - presences:    what the person is playing (activities)
 intents = discord.Intents.none()
 intents.guilds = True
 intents.voice_states = True
@@ -45,21 +45,21 @@ intents.presences = True
 
 GUILD = discord.Object(id=config.DISCORD_GUILD_ID)
 
-# Obrázek emoji, které si bot sám nahraje do své aplikace.
+# Image of the emoji that the bot uploads to its own application.
 EMOJI_FILE = Path(__file__).with_name("clipshare.png")
 
 
 class ClipshareBot(discord.Client):
     def __init__(self):
         super().__init__(intents=intents)
-        # Strom slash příkazů (/clipshare).
+        # Tree of slash commands (/clipshare).
         self.tree = app_commands.CommandTree(self)
         self.backend = Backend(self)
-        self.emoji = ""  # "<:clipshare:ID> ", doplní load_emoji()
+        self.emoji = ""  # "<:clipshare:ID> ", filled in by load_emoji()
 
     async def load_emoji(self):
-        """Emoji aplikace může použít jen její vlastní bot, takže ID má každá
-        instance jiné. Najde se podle jména, a když chybí, bot ho nahraje."""
+        """Only the application's own bot can use its emoji, so every instance
+        has a different ID. It's found by name, and when it's missing the bot uploads it."""
         try:
             emojis = await self.fetch_application_emojis()
             emoji = next((e for e in emojis if e.name == "clipshare"), None)
@@ -70,19 +70,19 @@ class ClipshareBot(discord.Client):
             log.warning("Emoji clipshare se nepodařilo připravit, zprávy budou bez něj: %s", error)
 
     async def setup_hook(self):
-        """Proběhne jednou po přihlášení, ještě před on_ready."""
+        """Runs once after login, before on_ready."""
         await self.backend.start()
         await self.load_emoji()
 
-        # Zaregistruje příkazy na náš server. Stačí při každém startu,
-        # Discord si změny sám porovná.
+        # Registers the commands on our server. Doing it on every start is fine,
+        # Discord compares the changes by itself.
         self.tree.copy_global_to(guild=GUILD)
         try:
             await self.tree.sync(guild=GUILD)
         except discord.Forbidden:
-            # 50001 Missing Access: bot na serveru není, byl pozván bez scope
-            # `applications.commands`, nebo je špatně DISCORD_GUILD_ID.
-            # Reporty fungují i bez příkazu, proto bot poběží dál.
+            # 50001 Missing Access: the bot isn't on the server, it was invited without the
+            # `applications.commands` scope, or DISCORD_GUILD_ID is wrong.
+            # Reports work even without the command, so the bot keeps running.
             log.error(
                 "Příkaz /clipshare se nepodařilo zaregistrovat na server %s (Missing Access). "
                 "Zkontroluj DISCORD_GUILD_ID a pozvi bota znovu se scope "
@@ -103,30 +103,30 @@ def is_our_guild(guild: discord.Guild | None) -> bool:
 
 
 # ==============================================================================
-# Pravidelná synchronizace
+# Regular sync
 # ==============================================================================
-# Reporty při změnách můžou občas vypadnout (backend se restartuje, výpadek
-# internetu). Proto bot jednou za pár minut pošle stav znovu, i když se nic
-# nezměnilo. Backend podle toho zároveň pozná, že bot žije: když nepřijde
-# report déle než ~2× tenhle interval, bot nejspíš neběží.
+# Reports on changes can get lost sometimes (the backend restarts, the internet
+# goes down). That's why the bot sends the state again every few minutes, even when
+# nothing changed. It also tells the backend that the bot is alive: when no report
+# comes for longer than ~2x this interval, the bot probably isn't running.
 @tasks.loop(minutes=config.RESYNC_MINUTES)
 async def resync_loop():
     bot.backend.voice.something_changed()
 
 
 # ==============================================================================
-# Události
+# Events
 # ==============================================================================
 @bot.event
 async def on_ready():
-    """Po (znovu)připojení k Discordu pošleme aktuální stav a seznam členů.
+    """After (re)connecting to Discord we send the current state and the member list.
 
-    Bot mohl být vypnutý nebo odpojený a backend tak může mít starý stav.
-    on_ready se volá i po výpadku spojení, takže se tím vše srovná.
+    The bot could have been turned off or disconnected, so the backend can have an old state.
+    on_ready is also called after a connection dropout, so this puts everything back in sync.
     """
     log.info("Přihlášen jako %s", bot.user)
 
-    # Kdyby bota někdo přidal na cizí server, zatímco byl vypnutý.
+    # In case someone added the bot to a foreign server while it was turned off.
     for other in bot.guilds:
         if not is_our_guild(other):
             log.warning("Jsem na cizím serveru %s (%s), odcházím.", other.name, other.id)
@@ -136,11 +136,11 @@ async def on_ready():
         log.error("Bot není na serveru %s. Pozvi ho tam (viz README).", config.DISCORD_GUILD_ID)
         return
 
-    # Členové se mohli změnit, zatímco bot neběžel.
+    # Members could have changed while the bot wasn't running.
     bot.backend.members.something_changed()
 
-    # Smyčka hned při spuštění proběhne poprvé, takže stav pošle sama.
-    # Při opakovaném on_ready (po výpadku) už běží, tak report vyžádáme ručně.
+    # The loop runs for the first time right when it starts, so it sends the state itself.
+    # On a repeated on_ready (after a dropout) it's already running, so we request the report by hand.
     if resync_loop.is_running():
         bot.backend.voice.something_changed()
     else:
@@ -149,10 +149,10 @@ async def on_ready():
 
 @bot.event
 async def on_guild_join(guild: discord.Guild):
-    """Někdo přidal bota na server. Pokud to není náš server, hned odejdeme.
+    """Someone added the bot to a server. If it's not our server, we leave right away.
 
-    Jeden bot (a jeden backend) slouží jednomu serveru. Na cizích serverech
-    by jen zbytečně dostával jejich události.
+    One bot (and one backend) serves one server. On foreign servers
+    it would just get their events for nothing.
     """
     if not is_our_guild(guild):
         log.warning("Přidán na cizí server %s (%s), odcházím.", guild.name, guild.id)
@@ -161,38 +161,38 @@ async def on_guild_join(guild: discord.Guild):
 
 @bot.event
 async def on_voice_state_update(member: discord.Member, before: discord.VoiceState, after: discord.VoiceState):
-    """Někdo se připojil, odpojil, přešel jinam nebo změnil ohlušení, mikrofon, kameru."""
+    """Someone joined, left, moved or changed their deafen, mic or camera."""
     if member.bot or not is_our_guild(member.guild):
         return
 
-    # Připojil se, odpojil nebo přešel do jiného kanálu.
+    # Joined, left or moved to another channel.
     if before.channel != after.channel:
         bot.backend.voice.something_changed()
         return
 
-    # Zůstal ve stejném kanálu. Zajímá nás mikrofon a ohlušení. Kamera
-    # a streamování taky vyvolají tuhle událost, ty ignorujeme.
+    # Stayed in the same channel. We care about mic and deafen. Camera
+    # and streaming trigger this event too, we ignore those.
     if is_muted(before) != is_muted(after) or is_deafened(before) != is_deafened(after):
         bot.backend.voice.something_changed()
 
 
 @bot.event
 async def on_presence_update(before: discord.Member, after: discord.Member):
-    """Změnila se aktivita (hra, Spotify, status online/idle…)."""
+    """The activity changed (game, Spotify, online/idle status...)."""
     if after.bot or not is_our_guild(after.guild):
         return
 
-    # Mimo hlasový kanál nás hraní nezajímá.
+    # We don't care what people play outside a voice channel.
     if after.voice is None or after.voice.channel is None:
         return
 
-    # Tahle událost chodí i při změně statusu nebo písničky na Spotify.
-    # Reportujeme, jen když se změnila hra.
+    # This event also comes when the status or the Spotify song changes.
+    # We only report when the game changed.
     if current_games(before) != current_games(after):
         bot.backend.voice.something_changed()
 
 
-# Změny členů: backend drží kopii seznamu (pro výběr člověka v GUI a jména tagů).
+# Member changes: the backend keeps a copy of the list (for picking a person in the GUI and tag names).
 @bot.event
 async def on_member_join(member: discord.Member):
     if not member.bot and is_our_guild(member.guild):
@@ -207,7 +207,7 @@ async def on_member_remove(member: discord.Member):
 
 @bot.event
 async def on_member_update(before: discord.Member, after: discord.Member):
-    """Změna na serveru: přezdívka, profilovka na serveru (a role – ty ignorujeme)."""
+    """Change on the server: nickname, server avatar (and roles, we ignore those)."""
     if after.bot or not is_our_guild(after.guild):
         return
     if before.display_name != after.display_name or before.display_avatar != after.display_avatar:
@@ -216,7 +216,7 @@ async def on_member_update(before: discord.Member, after: discord.Member):
 
 @bot.event
 async def on_user_update(before: discord.User, after: discord.User):
-    """Změna účtu: username, globální jméno, profilovka (platí na všech serverech)."""
+    """Account change: username, global name, avatar (applies on all servers)."""
     if after.bot:
         return
     if (before.name, before.display_name, before.display_avatar) != (after.name, after.display_name, after.display_avatar):
@@ -224,10 +224,10 @@ async def on_user_update(before: discord.User, after: discord.User):
 
 
 # ==============================================================================
-# Příkaz /clipshare
+# The /clipshare command
 # ==============================================================================
 def clips_text(count: int) -> str:
-    """Věta o počtu klipů česky: „je 1 klip“, „jsou 3 klipy“, „je 248 klipů“."""
+    """Sentence with the number of clips in Czech: "je 1 klip", "jsou 3 klipy", "je 248 klipů"."""
     if count == 1:
         return "je **1 klip**"
     if 2 <= count <= 4:
@@ -237,9 +237,9 @@ def clips_text(count: int) -> str:
 
 @bot.tree.command(name="clipshare", description="Co je Clipshare a kde ho najdeš")
 async def clipshare_command(interaction: discord.Interaction):
-    """Zpráva pro členy serveru: proč Clipshare, co umí, kolik je tam klipů a odkaz."""
-    # Počet klipů se načítá z backendu. Discord chce odpověď do 3 s,
-    # proto nejdřív „Bot přemýšlí…“ a zprávu pošleme až potom.
+    """Message for server members: why Clipshare, what it can do, how many clips there are and a link."""
+    # The number of clips is loaded from the backend. Discord wants a response within 3 s,
+    # so first "Bot is thinking..." and we send the message after that.
     await interaction.response.defer()
     stats = await bot.backend.get_stats()
 
@@ -256,15 +256,15 @@ async def clipshare_command(interaction: discord.Interaction):
     embed = discord.Embed(
         title="Clipshare",
         description=description,
-        color=discord.Color(0xF2EA00),  # žlutá z brandu Clipshare
+        color=discord.Color(0xF2EA00),  # yellow from the Clipshare brand
     )
 
-    # Tlačítko s odkazem na web (Discord ho otevře v prohlížeči).
+    # Button with a link to the web (Discord opens it in the browser).
     view = discord.ui.View()
     view.add_item(discord.ui.Button(label="Otevřít Clipshare", url=config.CLIPSHARE_URL))
 
     await interaction.followup.send(embed=embed, view=view)
 
 if __name__ == "__main__":
-    # log_handler=None: logování už jsme nastavili výše přes basicConfig.
+    # log_handler=None: we already set up logging above with basicConfig.
     bot.run(config.DISCORD_BOT_TOKEN, log_handler=None)
