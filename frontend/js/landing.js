@@ -54,6 +54,7 @@
   function setStep(n) {
     if (stage.dataset.step === String(n)) return;
     stage.dataset.step = String(n);
+    if (n !== 1) stopReplay();
     placeClip();
     dots.forEach((d, i) => d.classList.toggle("on", i < n));
   }
@@ -85,9 +86,11 @@
   const clock = (t) => `0:${String(Math.floor(t)).padStart(2, "0")}`;
   let last = -1;
   const draw = () => {
+    if (replay) drawReplay();
     if (video.currentTime !== last && video.readyState >= 2) {
       last = video.currentTime;
       paint(video, Number(stage.dataset.step) === 5);
+      if (!replay && Number(stage.dataset.step) < 2) remember();
       for (const b of bars) b.style.width = `${(last / video.duration) * 100}%`;
       $("tl-now").textContent = clock(last);
     }
@@ -102,8 +105,95 @@
     if (!reduced) video.play().catch(() => {});
   }, { once: true });
   video.addEventListener("error", () => video.remove(), { once: true });
-  video.src = `/${VIDEO}${version}`; // from the root, the page runs on /en/ too
+  // From the root, the page runs on /en/ too. Downloaded whole: going back in the video
+  // would otherwise need a server that can send a part of a file
+  const src = `/${VIDEO}${version}`;
+  fetch(src)
+    .then((r) => (r.ok ? r.blob() : Promise.reject(r.status)))
+    .then((file) => { video.src = URL.createObjectURL(file); })
+    .catch(() => { video.src = src; });
   hclip.prepend(video); // invisible, but in the page: otherwise some phones don't play it
+
+  // ── The key: saves a clip like the app does ────────────────────────────────────────
+  // The last seconds of the picture are kept while the game runs. The key plays them back fast,
+  // then the video goes on from there, so the clip ends exactly where the game was.
+  const KEEP = 5; // seconds, the app keeps 30 or more
+  const STEP = 0.1;
+  const seconds = []; // [{ time, picture }], the oldest first
+  const main = views.find((v) => v.main);
+  const beep = new Audio(`/landing/saved.mp3${version}`);
+  beep.volume = 0.35;
+  const tryBtn = $("try");
+  let replay = null, sayAgain;
+  const since = (from) => (video.currentTime - from + video.duration) % video.duration;
+
+  function remember() {
+    const newest = seconds[seconds.length - 1];
+    if (newest && since(newest.time) < STEP) return;
+    const picture = seconds.length > KEEP / STEP ? seconds.shift().picture : document.createElement("canvas");
+    if (!picture.width || picture.width !== 352) { picture.width = 352; picture.height = 220; }
+    picture.getContext("2d").drawImage(video, ...main.view, 0, 0, 352, 220);
+    seconds.push({ time: video.currentTime, picture });
+  }
+
+  function drawReplay() {
+    const bar = $("replay-bar");
+    if (replay.back) {
+      const done = (performance.now() - replay.start) / 700;
+      if (done < 1) {
+        const { picture } = seconds[Math.round((1 - done) * (seconds.length - 1))];
+        main.g.drawImage(picture, 0, 0, main.view[2], main.view[3]);
+        bar.style.transform = `scaleX(${1 - done})`;
+        return;
+      }
+      replay.back = false;
+      hclip.classList.remove("back");
+      video.currentTime = replay.from;
+      video.play().catch(() => {});
+      return;
+    }
+    if (video.seeking) return;
+    let at = since(replay.from);
+    if (at > video.duration - 0.5) at = 0; // the video landed a bit before the place
+    bar.style.transform = `scaleX(${Math.min(1, at / replay.length)})`;
+    if (at >= replay.length) stopReplay();
+  }
+
+  function stopReplay() {
+    if (!replay) return;
+    if (replay.back) video.play().catch(() => {});
+    replay = null;
+    seconds.length = 0;
+    hclip.classList.remove("again", "back");
+  }
+
+  function saveClip() {
+    beep.currentTime = 0;
+    beep.play().catch(() => {}); // the page works without the sound too
+    clearTimeout(sayAgain);
+    $("try-say").textContent = tx("land.try.done");
+    sayAgain = setTimeout(() => { $("try-say").textContent = tx("land.try.go"); }, 5000);
+    if (reduced) return;
+    stage.querySelector(".flash").animate([{ opacity: 0.45 }, { opacity: 0 }], { duration: 450, easing: "ease-out" });
+    if (replay || video.paused || seconds.length < 2 || since(seconds[0].time) < 1) return;
+    replay = { back: true, start: performance.now(), from: seconds[0].time, length: since(seconds[0].time) };
+    video.pause();
+    hclip.classList.add("again", "back");
+  }
+  tryBtn.addEventListener("click", saveClip);
+
+  // C and not F8: Medal and Clipshare listen to F8 everywhere and would save a real clip.
+  // Only while the key is on the screen
+  document.addEventListener("keydown", (e) => {
+    if (e.key.toLowerCase() !== "c" || e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;
+    const r = tryBtn.getBoundingClientRect();
+    if (stage.dataset.step !== "1" || r.bottom < 0 || r.top > window.innerHeight) return;
+    e.preventDefault();
+    if (e.repeat) return;
+    tryBtn.classList.add("down");
+    setTimeout(() => tryBtn.classList.remove("down"), 140);
+    saveClip();
+  });
 
   if ("IntersectionObserver" in window) {
     const story = new IntersectionObserver((entries) => {
@@ -113,20 +203,6 @@
       }
     }, { rootMargin: "-50% 0px -50% 0px" });
     steps.forEach((el) => story.observe(el));
-  }
-
-  // Notification of the recording program: rotates Clipshare, NVIDIA, Medal, SteelSeries
-  const APPS = [["brand/mark.svg", "Clipshare"], ["landing/nvidia.png", "NVIDIA"], ["landing/medal.png", "Medal"], ["landing/steelseries.png", "SteelSeries"]];
-  let app = 0;
-  if (!reduced) {
-    const flashEl = stage.querySelector(".flash");
-    setInterval(() => {
-      if (stage.dataset.step !== "1" || document.hidden) return;
-      app = (app + 1) % APPS.length;
-      $("rec-logo").src = `/${APPS[app][0]}`;
-      $("rec-app").textContent = APPS[app][1];
-      flashEl.animate([{ opacity: 0.45 }, { opacity: 0 }], { duration: 600, easing: "ease-out" });
-    }, 2200);
   }
 
   // ── Price per month: Medal Premium for everyone vs one B2 bill ───────────────
@@ -176,6 +252,10 @@
   // On the web every language has its own address (build-landing.js). Locally without a build
   // there's only one page and it switches by reloading.
   const pageLang = document.documentElement.dataset.pageLang;
+  // The build picks the pictures of the app by language, without it they are switched here.
+  if (!pageLang && LANG !== "cs") {
+    document.querySelectorAll('img[src*="/landing/app-"]').forEach((i) => { i.src = i.getAttribute("src").replace("-cs.webp", `-${LANG}.webp`); });
+  }
   langBtn.textContent = next.code.toUpperCase();
   langBtn.setAttribute("aria-label", next.name);
   langBtn.addEventListener("click", (e) => {
@@ -208,6 +288,15 @@
     if (e.key === "Escape" && top.classList.contains("open")) { setMenu(false); menu.focus(); }
   });
   const onScroll = () => top.classList.toggle("scrolled", window.scrollY > 8);
+  // Download in the header steps in when no big download button is in sight.
+  if ("IntersectionObserver" in window) {
+    const seen = new Set();
+    const big = new IntersectionObserver((entries) => {
+      entries.forEach((e) => (e.isIntersecting ? seen.add(e.target) : seen.delete(e.target)));
+      $("grab").classList.toggle("on", !seen.size);
+    });
+    document.querySelectorAll('main a[href$="/releases/latest"]').forEach((a) => big.observe(a));
+  }
   window.addEventListener("scroll", onScroll, { passive: true });
   onScroll();
 

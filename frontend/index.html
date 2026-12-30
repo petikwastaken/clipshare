@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title data-i18n="land.meta.title">Clipshare: sdílení herních klipů pro partu, na vlastním serveru</title>
-  <meta name="description" data-i18n-attr="content:land.meta.desc" content="Open-source alternativa k Medalu pro herní party. Klipy z NVIDIA, Medalu i SteelSeries se po hře nahrají samy a najdete je na webu i na Discordu.">
+  <title data-i18n="land.meta.title">Clipshare: klipování her zdarma, pro tebe i celou partu</title>
+  <meta name="description" data-i18n-attr="content:land.meta.desc" content="Klip uložíš jednou klávesou a po hře ho má celá parta. Zdarma, bez reklam a s asi 50 MB paměti. Open-source alternativa k Medalu pro Windows 10 a 11.">
   <meta name="theme-color" content="#0F0F10">
-  <meta property="og:title" content="Clipshare: sdílení herních klipů pro partu, na vlastním serveru">
-  <meta property="og:description" content="Open-source alternativa k Medalu pro herní party. Klipy z NVIDIA, Medalu i SteelSeries se po hře nahrají samy a najdete je na webu i na Discordu.">
+  <meta property="og:title" content="Clipshare: klipování her zdarma, pro tebe i celou partu">
+  <meta property="og:description" content="Klip uložíš jednou klávesou a po hře ho má celá parta. Zdarma, bez reklam a s asi 50 MB paměti. Open-source alternativa k Medalu pro Windows 10 a 11.">
   <meta property="og:locale" content="cs_CZ">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Clipshare">
@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="preload" as="image" href="/landing/multipov.webp?v=202612301649">
+  <link rel="preload" as="image" href="/landing/multipov.webp?v=202612302350">
   <style>
     :root {
       color-scheme: dark;
@@ -104,17 +104,21 @@
     .login { min-width: 0; }
     .login #login-name:not([hidden]) + #login { display: none; }
     .login span { max-width: 18em; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .nav { display: flex; gap: 4px; margin-left: auto; }
+    .nav { display: flex; flex: none; gap: 4px; margin-left: auto; white-space: nowrap; }
     .nav a { padding: 8px 12px; border-radius: 8px; color: var(--text-2); font-size: 15px; font-weight: 500; text-decoration: none; }
     .nav a:hover { color: var(--text); background: rgba(255, 255, 255, .05); }
     .top-actions { display: flex; gap: 8px; align-items: center; min-width: 0; }
     .top-actions .lang, .top-actions .menu { flex: none; }
+    /* Only while no big download button is in sight, and where it leaves enough room for signing in. */
+    .grab { border-color: transparent; color: var(--text-2); visibility: hidden; opacity: 0; transition: opacity .2s, visibility .2s; }
+    .grab.on { visibility: visible; opacity: 1; }
+    @media (max-width: 700px), (min-width: 1101px) and (max-width: 1199px) { .grab { display: none; } }
     .lang-hint { display: block; padding: 12px 20px; text-align: center; font-size: 15px; font-weight: 500; background: var(--surface); color: var(--text); }
     .lang-hint[hidden] { display: none; }
     .lang { min-width: 44px; padding: 0 10px; font-family: var(--mono); font-weight: 500; font-size: 13px; border-color: transparent; color: var(--text-2); }
     .menu { display: none; width: 44px; padding: 0; border-color: transparent; }
 
-    @media (max-width: 960px) {
+    @media (max-width: 1100px) {
       .menu { display: inline-flex; }
       .nav {
         display: none; position: absolute; top: 68px; left: 0; right: 0;
@@ -137,9 +141,9 @@
     .ava { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font: 700 11px/1 var(--sans); color: #141413; flex: none; }
     /* Clip story: the text on the left scrolls, the window on the right stays (sticky) */
     .story { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); column-gap: clamp(32px, 5vw, 72px); }
-    .story > .txt { grid-column: 1; min-height: 76vh; display: flex; flex-direction: column; justify-content: center; gap: 18px; padding-block: 40px; }
+    .story > .txt { grid-column: 1; min-height: 58vh; display: flex; flex-direction: column; justify-content: center; gap: 18px; padding-block: 40px; }
     .story > .txt.intro { min-height: calc(100vh - 68px); gap: 28px; padding-block: 24px 64px; }
-    .story > .txt:last-of-type { min-height: 70vh; }
+    .story > .txt:last-of-type { min-height: 66vh; }
     .hero-copy h1 span { display: block; }
     .txt h2 { font-size: clamp(30px, 3.4vw, 46px); }
     .txt p { color: var(--text-2); font-size: clamp(17px, 1.5vw, 19px); max-width: 26em; }
@@ -149,7 +153,10 @@
     html { scroll-snap-type: y proximity; }
     .story > .txt { scroll-snap-align: center; }
     .stage { position: sticky; top: 68px; height: calc(100vh - 68px); display: flex; flex-direction: column; justify-content: center; }
-    .actions { display: flex; flex-wrap: wrap; gap: 12px; }
+    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
+    .aside { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0; color: var(--text-2); font-weight: 500; text-decoration: none; }
+    .aside:hover { color: var(--text); text-decoration: underline; text-underline-offset: 4px; }
+    .aside svg { width: 16px; height: 16px; }
     .facts { display: flex; flex-wrap: wrap; gap: 8px 20px; color: var(--muted); font-size: 14px; padding: 0; margin: 0; list-style: none; }
     .facts li { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
     .facts svg { width: 16px; height: 16px; color: var(--text-2); }
@@ -193,17 +200,27 @@
     .ill { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
     .screen .ava { width: 3.6cqw; height: 3.6cqw; font-size: 1.7cqw; }
 
-    /* 1: game + notification of the recording program */
-    .rec {
-      position: absolute; right: 3cqw; top: 3cqw; display: flex; align-items: center; gap: 1.6cqw;
-      padding: 1.4cqw 2.2cqw 1.4cqw 1.4cqw; border-radius: 1.4cqw; background: rgba(15, 15, 16, .88);
-      border: 1px solid rgba(255, 255, 255, .12);
-      opacity: 0; transform: translateY(-1.5cqw); transition: opacity .35s .15s, transform .35s .15s;
+    /* 1: the C key (or a click on the key) saves a clip: the picture goes back and plays again */
+    .tv { position: relative; }
+    .try {
+      position: absolute; z-index: 5; left: 50%; bottom: 8%; transform: translateX(-50%);
+      display: flex; align-items: center; gap: 14px; padding: 10px 22px 14px 12px; border: 0; border-radius: 16px;
+      background: rgba(15, 15, 16, .88); color: var(--text); font: 600 17px/1 var(--sans); white-space: nowrap;
+      cursor: pointer; touch-action: manipulation; transition: opacity .3s, visibility .3s;
     }
-    .rec img { width: 4.6cqw; height: 4.6cqw; border-radius: .8cqw; }
-    .rec b { display: block; font-weight: 600; }
-    .rec span { color: var(--text-2); font-size: 1.8cqw; }
-    .stage[data-step="1"] .rec { opacity: 1; transform: none; }
+    .try b { display: grid; place-items: center; width: 62px; height: 52px; border-radius: 10px; background: #F2F2F3; color: #141413; font-weight: 700; font-size: 20px; box-shadow: 0 6px 0 #A9A9AF; transition: transform .08s, box-shadow .08s; }
+    .try:hover b { background: #fff; }
+    .try:active b, .try.down b { transform: translateY(4px); box-shadow: 0 2px 0 #A9A9AF; }
+    .stage[data-step="1"] .try b { animation: press .45s .3s ease-out; }
+    @keyframes press { 35% { transform: translateY(4px); box-shadow: 0 2px 0 #A9A9AF; } }
+    .stage:not([data-step="1"]) .try { opacity: 0; visibility: hidden; }
+    .replay { position: absolute; inset: 0; border: 3px solid var(--text); border-radius: 15px; opacity: 0; transition: opacity .2s; }
+    .hclip.again .replay { opacity: 1; }
+    .replay span { position: absolute; left: 2.4cqw; top: 2.4cqw; display: flex; align-items: center; gap: 1cqw; padding: 1cqw 1.8cqw; border-radius: 1cqw; background: var(--text); color: #141413; font-weight: 700; }
+    .replay em { font-style: normal; }
+    .replay svg { width: 2.6cqw; height: 2.6cqw; }
+    .hclip:not(.back) .replay svg { display: none; }
+    .replay i { position: absolute; left: 0; bottom: 0; height: max(4px, .9cqw); width: 100%; background: var(--work); transform-origin: 0 0; }
     .flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
     .stage[data-step="1"] .flash { animation: flash .7s ease-out; }
     @keyframes flash { 0% { opacity: .5; } 100% { opacity: 0; } }
@@ -280,8 +297,7 @@
     /* Phone in portrait: the window is small, so the content in it is bigger */
     @media (max-width: 600px) and (orientation: portrait) {
       .layer, .hclip { font-size: 3.5cqw; }
-      .rec img { width: 7.5cqw; height: 7.5cqw; }
-      .rec span, .win-bar span, .job small, .job .size, .clip .m span, .people span:last-child, .pov-top span, .tl { font-size: 2.9cqw; }
+      .win-bar span, .job small, .job .size, .clip .m span, .people span:last-child, .pov-top span, .tl { font-size: 2.9cqw; }
       .win { left: 4cqw; right: 4cqw; top: 4cqw; }
       .win-bar img { width: 4cqw; height: 4cqw; }
       .job { grid-template-columns: 17cqw minmax(0, 1fr) auto; }
@@ -294,11 +310,59 @@
       .people .ava { width: 6.4cqw; height: 6.4cqw; font-size: 3cqw; }
     }
 
-    /* Numbers below the story */
-    .numbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
-    .numbers strong { display: block; font-size: clamp(36px, 4.4vw, 56px); line-height: 1; font-weight: 800; letter-spacing: -0.04em; margin-bottom: 12px; }
-    .numbers p { color: var(--text-2); font-size: 15px; max-width: 22em; }
-    @media (max-width: 760px) { .numbers { grid-template-columns: minmax(0, 1fr); } }
+    /* The Windows app: what it does not take */
+    .calm { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
+    .ram { display: grid; gap: 32px; margin-bottom: clamp(40px, 5vw, 64px); }
+    .ram .pay b { font-size: 20px; }
+    .calm h3 { font-size: clamp(22px, 2vw, 26px); font-weight: 800; letter-spacing: -0.03em; }
+    .calm p { margin-top: 8px; color: var(--text-2); font-size: 16px; }
+    .calm-note { margin-top: 32px; }
+    .calm-note a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+    @media (max-width: 700px) { .calm { grid-template-columns: minmax(0, 1fr); gap: 24px; } }
+
+    /* The Windows app: its real window */
+    .shot { width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--border); }
+    .move { display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); gap: clamp(24px, 4vw, 56px); align-items: center; margin-top: clamp(40px, 5vw, 64px); }
+    .move h3 { font-size: clamp(24px, 2.6vw, 34px); line-height: 1.12; font-weight: 800; letter-spacing: -0.03em; }
+    .move p { max-width: 38em; margin-top: 12px; color: var(--text-2); font-size: 17px; }
+    .move ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 24px; list-style: none; padding: 0; margin: 0; font-weight: 500; }
+    .move li { display: flex; align-items: center; gap: 12px; }
+    .move li img { border-radius: 8px; }
+    .tool p { color: var(--text-2); }
+    .tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(48px, 6vw, 80px) clamp(24px, 4vw, 48px); margin-top: clamp(56px, 8vw, 104px); }
+    .tool { display: grid; gap: 24px; align-content: start; }
+    .tool h3 { font-size: clamp(24px, 2.6vw, 34px); line-height: 1.12; font-weight: 800; letter-spacing: -0.03em; }
+    .tool p { max-width: 32em; margin-top: 12px; font-size: 17px; }
+    .tool:not(.full) .shot { aspect-ratio: 11 / 9; object-fit: cover; object-position: 50% 100%; }
+    .tool.full { grid-column: 1 / -1; grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); gap: clamp(24px, 4vw, 56px); align-items: center; }
+    .when { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 6fr); gap: clamp(32px, 5vw, 72px); align-items: center; }
+    .when dl { margin: 32px 0 20px; }
+    .when dt { padding-top: 16px; border-top: 1px solid var(--border); font-size: 17px; font-weight: 600; }
+    .when dd { margin: 2px 0 16px; color: var(--text-2); font-size: 16px; }
+    .get > div:first-child { display: grid; justify-items: start; }
+    .band .part h2, .band .get h2 { font-size: clamp(38px, 6vw, 76px); line-height: 1; }
+    .get .lead { margin-top: 20px; }
+    .get .btn { margin-top: 28px; }
+    .ways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin-top: clamp(40px, 5vw, 64px); }
+    .ways > div { padding: clamp(24px, 3vw, 40px); border: 1px solid var(--border); border-radius: 16px; background: var(--surface); }
+    .ways h3 { font-size: clamp(24px, 2.6vw, 34px); line-height: 1.12; font-weight: 800; letter-spacing: -0.03em; }
+    .ways h3 + p { margin-top: 10px; color: var(--text-2); }
+    .ways ul { margin: 24px 0 0; padding: 0; list-style: none; }
+    .ways li { position: relative; padding: 12px 0 12px 32px; border-top: 1px solid var(--border); }
+    .ways li::before { content: ""; position: absolute; left: 6px; top: 17px; width: 6px; height: 11px; border: solid var(--text); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+    .ways .note { margin-top: 20px; }
+    .ways .note a { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+    .band .part { margin-bottom: clamp(56px, 7vw, 96px); }
+    #srovnani { scroll-margin-top: 40px; }
+    .tool.flip { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); }
+    .tool.flip .shot { order: 1; }
+    @media (max-width: 900px) {
+      .tool.flip .shot { order: 0; }
+      .tools, .tool.full, .when, .ways, .move { grid-template-columns: minmax(0, 1fr); }
+      .shot.wide { aspect-ratio: 1; object-fit: cover; object-position: 0 0; }
+      .tool.full .shot { aspect-ratio: 4 / 3; object-fit: cover; object-position: 0 0; }
+    }
+
     /* Comparison */
     .cost { margin-bottom: 48px; display: grid; gap: 32px; }
     .cost-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 48px; }
@@ -313,6 +377,13 @@
     .pay .track { grid-column: 1 / -1; height: 28px; border-radius: 6px; background: var(--surface); overflow: hidden; }
     .pay .track i { display: block; height: 100%; min-width: 2px; border-radius: 0 4px 4px 0; background: #8E8E95; transition: width .35s cubic-bezier(.2, 0, 0, 1); }
     .pay.us .track i { background: var(--cta); }
+    /* From the lowest to the highest number that was measured */
+    .pay .track.range { background: repeating-linear-gradient(135deg, #5c5c63 0 6px, #3a3a40 6px 12px); }
+    .pay .track.range i { border-radius: 0; }
+    @media (max-width: 520px) {
+      .ram .pay { grid-template-columns: minmax(0, 1fr); }
+      .ram .pay strong { grid-row: 2; }
+    }
     .free { color: var(--text-2); font-size: 15px; }
     @media (max-width: 640px) { .ppl { width: 100%; } .ppl input { flex: 1; width: auto; } }
     @media (prefers-reduced-motion: reduce) { .pay .track i { transition: none; } }
@@ -342,6 +413,8 @@
     .sources a { color: var(--text-2); }
 
     /* Your own server */
+    .row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(32px, 5vw, 72px); align-items: center; }
+    #server .lead { margin: 20px 0 32px; }
     .costs { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--border); }
     .costs li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 24px; padding: 20px 0; border-bottom: 1px solid var(--border); }
     .costs b { font-size: 17px; font-weight: 600; }
@@ -357,8 +430,7 @@
     .term pre .p { color: var(--muted); user-select: none; }
 
     @media (max-width: 900px) {
-      #server .lead { margin: 16px 0 32px; }
-      .install { margin-top: 32px; }
+      .row { grid-template-columns: minmax(0, 1fr); }
     }
     @media (pointer: coarse) {
       .term-bar { padding-block: 4px; }
@@ -370,6 +442,7 @@
     .pass { text-align: center; }
     .pass .wrap { display: grid; justify-items: center; gap: 24px; }
     .pass .lead { margin: 0 auto; }
+    #end h2 { font-size: clamp(38px, 6vw, 76px); line-height: 1; }
     .pass-logo { width: 56px; height: 56px; }
 
     /* FAQ */
@@ -411,12 +484,14 @@
       </a>
       <nav class="nav" id="nav" aria-label="Hlavní navigace" data-i18n-attr="aria-label:land.nav.label">
         <a href="#jak" data-i18n="land.nav.how">Jak to funguje</a>
+        <a href="#klient" data-i18n="land.nav.app">Pro Windows</a>
         <a href="#srovnani" data-i18n="land.nav.compare">Srovnání</a>
         <a href="#server" data-i18n="land.nav.server">Vlastní server</a>
         <a href="#faq" data-i18n="land.nav.faq">Otázky</a>
       </nav>
       <div class="top-actions">
         <a class="btn lang" id="lang" href="#"></a>
+        <a class="btn grab" id="grab" href="https://github.com/petikwastaken/clipshare/releases/latest" rel="noopener" data-i18n="land.nav.get">Stáhnout</a>
         <a class="btn login" href="/spa.html"><span id="login-name" hidden></span><span id="login" data-i18n="land.login">Přihlásit se</span></a>
         <button class="btn menu" id="menu" type="button" aria-expanded="false" aria-controls="nav" aria-label="Otevřít navigaci" data-i18n-attr="aria-label:land.menuOpen">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
@@ -428,39 +503,40 @@
   <main id="main">
     <section class="wrap story" id="top">
       <div class="txt intro hero-copy">
-        <h1><span data-i18n="land.hero.title1">Klipy celé party.</span><span data-i18n="land.hero.title2">Na jednom místě.</span></h1>
-        <p class="lead" data-i18n="land.hero.lead">Klipuj přímo v Clipsharu, nebo dál v NVIDII, Medalu či SteelSeries. Klipy se po hře nahrají samy a parta je najde na webu i ve voicu na Discordu.</p>
+        <h1><span data-i18n="land.hero.title1">Konečně klipování</span><span data-i18n="land.hero.title2">postavené správně.</span></h1>
+        <p class="lead" data-i18n="land.hero.lead">Zmáčkneš klávesu a klip je tvůj. Po hře ho má i celá parta, aniž bys něco posílal. A celé si to vezme asi 50 MB paměti.</p>
         <div class="actions">
           <a class="btn go big" href="https://github.com/petikwastaken/clipshare/releases/latest" rel="noopener">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>
             <span data-i18n="land.hero.get">Stáhnout pro Windows</span>
           </a>
-          <a class="btn big" href="#server">
-            <span data-i18n="land.hero.own">Spustit vlastní</span>
+          <a class="aside" href="#server">
+            <span data-i18n="land.hero.own">Chci server pro partu</span>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
           </a>
         </div>
         <ul class="facts">
-          <li data-i18n="land.hero.f1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Open source</li>
+          <li data-i18n="land.hero.f1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Zdarma a open source</li>
           <li data-i18n="land.hero.f2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Bez reklam a vodoznaku</li>
-          <li data-i18n="land.hero.f3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Klipy na vašem úložišti</li>
+          <li data-i18n="land.hero.f3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Bez účtu</li>
+          <li data-i18n="land.hero.f4"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Windows 10 a 11</li>
         </ul>
       </div>
 
-      <div class="stage-col" aria-hidden="true">
+      <div class="stage-col">
         <div class="stage" id="stage" data-step="0">
-          <div class="screen">
+          <div class="tv">
+          <div class="screen" aria-hidden="true">
             <div class="layer l-game">
               <div class="flash"></div>
-              <div class="rec"><img id="rec-logo" src="/brand/mark.svg" alt=""><div><b data-i18n="land.st.saved">Klip uložen</b><span id="rec-app">Clipshare</span></div></div>
             </div>
 
             <div class="layer l-up">
               <div class="win">
                 <div class="win-bar"><img src="/brand/mark.svg" alt="">Clipshare<span data-i18n="land.st.gameOver">Hra skončila · 3 klipy</span></div>
-                <div class="job"><div class="th" data-slot="2"></div><div><b data-i18n="land.demo.clip">Neshiftíme, jedeme bomby</b><small class="ok-t" data-i18n="land.st.done">Nahráno</small></div><span class="size">184 → 110 MB</span></div>
-                <div class="job"><div class="th"><img src="/landing/c2.webp?v=202612301649" alt=""></div><div><b data-i18n="land.lib.c2">Chtěl bych oznámit, že jsem momentálně spad do lávy</b><small data-i18n="land.st.converting">Převod do AV1</small><div class="prog"><i></i></div></div><span class="size">96 MB</span></div>
-                <div class="job"><div class="th"><img src="/landing/c3.webp?v=202612301649" alt=""></div><div><b data-i18n="land.lib.c3">Standa raguje v R.E.P.O. shopu</b><small data-i18n="land.st.queued">Ve frontě</small></div><span class="size">71 MB</span></div>
+                <div class="job"><div class="th" data-slot="2"></div><div><b data-i18n="land.demo.clip">Neshiftíme, jedeme bomby</b><small class="ok-t" data-i18n="land.st.done">Nahráno</small></div><span class="size">67 → 27 MB</span></div>
+                <div class="job"><div class="th"><img src="/landing/c2.webp?v=202612302350" alt=""></div><div><b data-i18n="land.lib.c2">Chtěl bych oznámit, že jsem momentálně spad do lávy</b><small data-i18n="land.st.converting">Převod do AV1</small><div class="prog"><i></i></div></div><span class="size">66 MB</span></div>
+                <div class="job"><div class="th"><img src="/landing/c3.webp?v=202612302350" alt=""></div><div><b data-i18n="land.lib.c3">Standa raguje v R.E.P.O. shopu</b><small data-i18n="land.st.queued">Ve frontě</small></div><span class="size">66 MB</span></div>
               </div>
             </div>
 
@@ -471,13 +547,13 @@
               </div>
               <div class="grid">
                 <div class="clip new"><div class="th" data-slot="3"></div><div class="m"><b data-i18n="land.demo.clip">Neshiftíme, jedeme bomby</b><div class="avas"><span class="ava" data-ini="1" style="background:#F2B8A0">K</span><span class="ava" data-ini="3" style="background:#C9B8F0">O</span><span class="ava" data-ini="2" style="background:#A8D8C8">M</span><span data-i18n="land.st.now">právě teď</span></div></div></div>
-                <div class="clip"><div class="th"><img src="/landing/c2.webp?v=202612301649" alt=""></div><div class="m"><b data-i18n="land.lib.c2">Chtěl bych oznámit, že jsem momentálně spad do lávy</b><span data-i18n="land.lib.c2m">Minecraft · včera</span></div></div>
-                <div class="clip"><div class="th"><img src="/landing/c3.webp?v=202612301649" alt=""></div><div class="m"><b data-i18n="land.lib.c3">Standa raguje v R.E.P.O. shopu</b><span data-i18n="land.lib.c3m">R.E.P.O. · včera</span></div></div>
-                <div class="clip"><div class="th"><img src="/landing/c4.webp?v=202612301649" alt=""></div><div class="m"><b data-i18n="land.lib.c4">Hej, můžeš mě nechat mluvit?</b><span data-i18n="land.lib.c4m">Among Us · v pondělí</span></div></div>
-                <div class="clip"><div class="th"><img src="/landing/c5.webp?v=202612301649" alt=""></div><div class="m"><b data-i18n="land.lib.c5">AK vs. brokovnice</b><span data-i18n="land.lib.c5m">CS2 · v pondělí</span></div></div>
-                <div class="clip"><div class="th"><img src="/landing/c6.webp?v=202612301649" alt=""></div><div class="m"><b data-i18n="land.lib.c6">Sundej mi tu spearu</b><span data-i18n="land.lib.c6m">Rust · v neděli</span></div></div>
-                <div class="clip"><div class="th"><img src="/landing/c7.webp?v=202612301649" alt=""></div><div class="m"><b data-i18n="land.lib.c7">Utečte! Utečte!</b><span data-i18n="land.lib.c7m">R.E.P.O. · v neděli</span></div></div>
-                <div class="clip"><div class="th"><img src="/landing/c8.webp?v=202612301649" alt=""></div><div class="m"><b data-i18n="land.lib.c8">Rush, don't stop!</b><span data-i18n="land.lib.c8m">CS2 · minulý týden</span></div></div>
+                <div class="clip"><div class="th"><img src="/landing/c2.webp?v=202612302350" alt=""></div><div class="m"><b data-i18n="land.lib.c2">Chtěl bych oznámit, že jsem momentálně spad do lávy</b><span data-i18n="land.lib.c2m">Minecraft · včera</span></div></div>
+                <div class="clip"><div class="th"><img src="/landing/c3.webp?v=202612302350" alt=""></div><div class="m"><b data-i18n="land.lib.c3">Standa raguje v R.E.P.O. shopu</b><span data-i18n="land.lib.c3m">R.E.P.O. · včera</span></div></div>
+                <div class="clip"><div class="th"><img src="/landing/c4.webp?v=202612302350" alt=""></div><div class="m"><b data-i18n="land.lib.c4">Hej, můžeš mě nechat mluvit?</b><span data-i18n="land.lib.c4m">Among Us · v pondělí</span></div></div>
+                <div class="clip"><div class="th"><img src="/landing/c5.webp?v=202612302350" alt=""></div><div class="m"><b data-i18n="land.lib.c5">AK vs. brokovnice</b><span data-i18n="land.lib.c5m">CS2 · v pondělí</span></div></div>
+                <div class="clip"><div class="th"><img src="/landing/c6.webp?v=202612302350" alt=""></div><div class="m"><b data-i18n="land.lib.c6">Sundej mi tu spearu</b><span data-i18n="land.lib.c6m">Rust · v neděli</span></div></div>
+                <div class="clip"><div class="th"><img src="/landing/c7.webp?v=202612302350" alt=""></div><div class="m"><b data-i18n="land.lib.c7">Utečte! Utečte!</b><span data-i18n="land.lib.c7m">R.E.P.O. · v neděli</span></div></div>
+                <div class="clip"><div class="th"><img src="/landing/c8.webp?v=202612302350" alt=""></div><div class="m"><b data-i18n="land.lib.c8">Rush, don't stop!</b><span data-i18n="land.lib.c8m">CS2 · minulý týden</span></div></div>
               </div>
             </div>
 
@@ -497,7 +573,7 @@
             </div>
 
             <div class="layer l-pov">
-              <div class="pov-top"><b data-i18n="land.demo.clip">Neshiftíme, jedeme bomby</b><span data-i18n="land.demo.views">Multi-POV · 3 pohledy</span></div>
+              <div class="pov-top"><b data-i18n="land.demo.clip">Neshiftíme, jedeme bomby</b><span data-i18n="land.demo.views">Multiclip · 3 pohledy</span></div>
               <div class="povs">
                 <div class="pv" data-slot="5"></div>
                 <div class="pv" data-media="pov2"><canvas class="ill"></canvas><span class="who" data-n="3">Ondra</span></div>
@@ -509,47 +585,172 @@
               <canvas class="ill"></canvas>
               <div class="hbar"><i></i></div>
               <span class="who" data-n="1">Karel</span>
+              <div class="replay"><span><svg viewBox="0 0 24 24" fill="currentColor"><path d="M11 5v14L2 12zM21 5v14l-9-7z"/></svg><em data-i18n="land.try.clip">Tvůj klip</em></span><i id="replay-bar"></i></div>
             </div>
           </div>
-          <div class="dots" id="dots"><i></i><i></i><i></i><i></i><i></i></div>
+          <button class="try" id="try" type="button" aria-label="Vyzkoušet klipnutí, klávesa C" data-i18n-attr="aria-label:land.try.label"><b>C</b><span id="try-say" data-i18n="land.try.go">Zkus to</span></button>
+          </div>
+          <div class="dots" id="dots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
         </div>
       </div>
 
       <div class="txt" data-step="1" id="jak">
-        <span class="tag"><img src="/brand/mark.svg" alt=""><img src="/landing/nvidia.png" alt=""><img src="/landing/medal.png" alt=""><img src="/landing/steelseries.png" alt=""></span>
-        <h2 data-i18n="land.s1.title">Klipneš jako vždycky.</h2>
-        <p data-i18n="land.s1.text">Nahrávat umí rovnou Clipshare. A když jsi zvyklý na NVIDII, Medal nebo SteelSeries, zůstaň u nich, klipy si najde sám.</p>
+        <span class="tag"><img src="/brand/mark.svg" alt=""><img src="/landing/nvidia.png" alt=""><img src="/landing/medal.png" alt=""><img src="/landing/steelseries.png" alt=""><img src="/landing/amd.svg" alt=""></span>
+        <h2 data-i18n="land.s1.title">Klipneš jednou klávesou.</h2>
+        <p data-i18n="land.s1.text">Nahrává rovnou Clipshare. A když už klipuješ v NVIDII, Medalu, SteelSeries nebo AMD, zůstaň u nich, klipy si najde sám.</p>
       </div>
       <div class="txt" data-step="2">
         <h2 data-i18n="land.s2.title">Po hře se klip nahraje sám.</h2>
-        <p data-i18n="land.s2.text">Během hry klient nic neposílá. Pak klip převede do AV1, zhruba o 40 % menší, a nahraje ho.</p>
+        <p data-i18n="land.s2.text">Při hraní patří síť hře. Když ji vypneš, Clipshare klip zmenší a pošle ho partě, pokud jste spolu byli ve voicu.</p>
       </div>
       <div class="txt" data-step="3">
         <h2 data-i18n="land.s3.title">Parta ho hned má.</h2>
-        <p data-i18n="land.s3.text">Klip je v knihovně party, otagovaný podle toho, kdo byl ve VC a co se hrálo. Hledáš podle kamaráda, ne podle souboru.</p>
+        <p data-i18n="land.s3.text">Klip je v knihovně party, otagovaný podle toho, kdo byl ve voicu a co se hrálo. Hledáš podle kamaráda, ne podle souboru.</p>
       </div>
       <div class="txt" data-step="4">
-        <h2 data-i18n="land.s4.title">Pusťte si ho ve voicechatu.</h2>
+        <h2 data-i18n="land.s4.title">Pusťte si ho ve voicu.</h2>
         <p data-i18n="land.s4.text">Clipshare běží v Discordu jako Activity. A když pošleš odkaz do chatu, rozbalí se s náhledem.</p>
       </div>
       <div class="txt" data-step="5">
         <h2 data-i18n="land.s5.title">Každý pohled najednou.</h2>
-        <p data-i18n="land.s5.text">Klipnulo víc lidí? Clipshare klipy spáruje podle času a zvuku a přehraje je vedle sebe.</p>
+        <p data-i18n="land.s5.text">Klipnulo víc lidí? Clipshare klipy srovná a přehraje je vedle sebe. To je Multiclip.</p>
+      </div>
+    </section>
+
+    <!-- The Windows app. The pictures are its real window with made-up clips. -->
+    <section class="band alt" id="klient">
+      <div class="wrap">
+        <div class="head">
+          <h2 data-i18n="land.app.title">Nebere si skoro nic.</h2>
+        </div>
+
+        <div class="ram">
+          <div class="pay us">
+            <div><b>Clipshare</b></div>
+            <strong>~50 MB RAM</strong>
+            <div class="track" aria-hidden="true"><i style="width:3.8%"></i></div>
+          </div>
+          <div class="pay">
+            <div><b>Medal</b></div>
+            <strong data-i18n="land.ram.medalMb">470 MB až 1,3 GB RAM</strong>
+            <div class="track range" aria-hidden="true"><i style="width:36%"></i></div>
+          </div>
+        </div>
+
+        <div class="calm">
+          <div><h3 data-i18n="land.app.f2">~1 % procesoru</h3><p data-i18n="land.app.f2t">Video zpracuje grafika.</p></div>
+          <div><h3 data-i18n="land.app.f3">Síť až po hře</h3><p data-i18n="land.app.f3t">Ping ti nezvedne.</p></div>
+          <div><h3 data-i18n="land.app.f4">Bez telemetrie</h3><p data-i18n="land.app.f4t">Žádné sledování ani reklamy.</p></div>
+        </div>
+        <p class="note calm-note"><span data-i18n="land.app.note">Clipshare při nahrávání 1920×1200 a 60 FPS, RTX 3050 a Ryzen 5 5500. Medal na jiných počítačích podle konkurenčních programů</span> <a href="https://echoclip.link/medal-alternative" rel="noopener">Echo</a> <span data-i18n="land.cmp.srcAnd">a</span> <a href="https://www.ascent.gg/blog/ascent-vs-medal-vs-outplayed-cpu-ram-deadlock" rel="noopener">Ascent</a>.</p>
       </div>
     </section>
 
     <section class="band">
-      <div class="wrap numbers">
-        <div><strong>2–4 MB</strong><p data-i18n="land.how.n1">paměti si vezme klient na pozadí, když nenahrává. Rust, žádný Electron.</p></div>
-        <div><strong>0</strong><p data-i18n="land.how.n2">uploadů během hry. Síť patří hře.</p></div>
-        <div><strong data-i18n="land.how.n3big">−40 %</strong><p data-i18n="land.how.n3">menší klip z NVIDIE po převodu do AV1. Rozlišení i fps zůstávají.</p></div>
+      <div class="wrap">
+        <div class="get">
+          <div>
+            <h2 data-i18n="land.get.title">Clipshare je zdarma.</h2>
+            <p class="lead" data-i18n="land.get.lead">Celý, bez předplatného a bez placené verze. Začni klidně sám a partu přidej, až budeš chtít.</p>
+            <a class="btn go big" href="https://github.com/petikwastaken/clipshare/releases/latest" rel="noopener">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>
+              <span data-i18n="land.hero.get">Stáhnout pro Windows</span>
+            </a>
+          </div>
+          <div class="ways">
+            <div>
+              <h3 data-i18n="land.get.solo">Bez party</h3>
+              <p data-i18n="land.get.solo0">Nainstaluješ a klipuješ. Nepotřebuješ účet ani server.</p>
+              <ul>
+                <li data-i18n="land.get.solo1">Klávesou, kterou si zvolíš, uložíš posledních 15 vteřin až 5 minut</li>
+                <li data-i18n="land.get.solo5">Vlastní zvuk klipnutí, nebo nový z generátoru</li>
+                <li data-i18n="land.get.solo2">Klip ořízneš a namícháš v něm zvuk</li>
+                <li data-i18n="land.get.solo3">Zmenšíš ho a vložíš do chatu</li>
+                <li data-i18n="land.get.solo4">Klipy zůstanou v tvém počítači</li>
+              </ul>
+            </div>
+            <div>
+              <h3 data-i18n="land.get.party">S partou</h3>
+              <p data-i18n="land.get.party0">Všechno, co bez party, a navíc máte klipy pohromadě.</p>
+              <ul>
+                <li data-i18n="land.get.party1">Klipy se po hře nahrají samy</li>
+                <li data-i18n="land.get.party2">Společná knihovna na webu i v Discordu</li>
+                <li data-i18n="land.get.party3">Automatický tagging klipů</li>
+                <li data-i18n="land.get.party4">Multiclip: stejný moment z pohledu každého</li>
+              </ul>
+              <p class="note"><span data-i18n="land.get.partyNote">Jeden z vás k tomu spustí Clipshare instanci, taky zdarma. Platí se jen úložiště nad 10 GB, jednou za všechny.</span> <a href="#server" data-i18n="land.get.partyLink">Jak ji spustit</a></p>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
-    <section class="band alt" id="srovnani">
+
+    <section class="band alt">
       <div class="wrap">
         <div class="head">
-          <h2 data-i18n="land.cmp.title">S Medalem platí každý. S Clipsharem jen úložiště.</h2>
-          <p class="lead" data-i18n="land.cmp.lead">Úložiště se platí každý měsíc podle toho, kolik klipy zabírají.</p>
+          <h2 data-i18n="land.lib.title">Všechny klipy v jednom okně.</h2>
+          <p class="lead" data-i18n="land.lib.text">Najdeš je podle názvu, hry nebo tagu. Mráček znamená, že klip už má i parta.</p>
+        </div>
+        <img class="shot wide" src="/landing/app-library-cs.webp?v=202612302350" width="1920" height="1145" loading="lazy" alt="Okno Clipsharu s knihovnou klipů" data-i18n-attr="alt:land.lib.alt">
+        <div class="move">
+          <div>
+            <h3 data-i18n="land.move.title">Přecházíš z Medalu? Klipy ti zůstanou.</h3>
+            <p data-i18n="land.move.text">Clipshare najde klipy, které už máš v počítači, a ukáže je ve své knihovně. Nic nepřesouvá ani nemaže.</p>
+            <p data-i18n="land.move.keep">Nechceš měnit program? Klipuj dál po svém. Clipshare si nové klipy vezme sám a pošle je partě.</p>
+          </div>
+          <ul>
+            <li><img src="/landing/medal.png" alt="" width="40" height="40">Medal</li>
+            <li><img src="/landing/nvidia.png" alt="" width="40" height="40">NVIDIA</li>
+            <li><img src="/landing/steelseries.png" alt="" width="40" height="40">SteelSeries</li>
+            <li><img src="/landing/amd.svg" alt="" width="40" height="40">AMD</li>
+          </ul>
+        </div>
+
+        <div class="tools">
+          <div class="tool full">
+            <img class="shot" src="/landing/app-editor-cs.webp?v=202612302350" width="1600" height="822" loading="lazy" alt="Editor klipu s ořezem, tagy a viditelností" data-i18n-attr="alt:land.edit.alt">
+            <div><h3 data-i18n="land.edit.title">Pošleš jen to, co chceš.</h3><p data-i18n="land.edit.text">Vybereš, odkud kam se klip přehraje. A když je v něm něco, co nikdo vidět nemá, tu část odřízneš.</p></div>
+          </div>
+          <div class="tool">
+            <img class="shot" src="/landing/app-mixer-cs.webp?v=202612302350" width="1100" height="1086" loading="lazy" alt="Hlasitost hry, Discordu a mikrofonu v uloženém klipu" data-i18n-attr="alt:land.mix.alt">
+            <div><h3 data-i18n="land.mix.title">Discord moc nahlas? Ztlum ho až potom.</h3><p data-i18n="land.mix.text">Hra, Discord, ostatní programy a mikrofon můžou mít každý svou zvukovou stopu.</p></div>
+          </div>
+          <div class="tool">
+            <img class="shot" src="/landing/app-copy-cs.webp?v=202612302350" width="1100" height="860" loading="lazy" alt="Nabídka velikostí, na které se klip zmenší" data-i18n-attr="alt:land.copy.alt">
+            <div><h3 data-i18n="land.copy.title">Do chatu jedním klikem.</h3><p data-i18n="land.copy.text">Clipshare klip zmenší na velikost, kterou vybereš, a dá ho do schránky. V chatu zmáčkneš Ctrl+V. Původní soubor zůstane.</p></div>
+          </div>
+          <div class="tool full flip">
+            <img class="shot" src="/landing/app-sound-cs.webp?v=202612302350" width="1300" height="885" loading="lazy" alt="Generátor zvuku, který zazní po uložení klipu" data-i18n-attr="alt:land.snd.alt">
+            <div><h3 data-i18n="land.snd.title">Klipnutí zní, jak chceš.</h3><p data-i18n="land.snd.text">Vyber si hotový zvuk, nahraj vlastní, nebo si nech namíchat nový. Když se povede, pošli kamarádovi seed a bude mít stejný.</p></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="band">
+      <div class="wrap when">
+        <div>
+          <h2 data-i18n="land.when.title">Sám pošle jen to, co patří partě.</h2>
+          <dl>
+            <dt data-i18n="land.when.a">Ve voicu s partou</dt><dd data-i18n="land.when.at">Klip se po hře zmenší, otaguje a nahraje.</dd>
+            <dt data-i18n="land.when.b">Sám ve voicu, nebo mimo něj</dt><dd data-i18n="land.when.bt">Zůstane v tvém počítači. Pošleš ho, když budeš chtít.</dd>
+            <dt data-i18n="land.when.c">Víc part</dt><dd data-i18n="land.when.ct">Klip dostane ta, se kterou sedíš ve voicu.</dd>
+          </dl>
+          <p class="note" data-i18n="land.when.note">Kdo je ve voicu, řekne Clipsharu Discord bot tvojí party. Bez bota nahráváš klipy ručně.</p>
+        </div>
+        <img class="shot" src="/landing/app-uploads-cs.webp?v=202612302350" width="1300" height="889" loading="lazy" alt="Clipshare nahrává tři klipy po konci hry" data-i18n-attr="alt:land.when.alt">
+      </div>
+    </section>
+
+    <section class="band alt" id="instance">
+      <div class="wrap">
+        <div class="head part">
+          <h2 data-i18n="land.inst.title">Clipshare instance</h2>
+          <p class="lead" data-i18n="land.inst.lead">Společné místo pro klipy celé party. Jeden z vás ji spustí na svém serveru, ostatní se jen přihlásí přes Discord.</p>
+        </div>
+        <div class="head" id="srovnani">
+          <h2 data-i18n="land.cmp.title">Medal Premium platí každý. Úložiště jen jeden z vás.</h2>
+          <p class="lead" data-i18n="land.cmp.lead">Clipshare nic nestojí. Platíte jen místo, které klipy zabírají, a prvních 10 GB je zdarma.</p>
         </div>
 
         <div class="cost">
@@ -565,7 +766,7 @@
             <div class="track" aria-hidden="true"><i id="bar-medal" style="width:50%"></i></div>
           </div>
           <div class="pay us">
-            <div><b>Clipshare</b><small id="ours-sub">&nbsp;</small></div>
+            <div><b data-i18n="land.cost.ours">Clipshare zdarma + úložiště</b><small id="ours-sub">&nbsp;</small></div>
             <strong id="sum-ours">2,02 $</strong>
             <div class="track" aria-hidden="true"><i id="bar-ours" style="width:2%"></i></div>
           </div>
@@ -588,7 +789,7 @@
               <tr><th data-i18n="land.cmp.wm">Vodoznak při stažení</th><td class="bad" data-i18n="land.cmp.yes">Ano</td><td data-i18n="land.cmp.no">Ne</td><td class="us" data-i18n="land.cmp.no">Ne</td></tr>
               <tr><th data-i18n="land.cmp.quality">Kvalita na cloudu</th><td class="bad" data-i18n="land.cmp.qFree">Omezené rozlišení a fps</td><td data-i18n="land.cmp.qPremium">Originál</td><td class="us" data-i18n="land.cmp.qOurs">Původní rozlišení a fps, AV1</td></tr>
               <tr><th data-i18n="land.cmp.where">Kde klipy leží</th><td data-i18n="land.cmp.whereMedal">Servery Medalu</td><td data-i18n="land.cmp.whereMedal">Servery Medalu</td><td class="us" data-i18n="land.cmp.whereOurs">Vaše úložiště, váš server</td></tr>
-              <tr><th data-i18n="land.cmp.party">Pro partu</th><td data-i18n="land.cmp.partyMedal">Každý má svůj profil</td><td data-i18n="land.cmp.partyMedal">Každý má svůj profil</td><td class="us" data-i18n="land.cmp.partyOurs">Společná knihovna, multi-POV, Activity</td></tr>
+              <tr><th data-i18n="land.cmp.party">Pro partu</th><td data-i18n="land.cmp.partyMedal">Každý má svůj profil</td><td data-i18n="land.cmp.partyMedal">Každý má svůj profil</td><td class="us" data-i18n="land.cmp.partyOurs">Společná knihovna, multiclip, Activity</td></tr>
               <tr><th data-i18n="land.cmp.cost">Cena</th><td data-i18n="land.cmp.costFree">0 $</td><td data-i18n="land.cmp.costPremium">9,99 $ měsíčně za osobu</td><td class="us" data-i18n="land.cmp.costOurs">Jen úložiště, za celou partu</td></tr>
             </tbody>
           </table>
@@ -606,8 +807,8 @@
 
     <section class="band" id="server">
       <div class="wrap">
-        <div class="row start">
-          <div class="copy">
+        <div class="row">
+          <div>
             <h2 data-i18n="land.srv.title">Starý notebook stačí.</h2>
             <p class="lead" data-i18n="land.srv.lead">Každá parta má vlastní Clipshare. Nastavení zabere asi 20 minut, většinou klikáním v Discordu a Cloudflare.</p>
             <ul class="costs">
@@ -639,10 +840,9 @@
 
     <section class="band alt pass">
       <div class="wrap">
-        <img class="pass-logo" src="/brand/mark.svg" alt="">
         <h2 data-i18n="land.pass.title">Nikdo z party to nerozjede?</h2>
         <p class="lead" data-i18n="land.pass.lead">Pošli tuhle stránku tomu, kdo u vás spravuje Discord server.</p>
-        <button class="btn go big" id="share" type="button">
+        <button class="btn big" id="share" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
           <span data-i18n="land.pass.btn">Zkopírovat odkaz</span>
         </button>
@@ -656,10 +856,25 @@
           <details><summary data-i18n="land.faq.q1">Kolik to stojí?</summary><p data-i18n="land.faq.a1">Clipshare je zdarma. Platí se jen úložiště podle využití: na Backblaze B2 6,95 $ za TB měsíčně, prvních 10 GB zdarma.</p></details>
           <details><summary data-i18n="land.faq.q2">Jak se dostanu do Clipsharu své party?</summary><p data-i18n="land.faq.a2">Admin vaší instance tě přidá podle Discord účtu. Pak se přihlásíš přes Discord.</p></details>
           <details><summary data-i18n="land.faq.q3">Kdo uvidí moje klipy?</summary><p data-i18n="land.faq.a3">Veřejný klip přehraje každý s odkazem, soukromý jen členové vaší instance. Klipy leží na úložišti vaší party.</p></details>
-          <details><summary data-i18n="land.faq.q4">Musím přestat používat Medal?</summary><p data-i18n="land.faq.a4">Ne. Clipshare umí klipovat sám, ale bere i klipy z Medalu, NVIDIA a SteelSeries. Jen je už nemusíš posílat na cizí servery.</p></details>
-          <details><summary data-i18n="land.faq.q5">Co o mně ví bot?</summary><p data-i18n="land.faq.a5">Bot je volitelný. Vidí, kdo je v kterém voice kanálu, jestli má vypnutý mikrofon a co hraje. Slouží jen k tagování a admin má členy předem upozornit.</p></details>
-          <details><summary data-i18n="land.faq.q6">Funguje to na Macu nebo Linuxu?</summary><p data-i18n="land.faq.a6">Web a Activity ano. Klient pro automatický upload je zatím jen pro Windows.</p></details>
+          <details><summary data-i18n="land.faq.q4">Musím přestat používat Medal?</summary><p data-i18n="land.faq.a4">Ne. Clipshare umí klipovat sám, ale bere i klipy z Medalu, NVIDIA, SteelSeries a AMD. Jen je už nemusíš posílat na cizí servery.</p></details>
+          <details><summary data-i18n="land.faq.q7">Nahrává Clipshare pořád obrazovku?</summary><p data-i18n="land.faq.a7">Ano, dokud nahrávání nepozastavíš, ale jen do tvého počítače. Drží poslední vteřiny a starší maže. Klip z nich vznikne, až když zmáčkneš klávesu.</p></details>
+          <details><summary data-i18n="land.faq.q5">Co o mně ví bot?</summary><p data-i18n="land.faq.a5">Bot je volitelný. Vidí, kdo je v kterém voice kanálu, jestli má vypnutý mikrofon nebo zvuk a co hraje. Slouží k tagování a k rozhodnutí, jestli klip patří partě. Admin má členy předem upozornit.</p></details>
+          <details><summary data-i18n="land.faq.q6">Funguje to na Macu nebo Linuxu?</summary><p data-i18n="land.faq.a6">Web a Activity ano. Program na klipování je jen pro Windows 10 a 11.</p></details>
+          <details><summary data-i18n="land.faq.q8">Proč Windows při instalaci píšou „Neznámý vydavatel“?</summary><p data-i18n="land.faq.a8">Instalátor není podepsaný, certifikát se platí. Zdrojový kód je celý na GitHubu, takže si ho můžeš projít a program sestavit i bez instalátoru.</p></details>
         </div>
+      </div>
+    </section>
+
+    <section class="band alt pass" id="end">
+      <div class="wrap">
+        <img class="pass-logo" src="/brand/mark.svg" alt="">
+        <h2 data-i18n="land.end.title">Tak jdeme klipovat?</h2>
+        <p class="lead" data-i18n="land.end.lead">Zdarma, bez účtu, pro Windows 10 a 11.</p>
+        <a class="btn go big" href="https://github.com/petikwastaken/clipshare/releases/latest" rel="noopener">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>
+          <span data-i18n="land.hero.get">Stáhnout pro Windows</span>
+        </a>
+        <a class="aside" href="/spa.html" data-i18n="land.end.login">Už jsi v partě? Přihlásit se</a>
       </div>
     </section>
   </main>
@@ -680,10 +895,10 @@
     </div>
   </footer>
 
-  <script src="/js/config.js?v=202612301649"></script>
-  <script src="/js/lang/cs.js?v=202612301649"></script>
-  <script src="/js/lang/en.js?v=202612301649"></script>
-  <script src="/js/i18n.js?v=202612301649"></script>
-  <script src="/js/landing.js?v=202612301649"></script>
+  <script src="/js/config.js?v=202612302350"></script>
+  <script src="/js/lang/cs.js?v=202612302350"></script>
+  <script src="/js/lang/en.js?v=202612302350"></script>
+  <script src="/js/i18n.js?v=202612302350"></script>
+  <script src="/js/landing.js?v=202612302350"></script>
 </body>
 </html>

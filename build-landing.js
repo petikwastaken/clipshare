@@ -52,6 +52,9 @@ function render(html, lang) {
     return tag;
   });
 
+  // Pictures of the Windows app, one for each language
+  html = html.replace(/(\/landing\/app-[a-z]+-)cs(\.webp)/g, `$1${lang}$2`);
+
   const other = langs[(langs.indexOf(lang) + 1) % langs.length];
   const title = text(lang, "land.meta.title");
   const desc = text(lang, "land.meta.desc");
@@ -64,7 +67,7 @@ function render(html, lang) {
     `<meta property="og:description" content="${desc}">`,
     `<meta property="og:url" content="${url}">`,
     `<meta property="og:locale" content="${{ cs: "cs_CZ", en: "en_US" }[lang] || lang}">`,
-    `<meta property="og:image" content="${site}/landing/og-${lang}.png">`,
+    `<meta property="og:image" content="${site}/landing/og-${lang}.png?v=202612302300">`,
     `<meta property="og:image:width" content="1200">`,
     `<meta property="og:image:height" content="630">`,
   ];
