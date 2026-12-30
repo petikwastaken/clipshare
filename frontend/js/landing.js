@@ -1,7 +1,6 @@
 // Clipshare: landing.js (only index.html, after config.js, lang/*.js and i18n.js)
 // Clip story: the window on the right changes based on which step the text is at while scrolling.
-// The drawn scenes only show until the real recording loads (see VIDEO), then there's the instance
-// name from config.js, language, menu and copying.
+// The rest is the instance name from config.js, language, menu and copying.
 "use strict";
 
 (() => {
@@ -11,8 +10,9 @@
 
   // ── Real recording ────────────────────────────────────────────────────────────
   // One silent looped video with all three views next to each other, so they can't get out of sync.
-  // Each window draws its own part of it. Empty or not loaded = the drawing stays.
+  // Each window draws its own part of it. Until it loads, the first frame is shown as a picture.
   const VIDEO = "landing/multipov.mp4";
+  const STILL = "landing/multipov.webp";
   const VIEWS = { // [x, y, width, height] in the video
     clip: [0, 0, 880, 550], // the main clip that goes through the whole story (from the game to multi-POV)
     pov2: [880, 0, 440, 275], // two more views of the same moment (step 5)
@@ -23,70 +23,6 @@
   const NAMES = [null, tx("land.demo.n1"), tx("land.demo.n2"), tx("land.demo.n3"), tx("land.demo.n4")];
   document.querySelectorAll("[data-n]").forEach((n) => { n.textContent = NAMES[n.dataset.n]; });
   document.querySelectorAll("[data-ini]").forEach((n) => { n.textContent = NAMES[n.dataset.ini][0]; });
-
-  // ── Drawn scenes: the same moment from three views ────────────────────────────
-  const SCENES = [
-    { sky: ["#1f2d58", "#e0866a"], sun: "#ffd2a1", far: "#6d5d82", wall: "#2b2739", side: "#211e2c", lit: "#e0a48a", ground: "#15131b", line: "#2b2736",
-      horizon: 104, sunX: 236, blocks: [[18, 70, 46], [96, 34, 70], [196, 86, 38], [286, 40, 58]], mark: [128, 30, 2] },
-    { sky: ["#13394a", "#86c2b6"], sun: "#e9fff4", far: "#4c8088", wall: "#1c3440", side: "#152832", lit: "#9fd6c8", ground: "#0e1b20", line: "#1d3139",
-      horizon: 94, sunX: 70, blocks: [[0, 54, 60], [150, 64, 52], [222, 30, 76], [262, 58, 40]], mark: [174, 38, 3] },
-    { sky: ["#36275a", "#d397b8"], sun: "#ffe0ec", far: "#7a6094", wall: "#2a2141", side: "#1f1832", lit: "#e3a9c8", ground: "#140f1f", line: "#291f38",
-      horizon: 110, sunX: 150, blocks: [[30, 44, 64], [84, 92, 34], [236, 70, 56]], mark: [112, 70, 1] },
-  ];
-
-  let gid = 0;
-  const HUD = `<svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">`
-    + `<g stroke="#F2F2F3" stroke-width="1.5" stroke-linecap="round"><path d="M160 84v-5M160 96v5M154 90h-5M166 90h5"/></g>`
-    + `<g font-family="IBM Plex Mono, monospace" font-size="9" fill="#F2F2F3"><text x="34" y="164">100</text><text x="286" y="164" text-anchor="end">24 / 90</text></g></svg>`;
-  document.querySelectorAll("[data-hud]").forEach((el) => { if (!el.hasAttribute("data-scene")) el.innerHTML = HUD; });
-
-  function scene(i, { hud = false, mark = true, flip = false } = {}) {
-    const s = SCENES[i % SCENES.length];
-    const id = `sky${gid++}`;
-    const h = s.horizon;
-    const ridge = `M0 ${h} Q40 ${h - 26} 90 ${h - 14} T190 ${h - 20} T320 ${h - 12} V${h}Z`;
-    const blocks = s.blocks.map(([x, w, bh]) => {
-      const y = h - bh;
-      return `<path d="M${x + w} ${y} l10 6 V${h} h-10Z" fill="${s.side}"/>`
-        + `<rect x="${x}" y="${y}" width="${w}" height="${bh}" fill="${s.wall}"/>`
-        + `<path d="M${x} ${y} h${w} l10 6" stroke="${s.lit}" stroke-width="1.5" fill="none"/>`
-        + `<rect x="${x + w * .2}" y="${y + bh * .3}" width="${w * .18}" height="${bh * .22}" fill="${s.side}"/>`;
-    }).join("");
-    const lines = [-120, -20, 80, 220, 340, 440].map((bx) => `<path d="M160 ${h} L${bx} 180" stroke="${s.line}" stroke-width="1"/>`).join("");
-    let marker = "";
-    if (mark) {
-      const [mx, my, who] = s.mark;
-      marker = `<g transform="translate(${mx} ${my})"><rect x="-4" y="-4" width="8" height="8" transform="rotate(45)" fill="#F2F2F3"/>`
-        + `<text y="-9" text-anchor="middle" font-family="Onest, sans-serif" font-size="8" font-weight="600" fill="#F2F2F3">${NAMES[who]}</text></g>`;
-    }
-    const hudSvg = hud
-      ? `<g stroke="#F2F2F3" stroke-width="1.5" stroke-linecap="round"><path d="M160 84v-5M160 96v5M154 90h-5M166 90h5"/></g>`
-        + `<g font-family="IBM Plex Mono, monospace" font-size="9" fill="#F2F2F3"><text x="34" y="164">100</text><text x="286" y="164" text-anchor="end">24 / 90</text></g>`
-      : "";
-    return `<svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">`
-      + `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${s.sky[0]}"/><stop offset="1" stop-color="${s.sky[1]}"/></linearGradient></defs>`
-      + `<rect width="320" height="${h}" fill="url(#${id})"/>`
-      + `<g${flip ? ' transform="translate(320 0) scale(-1 1)"' : ""}>`
-      + `<circle cx="${s.sunX}" cy="${h - 22}" r="38" fill="${s.sun}" opacity=".18"/><circle cx="${s.sunX}" cy="${h - 22}" r="15" fill="${s.sun}"/>`
-      + `<path d="${ridge}" fill="${s.far}"/><rect y="${h}" width="320" height="${180 - h}" fill="${s.ground}"/>${lines}${blocks}</g>`
-      + `${marker}${hudSvg}</svg>`;
-  }
-
-  document.querySelectorAll("[data-scene]").forEach((el) => {
-    el.innerHTML = scene(Number(el.dataset.scene), {
-      hud: el.hasAttribute("data-hud"),
-      mark: !el.hasAttribute("data-nomark"),
-      flip: el.hasAttribute("data-flip"),
-    });
-  });
-
-  const version = new URL(document.currentScript.src).search; // same ?v= as this script, so new pictures get past the cache
-  document.querySelectorAll("[data-thumb]").forEach((el) => {
-    const img = new Image();
-    img.alt = "";
-    img.onload = () => el.replaceChildren(img); // until then (or without the file) the drawing stays
-    img.src = `/landing/${el.dataset.thumb}.webp${version}`;
-  });
 
   // ── Story: step based on the text in the middle of the screen ─────────────────
   const stage = $("stage");
@@ -122,48 +58,52 @@
     dots.forEach((d, i) => d.classList.toggle("on", i < n));
   }
 
-  // Recording instead of the drawing, once it has really loaded
-  if (VIDEO) {
-    const video = document.createElement("video");
-    video.muted = video.loop = video.playsInline = true;
-    video.preload = "auto";
-    const bars = stage.querySelectorAll(".hbar i, .tl i");
-    const clock = (t) => `0:${String(Math.floor(t)).padStart(2, "0")}`;
-    const views = [];
-    let last = -1;
-    const draw = () => {
-      if (video.currentTime !== last) {
-        last = video.currentTime;
-        const n = Number(stage.dataset.step);
-        for (const { g, view, main } of views) {
-          if (main || n === 5) g.drawImage(video, ...view, 0, 0, view[2], view[3]);
-        }
-        for (const b of bars) b.style.width = `${(last / video.duration) * 100}%`;
-        $("tl-now").textContent = clock(last);
-      }
-      requestAnimationFrame(draw);
-    };
-    video.addEventListener("loadeddata", () => {
-      document.querySelectorAll("[data-media]").forEach((el) => {
-        const view = VIEWS[el.dataset.media];
-        const c = document.createElement("canvas");
-        c.width = view[2];
-        c.height = view[3];
-        const g = c.getContext("2d");
-        g.drawImage(video, ...view, 0, 0, view[2], view[3]);
-        el.querySelector(".ill").replaceWith(c);
-        el.querySelector(".hud")?.remove();
-        views.push({ g, view, main: el === hclip });
-      });
-      for (const b of bars) b.style.animation = "none";
-      $("tl-len").textContent = clock(video.duration);
-      draw();
-      if (!reduced) video.play().catch(() => {});
-    }, { once: true });
-    video.addEventListener("error", () => video.remove(), { once: true });
-    video.src = `/${VIDEO}${version}`; // from the root, the page runs on /en/ too
-    hclip.prepend(video); // invisible, but in the page: otherwise some phones don't play it
-  }
+  // The still picture is there right away, the video takes over once it plays
+  const version = new URL(document.currentScript.src).search; // same ?v= as this script, so a new recording gets past the cache
+  const views = [...document.querySelectorAll("[data-media]")].map((el) => {
+    const c = el.querySelector("canvas");
+    const view = VIEWS[el.dataset.media];
+    c.width = view[2];
+    c.height = view[3];
+    return { g: c.getContext("2d"), view, main: el === hclip };
+  });
+  const paint = (src, all) => {
+    for (const { g, view, main } of views) {
+      if (all || main) g.drawImage(src, ...view, 0, 0, view[2], view[3]);
+    }
+  };
+
+  const video = document.createElement("video");
+  let playing = false;
+  const still = new Image();
+  still.onload = () => { if (!playing) paint(still, true); };
+  still.src = `/${STILL}${version}`;
+
+  video.muted = video.loop = video.playsInline = true;
+  video.preload = "auto";
+  const bars = stage.querySelectorAll(".hbar i, .tl i");
+  const clock = (t) => `0:${String(Math.floor(t)).padStart(2, "0")}`;
+  let last = -1;
+  const draw = () => {
+    if (video.currentTime !== last && video.readyState >= 2) {
+      last = video.currentTime;
+      paint(video, Number(stage.dataset.step) === 5);
+      for (const b of bars) b.style.width = `${(last / video.duration) * 100}%`;
+      $("tl-now").textContent = clock(last);
+    }
+    requestAnimationFrame(draw);
+  };
+  video.addEventListener("loadeddata", () => {
+    playing = true;
+    paint(video, true);
+    for (const b of bars) b.style.animation = "none";
+    $("tl-len").textContent = clock(video.duration);
+    draw();
+    if (!reduced) video.play().catch(() => {});
+  }, { once: true });
+  video.addEventListener("error", () => video.remove(), { once: true });
+  video.src = `/${VIDEO}${version}`; // from the root, the page runs on /en/ too
+  hclip.prepend(video); // invisible, but in the page: otherwise some phones don't play it
 
   if ("IntersectionObserver" in window) {
     const story = new IntersectionObserver((entries) => {

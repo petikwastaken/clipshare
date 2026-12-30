@@ -19,6 +19,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="preload" as="image" href="/landing/multipov.webp?v=202612301243">
   <style>
     :root {
       color-scheme: dark;
@@ -172,10 +173,7 @@
       font-size: 2.2cqw; line-height: 1.35;
     }
     .hclip.ready { transition: left .8s, top .8s, width .8s, height .8s, border-radius .8s; transition-timing-function: cubic-bezier(.65, 0, .35, 1); }
-    .hclip .hud, .hclip .hbar, .hclip .who { opacity: 0; transition: opacity .3s; }
-    .hud { position: absolute; inset: 0; }
-    .hud svg { width: 100%; height: 100%; }
-    .stage[data-step="0"] .hud, .stage[data-step="1"] .hud { opacity: 1; transition-delay: .5s; }
+    .hclip .hbar, .hclip .who { opacity: 0; transition: opacity .3s; }
     .hbar { position: absolute; left: 4%; right: 4%; bottom: 6%; height: 1.4%; min-height: 3px; border-radius: 4px; background: rgba(255, 255, 255, .25); overflow: hidden; }
     .hbar i { display: block; height: 100%; width: 30%; background: var(--work); }
     .stage[data-step="4"] .hbar { opacity: 1; transition-delay: .6s; }
@@ -184,8 +182,7 @@
     .stage[data-step="0"] .l-game, .stage[data-step="1"] .l-game,
     .stage[data-step="2"] .l-up, .stage[data-step="3"] .l-lib,
     .stage[data-step="4"] .l-act, .stage[data-step="5"] .l-pov { opacity: 1; transform: none; }
-    .ill { position: absolute; inset: 0; }
-    .ill svg, .hclip > canvas, .pv > canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    .ill { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
     .screen .ava { width: 3.6cqw; height: 3.6cqw; font-size: 1.7cqw; }
 
     /* 1: game + notification of the recording program */
@@ -213,7 +210,6 @@
     .job + .job { border-top: 1px solid var(--border); }
     .job .th { aspect-ratio: 16 / 9; border-radius: .8cqw; overflow: hidden; }
     .th img { display: block; width: 100%; height: 100%; object-fit: cover; }
-    .job .th svg { width: 100%; height: 100%; }
     .job b { display: block; font-weight: 600; }
     .job small { display: block; font-size: 1.8cqw; color: var(--muted); margin-top: .4cqw; }
     .job .ok-t { color: var(--success); }
@@ -232,7 +228,6 @@
     .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.6cqw; padding: 2.2cqw 3cqw; }
     .clip { border-radius: 1.2cqw; overflow: hidden; background: var(--surface); border: 1px solid var(--border); }
     .clip .th { aspect-ratio: 16 / 9; }
-    .clip .th svg { width: 100%; height: 100%; }
     .clip .m { padding: 1cqw 1.2cqw 1.1cqw; display: grid; gap: .5cqw; font-size: 1.6cqw; }
     .clip .m b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .clip .m span { color: var(--muted); font-size: 1.4cqw; }
@@ -454,8 +449,8 @@
               <div class="win">
                 <div class="win-bar"><img src="/brand/mark.svg" alt="">Clipshare<span data-i18n="land.st.gameOver">Hra skončila · 3 klipy</span></div>
                 <div class="job"><div class="th" data-slot="2"></div><div><b data-i18n="land.demo.clip">Neshiftíme, jedeme bomby</b><small class="ok-t" data-i18n="land.st.done">Nahráno</small></div><span class="size">184 → 110 MB</span></div>
-                <div class="job"><div class="th" data-scene="0" data-nomark data-thumb="c2"></div><div><b data-i18n="land.lib.c2">Chtěl bych oznámit, že jsem momentálně spad do lávy</b><small data-i18n="land.st.converting">Převod do AV1</small><div class="prog"><i></i></div></div><span class="size">96 MB</span></div>
-                <div class="job"><div class="th" data-scene="2" data-nomark data-thumb="c3"></div><div><b data-i18n="land.lib.c3">Standa raguje v R.E.P.O. shopu</b><small data-i18n="land.st.queued">Ve frontě</small></div><span class="size">71 MB</span></div>
+                <div class="job"><div class="th"><img src="/landing/c2.webp?v=202612301243" alt=""></div><div><b data-i18n="land.lib.c2">Chtěl bych oznámit, že jsem momentálně spad do lávy</b><small data-i18n="land.st.converting">Převod do AV1</small><div class="prog"><i></i></div></div><span class="size">96 MB</span></div>
+                <div class="job"><div class="th"><img src="/landing/c3.webp?v=202612301243" alt=""></div><div><b data-i18n="land.lib.c3">Standa raguje v R.E.P.O. shopu</b><small data-i18n="land.st.queued">Ve frontě</small></div><span class="size">71 MB</span></div>
               </div>
             </div>
 
@@ -466,13 +461,13 @@
               </div>
               <div class="grid">
                 <div class="clip new"><div class="th" data-slot="3"></div><div class="m"><b data-i18n="land.demo.clip">Neshiftíme, jedeme bomby</b><div class="avas"><span class="ava" data-ini="1" style="background:#F2B8A0">K</span><span class="ava" data-ini="3" style="background:#C9B8F0">O</span><span class="ava" data-ini="2" style="background:#A8D8C8">M</span><span data-i18n="land.st.now">právě teď</span></div></div></div>
-                <div class="clip"><div class="th" data-scene="0" data-nomark data-thumb="c2"></div><div class="m"><b data-i18n="land.lib.c2">Chtěl bych oznámit, že jsem momentálně spad do lávy</b><span data-i18n="land.lib.c2m">Minecraft · včera</span></div></div>
-                <div class="clip"><div class="th" data-scene="2" data-nomark data-thumb="c3"></div><div class="m"><b data-i18n="land.lib.c3">Standa raguje v R.E.P.O. shopu</b><span data-i18n="land.lib.c3m">R.E.P.O. · včera</span></div></div>
-                <div class="clip"><div class="th" data-scene="2" data-nomark data-flip data-thumb="c4"></div><div class="m"><b data-i18n="land.lib.c4">Hej, můžeš mě nechat mluvit?</b><span data-i18n="land.lib.c4m">Among Us · v pondělí</span></div></div>
-                <div class="clip"><div class="th" data-scene="1" data-nomark data-flip data-thumb="c5"></div><div class="m"><b data-i18n="land.lib.c5">AK vs. brokovnice</b><span data-i18n="land.lib.c5m">CS2 · v pondělí</span></div></div>
-                <div class="clip"><div class="th" data-scene="0" data-nomark data-flip data-thumb="c6"></div><div class="m"><b data-i18n="land.lib.c6">Sundej mi tu spearu</b><span data-i18n="land.lib.c6m">Rust · v neděli</span></div></div>
-                <div class="clip"><div class="th" data-scene="0" data-nomark data-thumb="c7"></div><div class="m"><b data-i18n="land.lib.c7">Utečte! Utečte!</b><span data-i18n="land.lib.c7m">R.E.P.O. · v neděli</span></div></div>
-                <div class="clip"><div class="th" data-scene="2" data-nomark data-thumb="c8"></div><div class="m"><b data-i18n="land.lib.c8">Rush, don't stop!</b><span data-i18n="land.lib.c8m">CS2 · minulý týden</span></div></div>
+                <div class="clip"><div class="th"><img src="/landing/c2.webp?v=202612301243" alt=""></div><div class="m"><b data-i18n="land.lib.c2">Chtěl bych oznámit, že jsem momentálně spad do lávy</b><span data-i18n="land.lib.c2m">Minecraft · včera</span></div></div>
+                <div class="clip"><div class="th"><img src="/landing/c3.webp?v=202612301243" alt=""></div><div class="m"><b data-i18n="land.lib.c3">Standa raguje v R.E.P.O. shopu</b><span data-i18n="land.lib.c3m">R.E.P.O. · včera</span></div></div>
+                <div class="clip"><div class="th"><img src="/landing/c4.webp?v=202612301243" alt=""></div><div class="m"><b data-i18n="land.lib.c4">Hej, můžeš mě nechat mluvit?</b><span data-i18n="land.lib.c4m">Among Us · v pondělí</span></div></div>
+                <div class="clip"><div class="th"><img src="/landing/c5.webp?v=202612301243" alt=""></div><div class="m"><b data-i18n="land.lib.c5">AK vs. brokovnice</b><span data-i18n="land.lib.c5m">CS2 · v pondělí</span></div></div>
+                <div class="clip"><div class="th"><img src="/landing/c6.webp?v=202612301243" alt=""></div><div class="m"><b data-i18n="land.lib.c6">Sundej mi tu spearu</b><span data-i18n="land.lib.c6m">Rust · v neděli</span></div></div>
+                <div class="clip"><div class="th"><img src="/landing/c7.webp?v=202612301243" alt=""></div><div class="m"><b data-i18n="land.lib.c7">Utečte! Utečte!</b><span data-i18n="land.lib.c7m">R.E.P.O. · v neděli</span></div></div>
+                <div class="clip"><div class="th"><img src="/landing/c8.webp?v=202612301243" alt=""></div><div class="m"><b data-i18n="land.lib.c8">Rush, don't stop!</b><span data-i18n="land.lib.c8m">CS2 · minulý týden</span></div></div>
               </div>
             </div>
 
@@ -495,14 +490,13 @@
               <div class="pov-top"><b data-i18n="land.demo.clip">Neshiftíme, jedeme bomby</b><span data-i18n="land.demo.views">Multi-POV · 3 pohledy</span></div>
               <div class="povs">
                 <div class="pv" data-slot="5"></div>
-                <div class="pv" data-media="pov2"><div class="ill" data-scene="0"></div><span class="who" data-n="3">Ondra</span></div>
-                <div class="pv" data-media="pov3"><div class="ill" data-scene="2"></div><span class="who" data-n="2">Míša</span></div>
+                <div class="pv" data-media="pov2"><canvas class="ill"></canvas><span class="who" data-n="3">Ondra</span></div>
+                <div class="pv" data-media="pov3"><canvas class="ill"></canvas><span class="who" data-n="2">Míša</span></div>
               </div>
               <div class="tl"><span id="tl-now">0:07</span><span><i></i></span><span id="tl-len">0:14</span></div>
             </div>
             <div class="hclip" id="hclip" data-media="clip">
-              <div class="ill" data-scene="1"></div>
-              <div class="hud" data-hud></div>
+              <canvas class="ill"></canvas>
               <div class="hbar"><i></i></div>
               <span class="who" data-n="1">Karel</span>
             </div>
@@ -676,10 +670,10 @@
     </div>
   </footer>
 
-  <script src="/js/config.js?v=202612301230"></script>
-  <script src="/js/lang/cs.js?v=202612301230"></script>
-  <script src="/js/lang/en.js?v=202612301230"></script>
-  <script src="/js/i18n.js?v=202612301230"></script>
-  <script src="/js/landing.js?v=202612301230"></script>
+  <script src="/js/config.js?v=202612301243"></script>
+  <script src="/js/lang/cs.js?v=202612301243"></script>
+  <script src="/js/lang/en.js?v=202612301243"></script>
+  <script src="/js/i18n.js?v=202612301243"></script>
+  <script src="/js/landing.js?v=202612301243"></script>
 </body>
 </html>
