@@ -56,9 +56,11 @@ def stream_clip():
 @login_required
 def edit_clip():
     data = request.get_json(silent=True) or {}
-    public_id = data.get("public_id")
 
-    if not public_id:
+    # The clip ID has to be a valid UUID
+    try:
+        public_id = str(UUID(data.get("public_id", "")))
+    except (ValueError, TypeError, AttributeError):
         return jsonify({"error": "invalid_public_id"}), 400
 
     allowed_fields = ["title", "description", "can_be_public", "start_time", "end_time", "clipped_at"]
@@ -89,6 +91,7 @@ def edit_clip():
                 return jsonify({"error": "clip_not_found"}), 404
         return jsonify({"message": "Klip byl úspěšně aktualizován"}), 200
     except Exception:
+        current_app.logger.exception("Nepodařilo se upravit klip.")
         return jsonify({"error": "internal_error"}), 500
 
 
@@ -192,8 +195,10 @@ def clip_delete():
     if clip is None:
         return jsonify({"error": "clip_not_found"}), 404
 
-    # 4. Check that the clip belongs to the logged in user
-    if str(clip["owner_discord_uid"]) != discord_uid:
+    # 4. Only the clip owner or the admin can delete the clip
+    is_owner = str(clip["owner_discord_uid"]) == discord_uid
+    is_admin = discord_uid == config.ADMIN_UID
+    if not is_owner and not is_admin:
         return jsonify({"error": "not_owner"}), 403
 
     # 4b. A clip in a multi-POV can't be deleted, the FE has to remove it from the moment first.
@@ -219,7 +224,7 @@ def clip_delete():
                 Key=clip["thumbnail_key"],
             )
 
-    except ClientError:
+    except (BotoCoreError, ClientError):
         current_app.logger.exception("Nepodařilo se smazat klip z R2.")
         return jsonify({
             "error": "storage_error",
@@ -241,7 +246,7 @@ def clip_delete():
                     WHERE public_id = %s
                       AND owner_discord_uid = %s
                     RETURNING public_id
-                """, (public_id, discord_uid)).fetchone()
+                """, (public_id, clip["owner_discord_uid"])).fetchone()
 
     except Exception:
         current_app.logger.exception("Nepodařilo se smazat klip z databáze.")

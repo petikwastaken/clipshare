@@ -118,7 +118,7 @@
 
     "clipdel.body": "Clip “{title}” will be deleted along with its video and thumbnail. Shared links will stop working. This can't be undone.",
     "clipdel.done": "Clip “{title}” deleted",
-    "clipdel.err.403": "Only the owner can delete this clip.",
+    "clipdel.err.403": "Only the owner or the admin can delete this clip.",
     "clipdel.err.409": "The clip changed in the meantime. Reload the page and try again.",
     "clipdel.err.502": "Couldn't delete the video from storage. The clip is unchanged, try again.",
     "clipdel.title": "Delete clip?",
@@ -943,6 +943,7 @@
     "up.drop.title": "Drag videos here",
     "up.err.code.internal_error": "Something went wrong on the server. Try again.",
     "up.err.code.invalid_duration": "Invalid video length.",
+    "up.err.code.invalid_key": "Invalid video path. Try uploading the video again.",
     "up.err.code.invalid_part_number": "Invalid video part number.",
     "up.err.code.invalid_parts": "The list of uploaded parts is invalid. Try uploading the video again.",
     "up.err.code.missing_filename": "The file name is missing.",

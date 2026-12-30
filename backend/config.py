@@ -70,6 +70,10 @@ FRONTEND_URL = os.getenv("FRONTEND_URL", "http://127.0.0.1:5000")
 # Change it between local development and production.
 REDIRECT_URI = os.getenv("REDIRECT_URI", "http://127.0.0.1:5000")
 
+# COOKIE_SECURE: True = the browser only sends the login cookie over https.
+# Turns on by itself when the backend runs on https (always in production).
+COOKIE_SECURE = REDIRECT_URI.startswith("https://")
+
 # PUBLIC_BASE_URL: Public origin of the backend API.
 #   - Used to generate share links (`/s/<token>`) and presigned URLs.
 #   - Production: `https://api.clipshare.tech`

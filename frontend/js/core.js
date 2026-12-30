@@ -63,6 +63,7 @@ const CALLBACK_ERRORS = {
   token_exchange: tx("login.err.tokenExchange"),
   missing_code: tx("login.err.missingCode"),
   profile: tx("login.err.profile"),
+  invalid_state: tx("login.err.generic"),
 };
 
 // ========================================================================

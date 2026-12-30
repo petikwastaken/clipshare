@@ -66,6 +66,18 @@ def logout():
 # Desktop client: port of its server on 127.0.0.1 and its random secret (see /login and /callback).
 DESKTOP_STATE = re.compile(r"d\.(\d{4,5})\.([A-Za-z0-9_-]{16,64})")
 
+
+def read_desktop_state(state):
+    """Returns (port, secret) of the desktop client, or None when the login is from the web."""
+    match = DESKTOP_STATE.fullmatch(state)
+    if match is None:
+        return None
+    port = int(match.group(1))
+    if port < 1024 or port > 65535:
+        return None
+    return port, match.group(2)
+
+
 @app.route("/login", methods=["GET"])
 def login():
     """
@@ -79,10 +91,15 @@ def login():
         "response_type": "code",
         "scope": "identify",
     }
-    # Desktop client: ?desktop=<port>&state=<secret>. Discord returns state to /callback unchanged.
+    # state is a secret text. Discord returns it to /callback unchanged, so we know
+    # that the login really started here and nobody sent the user a fake link.
+    # Desktop client: ?desktop=<port>&state=<secret>, the client checks the secret by itself.
     desktop_state = f"d.{request.args.get('desktop', '')}.{request.args.get('state', '')}"
-    if DESKTOP_STATE.fullmatch(desktop_state):
+    is_desktop = read_desktop_state(desktop_state) is not None
+    if is_desktop:
         params["state"] = desktop_state
+    else:
+        params["state"] = secrets.token_urlsafe(32)
 
     prepared_request = requests.Request(
         "GET",
@@ -90,7 +107,18 @@ def login():
         params=params,
     ).prepare()
 
-    return redirect(prepared_request.url)
+    response = redirect(prepared_request.url)
+    # Web: we save the secret in a cookie for 10 minutes and /callback compares it.
+    if not is_desktop:
+        response.set_cookie(
+            key="login_state",
+            value=params["state"],
+            httponly=True,
+            samesite="Lax",
+            secure=config.COOKIE_SECURE,
+            max_age=600,
+        )
+    return response
 
 
 @app.route("/callback", methods=["GET", "POST"])
@@ -113,6 +141,14 @@ def callback():
     if not code:
         return callback_error("missing_code", 400)
 
+    # Check the secret from /login. The Activity (POST) doesn't go through /login, so it has none.
+    desktop = None
+    if request.method == "GET":
+        state = request.args.get("state", "")
+        desktop = read_desktop_state(state)
+        if desktop is None and (state == "" or state != request.cookies.get("login_state")):
+            return callback_error("invalid_state", 400)
+
     # --- A) Exchange code for access_token ---
     payload_token = {
         "client_id": config.CLIENT_ID,
@@ -124,7 +160,12 @@ def callback():
     if request.method == "GET":
         payload_token["redirect_uri"] = config.REDIRECT_URI
 
-    token_response = requests.post(config.DISCORD_TOKEN_URL, data=payload_token)
+    # timeout = when Discord doesn't answer in 10 seconds, we stop waiting.
+    try:
+        token_response = requests.post(config.DISCORD_TOKEN_URL, data=payload_token, timeout=10)
+    except requests.RequestException:
+        app.logger.exception("Discord neodpověděl při výměně kódu.")
+        return callback_error("token_exchange", 502)
     if token_response.status_code != 200:
         return callback_error("token_exchange", 502)
 
@@ -132,7 +173,11 @@ def callback():
 
     # --- B) Get the user's profile from the Discord API ---
     headers = {"Authorization": f"Bearer {access_token}"}
-    user_response = requests.get(config.DISCORD_USER_URL, headers=headers)
+    try:
+        user_response = requests.get(config.DISCORD_USER_URL, headers=headers, timeout=10)
+    except requests.RequestException:
+        app.logger.exception("Discord neodpověděl při načítání profilu.")
+        return callback_error("profile", 502)
 
     if user_response.status_code != 200:
         return callback_error("profile", 502)
@@ -188,10 +233,9 @@ def callback():
 
     # --- D) Create the Response object and set the cookie ---
     # GET redirects to the FE, POST returns JSON with the logged in user.
-        # Desktop client: no cookie, the client gets the key through a form on 127.0.0.1.
-    desktop = DESKTOP_STATE.fullmatch(request.args.get("state", "")) if request.method == "GET" else None
-    if desktop and 1024 <= int(desktop.group(1)) <= 65535:
-        port, client_state = int(desktop.group(1)), desktop.group(2)
+    # Desktop client: no cookie, the client gets the key through a form on 127.0.0.1.
+    if desktop:
+        port, client_state = desktop
         page = f"""<!doctype html><meta charset="utf-8"><title>Clipshare</title>
         <form method="post" action="http://127.0.0.1:{port}/callback">
         <input type="hidden" name="token" value="{html.escape(new_token)}">
@@ -221,10 +265,13 @@ def callback():
         value=new_token,
         httponly=True,
         samesite="None" if is_activity else "Lax",
-        secure=is_activity,
+        secure=is_activity or config.COOKIE_SECURE,
         partitioned=is_activity,
         max_age=config.SESSION_DELKA_HODIN * 60 * 60,
     )
+    # The secret from /login did its job, we don't need it anymore.
+    if not is_activity:
+        response.delete_cookie(key="login_state", samesite="Lax", httponly=True, secure=config.COOKIE_SECURE)
 
     return response
 

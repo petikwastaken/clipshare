@@ -92,6 +92,14 @@ def parse_parts(parts):
     return clean_parts
 
 
+def is_video_key(key):
+    """
+    Checks that the key is a video from start_upload (clips/...).
+    Otherwise someone could send the path to another file, e.g. a thumbnail.
+    """
+    return isinstance(key, str) and key.startswith("clips/")
+
+
 def delete_video(key):
     """Deletes the video from R2. If it fails, it just logs it."""
     try:
@@ -162,6 +170,8 @@ def get_part_url():
 
     if not upload_id or not key or part_number is None:
         return error("missing_params", 400)
+    if not is_video_key(key):
+        return error("invalid_key", 400)
 
     try:
         part_number = int(part_number)
@@ -211,6 +221,8 @@ def complete_upload():
 
     if not upload_id or not key or data.get("parts") is None:
         return error("missing_params", 400)
+    if not is_video_key(key):
+        return error("invalid_key", 400)
 
     parts = parse_parts(data.get("parts"))
     if parts is None:
@@ -240,6 +252,7 @@ def complete_upload():
         head = config.s3_client.head_object(Bucket=config.S3_BUCKET, Key=key)
     except (BotoCoreError, ClientError):
         current_app.logger.exception("Nepodařilo se přečíst metadata videa %s.", key)
+        delete_video(key)
         return error("storage_error", 502)
 
     metadata = head.get("Metadata", {})  # S3 returns keys in lowercase

@@ -162,6 +162,9 @@ function isOwner(clip) {
   return !!state.user && owner != null && String(owner) === String(state.user.id);
 }
 
+// The admin can delete clips of other people too (the backend checks it as well).
+function canDeleteClip(clip) { return isOwner(clip) || isAdmin(); }
+
 function hasCustomThumb(clip) {
   const u = clip?.thumbnail_url || "";
   return !!u && !/(^|\/)(default-thumbnail|private-placeholder)\.jpg(\?|$)/.test(u);

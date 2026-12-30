@@ -117,8 +117,8 @@ function openEditClip(clip, returnFocus = null, opts = {}) {
   closeFramePicker();
   $("edit-advanced").open = false;
   const owner = isOwner(clip);
-  $("edit-delete").hidden = !owner;
-  $("edit-delete-note").hidden = owner;
+  $("edit-delete").hidden = !canDeleteClip(clip);
+  $("edit-delete-note").hidden = canDeleteClip(clip);
   $("edit-revoke").hidden = !owner;
   $("edit-revoke-note").hidden = owner;
   $("edit-revoke-done").hidden = true;

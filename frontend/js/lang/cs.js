@@ -120,7 +120,7 @@
 
     "clipdel.body": "Klip „{title}“ se smaže i s videem a náhledem. Sdílené odkazy přestanou fungovat. Tohle nejde vrátit.",
     "clipdel.done": "Klip „{title}“ smazán",
-    "clipdel.err.403": "Tento klip může smazat jen jeho majitel.",
+    "clipdel.err.403": "Tento klip může smazat jen jeho majitel nebo admin.",
     "clipdel.err.409": "Klip se mezitím změnil. Obnov stránku a zkus to znovu.",
     "clipdel.err.502": "Video se nepodařilo smazat z úložiště. Klip zůstal beze změny, zkus to znovu.",
     "clipdel.title": "Smazat klip?",
@@ -945,6 +945,7 @@
     "up.drop.title": "Přetáhni sem videa",
     "up.err.code.internal_error": "Na serveru nastala chyba. Zkus to znovu.",
     "up.err.code.invalid_duration": "Neplatná délka videa.",
+    "up.err.code.invalid_key": "Neplatná cesta k videu. Zkus video nahrát znovu.",
     "up.err.code.invalid_part_number": "Neplatné číslo části videa.",
     "up.err.code.invalid_parts": "Seznam nahraných částí je neplatný. Zkus video nahrát znovu.",
     "up.err.code.missing_filename": "Chybí název souboru.",

@@ -15,7 +15,7 @@ def clear_session_cookie(response):
     The browser keeps them as two different cookies and only deletes the one whose
     attributes match (mainly Partitioned), so we send both deletions.
     """
-    response.delete_cookie(key="relace", path="/", samesite="Lax", httponly=True, secure=False)
+    response.delete_cookie(key="relace", path="/", samesite="Lax", httponly=True, secure=config.COOKIE_SECURE)
     response.delete_cookie(key="relace", path="/", samesite="None", httponly=True, secure=True, partitioned=True)
 
 

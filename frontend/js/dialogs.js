@@ -74,7 +74,7 @@ function openClipMenu(clip, anchor) {
   items.push(
     { label: tx("clip.editTrim"), icon: "pencil", onSelect: () => openEditClip(clip) },
   );
-  if (isOwner(clip)) items.push("sep", { label: tx("clip.delete"), icon: "trash", danger: true, onSelect: () => deleteClipFlow(clip) });
+  if (canDeleteClip(clip)) items.push("sep", { label: tx("clip.delete"), icon: "trash", danger: true, onSelect: () => deleteClipFlow(clip) });
   openMenu(anchor, items, { onClose: () => card?.classList.remove("is-menu-open") });
 }
 
