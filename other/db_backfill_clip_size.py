@@ -2,7 +2,7 @@
 
 Usage: python db_backfill_clip_size.py [--dry-run]
 Needs DATABASE_URL, S3_ENDPOINT, S3_ACCESS_KEY, S3_SECRET_KEY, S3_BUCKET
-(and S3_REGION) in .env. Run deploy/migrations/2026-12-17_clip_size.sql first.
+(and S3_REGION) in .env. The column is added by deploy/updates/001_clip_size.sql.
 
 Asks the storage for the size of every clip whose size_bytes is NULL and
 writes it to the database. Only touches rows where it is NULL, so running it

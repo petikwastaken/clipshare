@@ -1,42 +1,42 @@
 """
-Megasearch – jeden endpoint pro výpis, hledání a filtrování klipů.
+Megasearch: one endpoint for listing, searching and filtering clips.
 
 GET /api/clips/search
-    q              text; fuzzy hledání (překlepy, bez diakritiky) v názvu,
-                   tagech, jménu vlastníka a popisu
-    tags           ID tagů oddělená čárkou; NEfiltrují, jen řadí výš klipy,
-                   které jich mají víc (klip bez žádného z nich vypadne)
-    owners         Discord ID vlastníků oddělená čárkou (tvrdý filtr)
-    has_tags       ID tagů oddělená čárkou; tvrdý filtr, klip musí mít
-                   všechny (stránka tagu); na rozdíl od `tags` neřadí
-    clipped_from, clipped_to     rozsah data klipu (ISO s časovou zónou;
-    uploaded_from, uploaded_to   „from“ včetně, „to“ bez)
-    multipov       1 = jen klipy v momentu, 0 = jen mimo moment
-    status         uploaded | ready  (uploaded = ještě neupravený)
-    trimmed        1 = oříznutý, 0 = neoříznutý
-    visibility     public | private  (podle can_be_public)
+    q              text; fuzzy search (typos, without diacritics) in the title,
+                   tags, owner's name and description
+    tags           tag IDs separated by commas; they DON'T filter, they only put clips
+                   that have more of them higher (a clip with none of them drops out)
+    owners         owners' Discord IDs separated by commas (hard filter)
+    has_tags       tag IDs separated by commas; hard filter, the clip has to have
+                   all of them (tag page); unlike `tags` it doesn't sort
+    clipped_from, clipped_to     clip date range (ISO with a timezone;
+    uploaded_from, uploaded_to   "from" included, "to" not)
+    multipov       1 = only clips in a moment, 0 = only outside of one
+    status         uploaded | ready  (uploaded = not edited yet)
+    trimmed        1 = trimmed, 0 = not trimmed
+    visibility     public | private  (based on can_be_public)
     sort           relevance | uploaded | clipped
-                   (výchozí: relevance, když je q nebo tags, jinak uploaded)
-    order          desc | asc   (jen pro uploaded/clipped; výchozí desc)
-    count          1–32 (výchozí 24)
-    cursor         `next_cursor` z předchozí stránky
-    total          1 = přidat `total` (počet všech výsledků; jen bez kurzoru)
-    facets         tags,owners = přidat počty klipů po tagech / autorech
-                   pro stejné filtry (na počty u tagů a lidí bez stahování
-                   všech klipů); s count=0 se klipy vůbec nenačítají
+                   (default: relevance when there is q or tags, otherwise uploaded)
+    order          desc | asc   (only for uploaded/clipped; default desc)
+    count          1-32 (default 24)
+    cursor         `next_cursor` from the previous page
+    total          1 = add `total` (count of all results; only without a cursor)
+    facets         tags,owners = add clip counts per tag / author
+                   for the same filters (for the counts next to tags and people without
+                   downloading all clips); with count=0 the clips aren't loaded at all
 
-Odpověď: {"clips": [...], "next_cursor": "..." | null,
-          "total": 123, "facets": {"tags": {"3": 21}, "owners": {"<uid>": 34}}}
-(`total` a `facets` jen když se o ně požádá)
+Response: {"clips": [...], "next_cursor": "..." | null,
+           "total": 123, "facets": {"tags": {"3": 21}, "owners": {"<uid>": 34}}}
+(`total` and `facets` only when you ask for them)
 
-Stránkování:
-  - uploaded/clipped: kurzor = poslední hodnota řazení + public_id
-    (klip nahraný mezitím nahoru nezpůsobí duplicity)
-  - relevance: kurzor = počet už vrácených klipů (offset); výsledky nejsou
-    seřazené podle času, takže „starší než X“ by přeskakovalo
-Kurzor je pro frontend neprůhledný řetězec, jen ho pošle zpátky.
+Paging:
+  - uploaded/clipped: cursor = last sort value + public_id
+    (a clip uploaded to the top in the meantime won't cause duplicates)
+  - relevance: cursor = number of clips already returned (offset); the results aren't
+    sorted by time, so "older than X" would skip some
+The frontend doesn't look inside the cursor, it just sends the string back.
 
-Vyžaduje extenze pg_trgm, unaccent a funkci cs_fold
+Needs the pg_trgm and unaccent extensions and the cs_fold function
 (deploy/migrations/2026-12-03_megasearch.sql).
 """
 
@@ -60,19 +60,19 @@ MAX_WORDS = 8
 MAX_TAGS = 50
 MAX_OWNERS = 50
 
-# Slovo dotazu se počítá jako shoda, když je aspoň takhle podobné
-# (word_similarity: 1 = přesně obsažené, 0 = nic společného).
-# Nižší = víc výsledků i při hrubých překlepech, ale víc šumu.
+# A word from the query counts as a match when it's at least this similar
+# (word_similarity: 1 = contained exactly, 0 = nothing in common).
+# Lower = more results even with bad typos, but more noise.
 WORD_THRESHOLD = 0.3
 
-# Váhy polí: shoda v názvu nebo tagu je víc než shoda v popisu.
+# Field weights: a match in the title or a tag is worth more than one in the description.
 W_TITLE = 1.0
 W_TAGS = 1.0
 W_OWNER = 0.9
 W_DESC = 0.7
 
-# Oříznutí: start/konec se liší od celé délky aspoň o tolik sekund
-# (časy jsou float, takže ne přesné porovnání).
+# Trimmed: start/end differs from the full length by at least this many seconds
+# (the times are floats, so no exact comparison).
 TRIM_EPSILON = 0.05
 
 SORTS = ("relevance", "uploaded", "clipped")
@@ -84,7 +84,7 @@ class BadRequest(Exception):
 
 
 # ==============================================================================
-# Parsování parametrů
+# Parsing the parameters
 # ==============================================================================
 def _arg(name):
     value = request.args.get(name)
@@ -142,9 +142,9 @@ def _parse_discord_uid(value):
 def _parse_words(q):
     if not q:
         return []
-    # Slova bez interpunkce; normalizaci (diakritika, velikost) dělá DB přes cs_fold.
+    # Words without punctuation; the DB does the normalization (diacritics, case) with cs_fold.
     words = [w for w in re.split(r"[\s,.;:!?\"'()\[\]{}]+", q) if w]
-    # Jednopísmenná slova by se shodovala skoro se vším; nechá se jen samotné.
+    # One-letter words would match almost everything; we only keep one if it's alone.
     if len(words) > 1:
         words = [w for w in words if len(w) > 1] or words
     return list(dict.fromkeys(words))[:MAX_WORDS]
@@ -180,7 +180,7 @@ def _parse_params():
         raise BadRequest("Parametr 'facets' může obsahovat jen tags a owners.")
     want_total = _parse_bool("total") and not _arg("cursor")
     try:
-        # count=0 jen když se chce total nebo facets (klipy samotné se nenačtou).
+        # count=0 only when total or facets are wanted (the clips themselves aren't loaded).
         count = max(0 if facets or want_total else 1, min(MAX_COUNT, int(request.args.get("count", DEFAULT_COUNT))))
     except (ValueError, TypeError):
         raise BadRequest("Parametr 'count' musí být platné číslo.")
@@ -193,7 +193,7 @@ def _parse_params():
     sort = _arg("sort") or ("relevance" if words or tag_ids else "uploaded")
     if sort not in SORTS:
         raise BadRequest("Parametr 'sort' musí být relevance, uploaded nebo clipped.")
-    # Relevance bez hledání nemá podle čeho řadit → nejnovější.
+    # Relevance without a search has nothing to sort by -> newest first.
     if sort == "relevance" and not words and not tag_ids:
         sort = "uploaded"
 
@@ -235,12 +235,12 @@ def _parse_params():
 # ==============================================================================
 # SQL
 # ==============================================================================
-# Jeden dotaz = jeden round-trip do DB (na Azure ~40 ms), proto jsou tagy
-# přibalené rovnou jako JSON a ne druhým dotazem.
+# One query = one round-trip to the DB (tens of ms when it runs elsewhere), that's why the tags
+# are packed in as JSON and not loaded by a second query.
 #
-# `base`   – klipy po tvrdých filtrech + normalizované texty pro hledání
-# `scored` – skóre textu (součet nejlepší shody každého slova přes pole)
-#            a počet shodných tagů
+# `base`   - clips after the hard filters + normalized texts for the search
+# `scored` - text score (sum of the best match of each word across the fields)
+#            and the number of matching tags
 CTE_SQL = """
 WITH base AS (
     SELECT
@@ -300,7 +300,7 @@ scored AS (
 
 LIST_SQL = CTE_SQL + """
 SELECT *,{total}
-    -- Obě části 0–1: podíl nalezených slov a podíl shodných tagů
+    -- Both parts 0-1: share of words found and share of matching tags
     (text_score / GREATEST(cardinality(%(words)s::text[]), 1)
      + tag_hits::float / GREATEST(cardinality(%(tag_ids)s::bigint[]), 1)) AS score
 FROM scored
@@ -309,7 +309,7 @@ ORDER BY {order_by}
 LIMIT %(limit)s {offset}
 """
 
-# Počty po tagech / autorech pro stejné filtry a shodu (bez kurzoru a limitu).
+# Counts per tag / author for the same filters and match (without cursor and limit).
 FACET_SQL = {
     "tags": CTE_SQL + """
 SELECT t AS key, count(*) AS n FROM scored, unnest(tag_ids) AS t
@@ -330,10 +330,10 @@ def _build_query(p):
         "w_tags": W_TAGS,
         "w_owner": W_OWNER,
         "w_desc": W_DESC,
-        # Slova normalizuje až SQL (cs_fold), stejně jako texty klipů.
+        # The words are normalized in SQL (cs_fold), same as the clip texts.
         "words": p["words"],
         "tag_ids": p["tag_ids"],
-        "limit": p["count"] + 1,  # +1 = poznáme, jestli je další stránka
+        "limit": p["count"] + 1,  # +1 = tells us if there is another page
     }
 
     if p["owners"]:
@@ -366,7 +366,7 @@ def _build_query(p):
     elif p["visibility"] == "private":
         filters.append("c.can_be_public IS FALSE")
 
-    # Při hledání musí klip odpovídat aspoň jednomu slovu nebo mít aspoň jeden tag.
+    # When searching, the clip has to match at least one word or have at least one of the tags.
     match = []
     if p["words"]:
         match.append("text_score > 0")
@@ -396,14 +396,14 @@ def _build_query(p):
         match=match_sql,
         order_by=order_by,
         offset=offset_sql,
-        # Počet všech výsledků (okno přes celý výsledek před LIMIT).
+        # Count of all results (window over the whole result before LIMIT).
         total="\n    count(*) OVER () AS total_count," if p["total"] else "",
     )
     return sql, params, facet_sql
 
 
 # ==============================================================================
-# Výstup
+# Output
 # ==============================================================================
 def _thumbnail_url(clip):
     if not clip["thumbnail_key"]:
@@ -434,7 +434,7 @@ def _format_clip(row):
         "status": row["status"],
         "can_be_public": row["can_be_public"],
         "tags": row["tags"],
-        # Multi-POV: jen ID momentu a počet pohledů (na štítek „3 POV“ v seznamu)
+        # Multi-POV: only the moment ID and the number of views (for the "3 POV" badge in the list)
         "moment": None if row["moment_id"] is None else {"id": row["moment_id"], "pov_count": row["pov_count"]},
         "owner": {
             "discord_uid": row["owner_discord_uid"],

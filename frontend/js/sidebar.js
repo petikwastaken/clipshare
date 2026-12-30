@@ -1,11 +1,11 @@
-// Clipshare SPA – sidebar.js
-// Postranní panel: šířka se mění tažením za pravý okraj.
-//  • plný (nastavitelná šířka) → jen ikony → skrytý,
-//  • skrytý panel vyjede po najetí myší k levému okraji okna a jen překryje
-//    obsah (rozložení stránky se neposouvá), po odjetí zase zajede,
-//  • poslední nastavení si pamatuje prohlížeč (localStorage).
-// Platí jen na desktopu; na úzkém displeji je místo panelu mobilní navigace.
-// Soubory se načítají v pevném pořadí (viz spa.html) a sdílejí jeden globální obor.
+// Clipshare SPA: sidebar.js
+// Sidebar: the width changes by dragging its right edge.
+//  • full (adjustable width) -> icons only -> hidden,
+//  • a hidden panel slides out when the mouse goes to the left edge of the window and only
+//    covers the content (the page layout doesn't move), it slides back when the mouse leaves,
+//  • the browser remembers the last setting (localStorage).
+// Desktop only; on a narrow screen there's mobile navigation instead of the panel.
+// Files load in a fixed order (see spa.html) and share one global scope.
 "use strict";
 
 (() => {
@@ -14,7 +14,7 @@
   const MIN_W = 200;
   const MAX_W = 400;
   const DEFAULT_W = 240;
-  // Kde se při tažení přepíná režim (x ukazatele od levého okraje okna).
+  // Where the mode switches while dragging (pointer x from the left edge of the window).
   const HIDE_BELOW = 40;
   const ICONS_BELOW = 150;
 
@@ -28,15 +28,15 @@
     const saved = JSON.parse(localStorage.getItem(KEY) || "null");
     if (saved && ["full", "icons", "hidden"].includes(saved.mode)) sb.mode = saved.mode;
     if (saved && isFinite(saved.width)) sb.width = Math.min(MAX_W, Math.max(MIN_W, saved.width));
-  } catch { /* bez uloženého nastavení */ }
+  } catch { /* no saved setting */ }
 
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(sb)); } catch { /* nevadí */ } };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(sb)); } catch { /* doesn't matter */ } };
 
   function apply() {
     app.dataset.sidebar = sb.mode;
     app.style.setProperty("--sidebar-full", `${sb.width}px`);
     app.style.setProperty("--sidebar-width", sb.mode === "full" ? `${sb.width}px` : sb.mode === "icons" ? `${ICONS_W}px` : "0px");
-    // Jen ikony: názvy položek jako bublina při najetí.
+    // Icons only: item names as a bubble on hover.
     bar.querySelectorAll(".nav-item").forEach((a) => {
       if (sb.mode === "icons") a.title = a.querySelector(".nav-text")?.textContent || ""; else a.removeAttribute("title");
     });
@@ -55,15 +55,15 @@
     return changed;
   }
 
-  // ---- Skrytý panel: vysunutí od levého okraje ----
+  // ---- Hidden panel: sliding out from the left edge ----
   let peekTimer = 0;
-  let edgeArmed = true; // po skrytí tažením k okraji panel hned nevyjede, dokud myš neodjede
+  let edgeArmed = true; // after hiding it by dragging to the edge the panel doesn't slide out until the mouse moves away
   function setPeek(on) {
     clearTimeout(peekTimer);
     app.classList.toggle("is-sidebar-peek", on && sb.mode === "hidden");
   }
   const peeking = () => app.classList.contains("is-sidebar-peek");
-  // Menu účtu leží mimo panel → dokud je otevřené, panel nezajíždí.
+  // The account menu is outside the panel -> the panel doesn't slide back while it's open.
   const menuFromBar = () => !!menuState && bar.contains(menuState.anchor);
   function scheduleHide() {
     clearTimeout(peekTimer);
@@ -81,10 +81,10 @@
   bar.addEventListener("pointerenter", () => clearTimeout(peekTimer));
   bar.addEventListener("focusin", () => { if (sb.mode === "hidden") setPeek(true); });
   bar.addEventListener("focusout", () => { if (peeking()) scheduleHide(); });
-  // Klik na položku: přejít a panel schovat.
+  // Click on an item: go there and hide the panel.
   bar.addEventListener("click", (e) => { if (peeking() && e.target.closest("a[href^='#']")) setPeek(false); });
 
-  // ---- Tažení za okraj ----
+  // ---- Dragging the edge ----
   let dragging = false;
   handle.addEventListener("pointerdown", (e) => {
     if (e.button > 0) return;
@@ -96,7 +96,7 @@
       const x = ev.clientX;
       const mode = x < HIDE_BELOW ? "hidden" : x < ICONS_BELOW ? "icons" : "full";
       const wasFull = sb.mode === "full";
-      // Plynule jen při přechodu mezi režimy; šířka plného panelu sleduje myš přímo.
+      // Smooth only when switching between modes; the width of the full panel follows the mouse directly.
       app.classList.toggle("is-sidebar-resizing", wasFull && mode === "full");
       if (mode === "hidden" && sb.mode !== "hidden") edgeArmed = false;
       setMode(mode, mode === "full" ? x : sb.width);
@@ -106,7 +106,7 @@
       handle.removeEventListener("pointermove", move);
       handle.removeEventListener("pointerup", stop);
       handle.removeEventListener("pointercancel", stop);
-      // Firefox po puštění pošle „click“ prvku pod kurzorem (třeba kartě klipu) → spolknout.
+      // After releasing, Firefox sends a "click" to the element under the cursor (e.g. a clip card) -> swallow it.
       if (Math.abs(ev.clientX - startX) > 3) {
         const swallow = (c) => { c.preventDefault(); c.stopPropagation(); };
         window.addEventListener("click", swallow, { capture: true, once: true });
@@ -120,9 +120,9 @@
     handle.addEventListener("pointerup", stop);
     handle.addEventListener("pointercancel", stop);
   });
-  // Dvojklik: plný ↔ jen ikony.
+  // Double click: full <-> icons only.
   handle.addEventListener("dblclick", () => { setMode(sb.mode === "full" ? "icons" : "full"); save(); });
-  // Klávesnice: šipky mění šířku a na hranách přepínají režim.
+  // Keyboard: arrows change the width and switch the mode at the edges.
   handle.addEventListener("keydown", (e) => {
     const step = e.shiftKey ? 48 : 16;
     if (e.key === "ArrowLeft") {
@@ -137,7 +137,7 @@
       setMode(sb.mode === "full" ? "icons" : "full");
     } else return;
     e.preventDefault();
-    if (sb.mode === "hidden") setPeek(true); // fokus zůstává v panelu
+    if (sb.mode === "hidden") setPeek(true); // the focus stays in the panel
     save();
   });
 

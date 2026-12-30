@@ -1,17 +1,17 @@
 """
-Konfigurace Clipshare backendu.
+Clipshare backend configuration.
 
-Tento soubor je vstupní bránou pro celý backend. Načte proměnné prostředí
-z `.env`, nastaví konstanty a inicializuje klienty (DB pool, S3/R2).
+This file is the entry point for the whole backend. It loads environment variables
+from `.env`, sets the constants and initializes the clients (DB pool, S3/R2).
 
-V `backend.py` stačí nahoře napsat::
+In `backend.py` you just write this at the top::
 
     import config
 
-a pak používat `config.FRONTEND_URL`, `config.pool`, `config.s3_client`, atd.
+and then use `config.FRONTEND_URL`, `config.pool`, `config.s3_client`, etc.
 
-Kdykoliv změníš `.env`, musíš restartovat backend — konfigurace se načítá
-pouze při startu.
+Whenever you change `.env` you have to restart the backend, the configuration
+is only loaded on startup.
 """
 
 import os
@@ -25,26 +25,26 @@ import boto3
 from botocore.config import Config
 
 # ==============================================================================
-# Načtení .env
+# Loading .env
 # ==============================================================================
-# Tohle musí být jako první, aby všechny proměnné níže viděly hodnoty z .env.
-# `override=True` znamená, že .env přebije systémové env proměnné.
-# Pokud ti nějaká hodnota „nehraje“, zkontroluj, co máš v .env.
+# This has to come first so that all the variables below see the values from .env.
+# `override=True` means .env overrides the system env variables.
+# If some value looks "off", check what you have in .env.
 SCRIPT_DIR: Path = Path(__file__).resolve().parent
 load_dotenv(SCRIPT_DIR.parent / ".env", override=True)
 
 # ==============================================================================
-# Databáze
+# Database
 # ==============================================================================
-# PostgreSQL connection string z .env.
-# Používá se v backend.py přes `config.pool` pro všechny DB dotazy.
-# Změň jen když měníš databázi / credentials.
+# PostgreSQL connection string from .env.
+# Used in backend.py through `config.pool` for all DB queries.
+# Only change it when you change the database / credentials.
 DATABASE_URL = os.environ["DATABASE_URL"]
 
-# Connection pool pro PostgreSQL.
-# `min_size=1` šetří paměť, `max_size=10` je bezpečný strop.
-# `dict_row` znamená, že výsledky dotazů jsou slovníky (`row["public_id"]`).
-# backend.py používá `with config.pool.connection() as c:`.
+# Connection pool for PostgreSQL.
+# `min_size=1` saves memory, `max_size=10` is a safe maximum.
+# `dict_row` means query results are dicts (`row["public_id"]`).
+# backend.py uses `with config.pool.connection() as c:`.
 pool = ConnectionPool(
     conninfo=DATABASE_URL,
     min_size=1,
@@ -53,65 +53,65 @@ pool = ConnectionPool(
 )
 
 # ==============================================================================
-# URL adresy a redirecty
+# URLs and redirects
 # ==============================================================================
-# FRONTEND_URL: Origin kde běží statický frontend (landing page + SPA).
-#   - Používá se v CORS (aby prohlížeč mohl volat API).
-#   - Discord redirect po úspěšném loginu.
-#   - Některé chybové redirecty.
-# Změň když měníš doménu frontendu, např. z localhost na produkci.
+# FRONTEND_URL: Origin where the static frontend runs (landing page + SPA).
+#   - Used in CORS (so the browser can call the API).
+#   - Discord redirect after a successful login.
+#   - Some error redirects.
+# Change it when you change the frontend domain, e.g. from localhost to production.
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://127.0.0.1:5000")
 
-# REDIRECT_URI: URL kterou Discord volá zpět po OAuth schválení.
-#   - Musí být registrovaná v Discord Developer Portal.
-#   - Musí směřovat na backendovou route `/callback`.
-#   - V .env by měla být `https://api.clipshare.tech/callback` (produkce)
-#     nebo `https://127.0.0.1:5000/callback` (lokálně).
-# Změň mezi lokálním vývojem a produkcí.
+# REDIRECT_URI: The URL Discord calls back after the OAuth approval.
+#   - Has to be registered in the Discord Developer Portal.
+#   - Has to point to the backend route `/callback`.
+#   - In .env it should be `https://api.clipshare.tech/callback` (production)
+#     or `https://127.0.0.1:5000/callback` (local).
+# Change it between local development and production.
 REDIRECT_URI = os.getenv("REDIRECT_URI", "http://127.0.0.1:5000")
 
-# PUBLIC_BASE_URL: Veřejný origin API backendu.
-#   - Používá se pro generování share odkazů (`/s/<token>`) a presigned URL.
-#   - Produkce: `https://api.clipshare.tech`
-#   - Lokálně: `https://127.0.0.1:5000` nebo `http://127.0.0.1:5000`
-# Změň když backend běží na jiné doméně.
+# PUBLIC_BASE_URL: Public origin of the backend API.
+#   - Used to generate share links (`/s/<token>`) and presigned URLs.
+#   - Production: `https://api.clipshare.tech`
+#   - Local: `https://127.0.0.1:5000` or `http://127.0.0.1:5000`
+# Change it when the backend runs on another domain.
 PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "http://127.0.0.1:5000").rstrip("/")
 
-# SPA_REDIRECT_URL: Kam redirectujeme share/embed stránku a odkud bereme
-# placeholder obrázky.
-#   - Obvykle stejné jako FRONTEND_URL, ale může být jiné.
-#   - Používá se v embed HTML a pro DEFAULT_THUMBNAIL_URL / PRIVATE_PLACEHOLDER_URL.
-# Změň když měníš doménu, na kterou se prohlížeč přesměrovává z share odkazů.
+# SPA_REDIRECT_URL: Where we redirect the share/embed page and where we take
+# placeholder images from.
+#   - Usually the same as FRONTEND_URL, but it can differ.
+#   - Used in the embed HTML and for DEFAULT_THUMBNAIL_URL / PRIVATE_PLACEHOLDER_URL.
+# Change it when you change the domain the browser gets redirected to from share links.
 SPA_REDIRECT_URL = os.environ.get("SPA_REDIRECT_URL", FRONTEND_URL).rstrip("/")
 
-# Přímá URL na SPA soubor. Používá se v OAuth redirectech.
+# Direct URL to the SPA file. Used in OAuth redirects.
 SPA_PAGE_URL = f"{SPA_REDIRECT_URL}/spa.html"
 
 # ==============================================================================
-# Thumbnaily / placeholder obrázky
+# Thumbnails / placeholder images
 # ==============================================================================
-# Fallback URL když klip nemá vlastní thumbnail a je veřejný.
-# Obrázek musí existovat na frontendu jako `frontend/default-thumbnail.jpg`.
+# Fallback URL when the clip has no thumbnail of its own and is public.
+# The image has to exist on the frontend as `frontend/default-thumbnail.jpg`.
 DEFAULT_THUMBNAIL_URL = f"{SPA_REDIRECT_URL}/default-thumbnail.jpg"
 
-# Fallback URL když klip nemá thumbnail a je soukromý.
-# Obrázek musí existovat na frontendu jako `frontend/private-placeholder.jpg`.
+# Fallback URL when the clip has no thumbnail and is private.
+# The image has to exist on the frontend as `frontend/private-placeholder.jpg`.
 PRIVATE_PLACEHOLDER_URL = f"{SPA_REDIRECT_URL}/private-placeholder.jpg"
 
 # ==============================================================================
-# Tagy
+# Tags
 # ==============================================================================
-# Povolené kategorie tagů. Backend validuje, že nový tag patří do jedné z nich.
-# Pokud chceš přidat novou kategorii, přidej ji sem a do FE dropdownu.
+# Allowed tag categories. The backend validates that a new tag belongs to one of them.
+# If you want to add a new category, add it here and to the FE dropdown.
 ALLOWED_TAG_CATEGORIES = ["members", "games", "events", "other"]
 
 # ==============================================================================
 # CORS
 # ==============================================================================
-# Seznam originů, které smějí volat API s cookies.
-# `supports_credentials=True` znamená, že prohlížeč posílá cookie `relace`.
-# CORS s credentials nejde kombinovat s `*`, proto je nutné uvádět konkrétní originy.
-# Přidej sem nový port/doménu, pokud FE běží jinde (např. jiný lokální port).
+# List of origins that can call the API with cookies.
+# `supports_credentials=True` means the browser sends the `relace` cookie.
+# CORS with credentials can't be combined with `*`, so the exact origins have to be listed.
+# Add a new port/domain here if the FE runs elsewhere (e.g. another local port).
 ALLOWED_CORS_ORIGINS = [
     FRONTEND_URL,
     "https://127.0.0.1:8080",
@@ -121,50 +121,50 @@ ALLOWED_CORS_ORIGINS = [
 ]
 
 # ==============================================================================
-# Discord OAuth2 a Auth
+# Discord OAuth2 and Auth
 # ==============================================================================
-# Credentials pro Discord OAuth2. Musí být v .env.
-# Používá se v `/login` a `/callback`.
+# Credentials for Discord OAuth2. Have to be in .env.
+# Used in `/login` and `/callback`.
 CLIENT_ID = os.environ["DISCORD_CLIENT_ID"]
 CLIENT_SECRET = os.environ["DISCORD_CLIENT_SECRET"]
 
-# ADMIN_UID: Discord UID uživatele, který smí volat admin endpointy.
-# Používá se např. v `POST /api/user` (`users.py`) pro přidání do whitelistu.
-# Musí být v .env; bez něj admin endpointy spadnou při přístupu k config.ADMIN_UID.
+# ADMIN_UID: Discord UID of the user who can call admin endpoints.
+# Used for example in `POST /api/user` (`users.py`) to add someone to the whitelist.
+# Has to be in .env; without it admin endpoints crash when they access config.ADMIN_UID.
 ADMIN_UID = os.environ["ADMIN_UID"]
 
-# Discord API endpointy. Tyhle se mění jen výjimečně.
+# Discord API endpoints. These rarely change.
 DISCORD_AUTHORIZE_URL = "https://discord.com/oauth2/authorize"
 DISCORD_TOKEN_URL = "https://discord.com/api/oauth2/token"
 DISCORD_USER_URL = "https://discord.com/api/users/@me"
 
-# Jak dlouho platí přihlašovací cookie `relace` (v hodinách).
-# Používá se v `login_required` a při vytváření session.
-# Změň, pokud chceš kratší / delší dobu přihlášení.
+# How long the login cookie `relace` is valid (in hours).
+# Used in `login_required` and when creating a session.
+# Change it if you want people to stay logged in shorter / longer.
 SESSION_DELKA_HODIN = 72
 # ==============================================================================
-# Embed (share odkazy)
+# Embed (share links)
 # ==============================================================================
-# Jak dlouho platí presigned URL pro share stream/thumbnail (v sekundách).
-# Default 604800 = 7 dní.
-# Změň když chceš delší / kratší platnost share odkazů.
+# How long the presigned URL for the share stream/thumbnail is valid (in seconds).
+# Default 604800 = 7 days.
+# Change it when you want share links to be valid longer / shorter.
 PRESIGN_TTL = int(os.environ.get("EMBED_PRESIGN_TTL", "604800"))
 
-# Barvy Discord embedu (pro veřejný / soukromý klip).
-# Změň když chceš jinou barvu v náhledu odkazu na Discordu.
+# Discord embed colors (for a public / private clip).
+# Change it when you want another color in the link preview on Discord.
 EMBED_ACCENT_COLOR_PUBLIC = int(os.environ.get("EMBED_ACCENT_COLOR_PUBLIC", "0xF2EA00"), 0)
 EMBED_ACCENT_COLOR_PRIVATE = int(os.environ.get("EMBED_ACCENT_COLOR_PRIVATE", "0xF2EA00"), 0)
 
-# Časové pásmo pro čas klipnutí v Discord embedu („Klipnuto 21.11.26 v 18:30“).
-# Embed vykresluje Discord, takže ho nejde přepočítat podle diváka jako na webu
-# (tam si čas přepočítá prohlížeč sám). Změň, když backend slouží partě jinde.
-# Názvy pásem: https://en.wikipedia.org/wiki/List_of_tz_database_time_zones
+# Timezone for the clip time in the Discord embed ("Klipnuto 21.11.26 v 18:30").
+# Discord renders the embed, so it can't be converted for each viewer like on the web
+# (there the browser converts it by itself). Change it when the backend serves a group elsewhere.
+# Timezone names: https://en.wikipedia.org/wiki/List_of_tz_database_time_zones
 EMBED_TIMEZONE = ZoneInfo(os.environ.get("EMBED_TIMEZONE", "Europe/Prague"))
 
 # ==============================================================================
 # S3 / B2 Backblaze / Cloudflare R2
 # ==============================================================================
-# Přístupové údaje k S3 bucketu. Musí být v .env.
+# Access keys for the S3 bucket. Have to be in .env.
 S3_ENDPOINT = os.environ["S3_ENDPOINT"]
 S3_ACCESS_KEY = os.environ["S3_ACCESS_KEY"]
 S3_SECRET_KEY = os.environ["S3_SECRET_KEY"]
@@ -172,14 +172,14 @@ S3_BUCKET = os.environ["S3_BUCKET"]
 S3_REGION=os.environ.get("S3_REGION", "auto")
 
 
-# Speciální konfigurace pro R2: vynucení AWS v4 signatury,
-# která je potřeba pro správné fungování presigned URL.
+# Special config for R2: force the AWS v4 signature,
+# presigned URLs need it to work properly.
 r2_config = Config(
     signature_version="s3v4",
     retries={"max_attempts": 3}
 )
 
-# Klient pro S3/R2. backend.py používá `config.s3_client`.
+# Client for S3/R2. backend.py uses `config.s3_client`.
 s3_client = boto3.client(
     "s3",
     endpoint_url=S3_ENDPOINT,
@@ -190,37 +190,37 @@ s3_client = boto3.client(
 )
 
 # ==============================================================================
-# Discord bot (složka bot/)
+# Discord bot (the bot/ folder)
 # ==============================================================================
-# SHA-256 otisk klíče bota. Bot posílá klíč v hlavičce `Authorization: Bearer …`,
-# backend porovná jeho otisk s touhle hodnotou (viz `bot_required`).
-# Klíč i otisk vygeneruje `python3 bot/make_token.py`: klíč patří do bot/.env,
-# otisk sem do .env backendu. Prázdné = bot vypnutý, /bot/… endpointy vrací 401.
+# SHA-256 hash of the bot's key. The bot sends the key in the `Authorization: Bearer ...` header,
+# the backend compares its hash with this value (see `bot_required`).
+# Both the key and the hash are generated by `python3 bot/make_token.py`: the key goes to bot/.env,
+# the hash here to the backend's .env. Empty = bot turned off, /bot/... endpoints return 401.
 BOT_API_TOKEN_HASH = os.environ.get("BOT_API_TOKEN_HASH", "").strip().lower()
 
-# Druhy propojení tagu s věcí mimo Clipshare (tabulka tag_links).
-#   category:    kategorie tagu, ke které propojení smí patřit
-#   one_per_tag: tag smí mít nejvýš jedno propojení tohohle druhu
-#                (tag člověka patří jednomu člověku; game tag může mít
-#                víc her, např. CS:GO i CS2)
-# Nový druh = nový řádek tady + kontrola tvaru ID v tags.py (clean_external_id).
+# Kinds of links between a tag and something outside Clipshare (table tag_links).
+#   category:    tag category the link can belong to
+#   one_per_tag: the tag can have at most one link of this kind
+#                (a person's tag belongs to one person; a game tag can have
+#                more games, e.g. CS:GO and CS2)
+# New kind = a new line here + a check of the ID format in tags.py (clean_external_id).
 TAG_LINK_KINDS = {
-    "user":      {"category": "members", "one_per_tag": True},   # Discord ID člověka
-    "game":      {"category": "games",   "one_per_tag": False},  # ID hry na Discordu
-    "game_name": {"category": "games",   "one_per_tag": False},  # název hry malými písmeny
+    "user":      {"category": "members", "one_per_tag": True},   # person's Discord ID
+    "game":      {"category": "games",   "one_per_tag": False},  # game ID on Discord
+    "game_name": {"category": "games",   "one_per_tag": False},  # game name in lowercase
 }
 
 # ==============================================================================
 # Auto-tagging (autotag.py)
 # ==============================================================================
-# Hry, které auto-tagging ignoruje (běží na pozadí, nejde o hraní).
-# Shoda podle ID hry na Discordu ("id") nebo podle názvu bez ohledu na
-# velikost písmen ("name"). Stačí vyplnit jedno z nich.
+# Games that auto-tagging ignores (they run in the background, nobody is really playing them).
+# Matches by the Discord game ID ("id") or by name, case doesn't matter ("name").
+# Filling in one of them is enough.
 AUTOTAG_IGNORED_GAMES = [
     {"id": None, "name": "Wallpaper Engine"},
 ]
 
-# Barvy tagů, které auto-tagging vytvoří (stejné jako výchozí barvy na webu).
+# Colors of tags created by auto-tagging (same as the default colors on the web).
 AUTOTAG_TAG_COLORS = {
     "members": {"text": "#ffffff", "background": "#6a3eff"},
     "games": {"text": "#ffffff", "background": "#1d4ed8"},
@@ -229,15 +229,15 @@ AUTOTAG_TAG_COLORS = {
 # ==============================================================================
 # Multi-POV (moments.py)
 # ==============================================================================
-# Rezerva při hledání kandidátů (sekundy na každou stranu). Kandidát je klip,
-# jehož čas (clipped_at − délka … clipped_at) se s klipem překrývá, když se
-# oba úseky roztáhnou o tuhle rezervu. Hodiny v počítačích nejdou přesně.
-# Moc nesmyslných kandidátů → sniž. Chybí skutečné kandidáty → zvyš.
+# Extra time when looking for candidates (seconds on each side). A candidate is a clip
+# whose time (clipped_at - length ... clipped_at) overlaps with the clip when
+# both ranges are extended by this much. Clocks in computers aren't exact.
+# Too many nonsense candidates -> lower it. Real candidates missing -> raise it.
 MOMENT_CANDIDATE_WINDOW_SEC = 60
 
-# Klipy v momentu se nemusí překrývat, ale mezi nimi smí být mezera nejvýš
-# tolik sekund (podle posunů z editoru a ořezu klipů).
+# Clips in a moment don't have to overlap, but the gap between them can be at most
+# this many seconds (based on the offsets from the editor and the trim of the clips).
 MOMENT_MAX_GAP_SEC = 20
 
-# Nejvíc klipů v jednom momentu (víc videí naráz prohlížeč stejně neutáhne).
+# Most clips in one moment (the browser can't handle more videos at once anyway).
 MOMENT_MAX_CLIPS = 12

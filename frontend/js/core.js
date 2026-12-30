@@ -1,11 +1,11 @@
-// Clipshare SPA – core.js
-// Základ: konfigurace, stav, API, pomocné funkce, toasty, dialogy, přepínání pohledů.
-// Soubory se načítají v pevném pořadí (viz spa.html) a sdílejí jeden globální obor.
+// Clipshare SPA: core.js
+// The base: configuration, state, API, helper functions, toasts, dialogs, switching views.
+// Files load in a fixed order (see spa.html) and share one global scope.
 "use strict";
 
-// ---- Plynulé zavírání dialogů ----
-// close() nejdřív přehraje odchodovou animaci, pak dialog opravdu zavře.
-// showModal() během zavírání animaci zruší a dialog nechá otevřený.
+// ---- Smooth closing of dialogs ----
+// close() first plays the leaving animation and then really closes the dialog.
+// showModal() while closing cancels the animation and keeps the dialog open.
 (() => {
   const proto = HTMLDialogElement.prototype;
   const nativeClose = proto.close;
@@ -34,21 +34,21 @@
 const isShown = (dlg) => dlg.open && !dlg._closing;
 
 // ========================================================================
-// Konfigurace
+// Configuration
 // ========================================================================
-// Adresy se nastavují v js/config.js (CLIPSHARE_CONFIG).
-// Produkce (config.domain) → config.apiUrl.
-// Lokálně → stejný protokol a hostname jako frontend, port config.localApiPort (cookie
-// `relace` musí být same-site, takže 127.0.0.1 vs localhost se nesmí míchat).
-// Backend lokálně běží na čistém HTTP; když FE běží na http://, volá http://.
-// Ruční přepsání: localStorage.setItem("clipshare.apiServer", "http://…")
+// Addresses are set in js/config.js (CLIPSHARE_CONFIG).
+// Production (config.domain) -> config.apiUrl.
+// Local -> same protocol and hostname as the frontend, port config.localApiPort (the
+// `relace` cookie has to be same-site, so 127.0.0.1 and localhost can't be mixed).
+// The local backend runs on plain HTTP; when the FE runs on http://, it calls http://.
+// Manual override: localStorage.setItem("clipshare.apiServer", "http://...")
 const API_BASE_URL = (() => {
-  // Uvnitř Discord Activity jde všechno přes proxy Discordu (viz activity-env.js).
+  // Inside the Discord Activity everything goes through Discord's proxy (see activity-env.js).
   if (window.CLIPSHARE_ACTIVITY) return "/backend";
   try {
     const stored = localStorage.getItem("clipshare.apiServer");
     if (stored && /^https?:\/\//.test(stored)) return stored.replace(/\/$/, "");
-  } catch { /* localStorage nedostupné */ }
+  } catch { /* localStorage not available */ }
   const cfg = window.CLIPSHARE_CONFIG;
   const host = location.hostname;
   if (host === cfg.domain || host.endsWith(`.${cfg.domain}`)) return cfg.apiUrl.replace(/\/$/, "");
@@ -56,7 +56,7 @@ const API_BASE_URL = (() => {
   return `${proto}//${host || "127.0.0.1"}:${cfg.localApiPort}`;
 })();
 
-const PAGE_SIZE = 24; // backend povoluje 1–32
+const PAGE_SIZE = 24; // the backend allows 1-32
 
 const CALLBACK_ERRORS = {
   not_allowed: tx("login.err.notAllowed"),
@@ -66,14 +66,14 @@ const CALLBACK_ERRORS = {
 };
 
 // ========================================================================
-// Stav
+// State
 // ========================================================================
 const state = {
   user: null,
   clips: [],
   loading: false,
   hasMore: true,
-  nextCursor: null, // kurzor další stránky /api/clips/search (feed Nejnovější)
+  nextCursor: null, // cursor of the next page of /api/clips/search (the Latest feed)
   error: null,
 };
 
@@ -87,9 +87,9 @@ class ApiError extends Error {
   constructor(message, status, data) { super(message); this.status = status; this.data = data; }
 }
 
-// Chyba z backendu ({"error": "<kód>"}) → přeložený text (klíč `api.err.<kód>`).
-// Kód bez překladu → obecná hláška se statusem. Starší backend posílá místo kódu
-// českou větu, ta se ukáže tak, jak je.
+// Error from the backend ({"error": "<code>"}) -> translated text (key `api.err.<code>`).
+// Code without a translation -> generic message with the status. An older backend sends
+// a Czech sentence instead of a code, that one is shown as it is.
 function apiErrorText(error, status) {
   if (typeof error === "string" && error) {
     const key = `api.err.${error}`;
@@ -105,7 +105,7 @@ async function api(path, options = {}) {
     res = await fetch(`${API_BASE_URL}${path}`, {
       credentials: "include",
       ...options,
-      // FormData si Content-Type (multipart boundary) nastaví prohlížeč sám.
+      // For FormData the browser sets the Content-Type (multipart boundary) by itself.
       headers: options.body instanceof FormData
         ? { ...(options.headers || {}) }
         : { "Content-Type": "application/json", ...(options.headers || {}) },
@@ -148,7 +148,7 @@ function handleUnauthorized() {
 }
 
 // ========================================================================
-// Pomocné formátování
+// Formatting helpers
 // ========================================================================
 const rtf = new Intl.RelativeTimeFormat(LOCALE, { numeric: "auto" });
 const dateFmt = new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "numeric", year: "numeric" });
@@ -202,10 +202,10 @@ function el(tag, attrs = {}, children = []) {
 
 function kbd(text) { return el("kbd", { class: "kbd", text }); }
 
-// Přepínač (.seg, např. Vše / Lidé / Hry): zvýraznění vybrané volby po
-// překreslení sklouzne z místa předchozí volby na novou. Volá se po každém
-// vykreslení tlačítek. Při změně velikosti (načtení písma, zobrazení stránky)
-// se jen přesune, bez animace.
+// Switch (.seg, e.g. All / People / Games): after a redraw the highlight of the selected
+// option slides from the previous option to the new one. Called after every
+// render of the buttons. On a size change (font loaded, page shown)
+// it just moves, without an animation.
 function segButtonBox(btn) {
   return { x: btn.offsetLeft, y: btn.offsetTop, w: btn.offsetWidth, h: btn.offsetHeight };
 }
@@ -226,10 +226,10 @@ function syncSegIndicator(box) {
   ind.hidden = !active;
   if (!active) return;
 
-  // Nový prvek začne na staré pozici (bez animace) a pak sklouzne na novou.
+  // The new element starts at the old position (no animation) and then slides to the new one.
   ind.classList.add("no-anim");
   if (box._segPos?.w) placeSegIndicator(ind, box._segPos);
-  void ind.offsetWidth; // vynutit vykreslení výchozí pozice
+  void ind.offsetWidth; // force the starting position to be drawn
   ind.classList.remove("no-anim");
   const to = segButtonBox(active);
   placeSegIndicator(ind, to);
@@ -276,7 +276,7 @@ function avatarNode(user, cls = "avatar") {
 function tagNode(tag) {
   const t = el("span", { class: "tag", text: tl(tag), title: tagTip(tag) });
   tagHoverTip(t, tag);
-  // Barvy tagů jsou data z DB – použijeme je jen pokud jsou validní hex.
+  // Tag colors are data from the DB, we only use them if they're valid hex.
   const hex = /^#[0-9a-f]{3,8}$/i;
   if (hex.test(tag.background_color || "")) t.style.background = tag.background_color;
   if (hex.test(tag.text_color || "")) t.style.color = tag.text_color;
@@ -284,16 +284,16 @@ function tagNode(tag) {
 }
 
 // ========================================================================
-// Toasty
+// Toasts
 // ========================================================================
-// Toasty musí být vidět (a jít kliknout) i nad otevřeným modálním dialogem.
-// Modální dialog je v „top layer“ nad vším ostatním a zbytek stránky je
-// pod ním inertní (nejde kliknout). Proto je kontejner toastů popover,
-// s každým toastem se do top layer přesune znovu (nahoru) a dočasně se
-// přestěhuje do horního modálního dialogu. Po jeho zavření se vrátí do body.
+// Toasts have to be visible (and clickable) even above an open modal dialog.
+// A modal dialog is in the "top layer" above everything else and the rest of the page
+// below it is inert (can't be clicked). That's why the toast container is a popover,
+// with every toast it moves to the top layer again (to the top) and temporarily
+// moves into the top modal dialog. After that closes it goes back to body.
 function raiseToasts() {
   const box = $("toasts");
-  if (!box.showPopover) return; // starý prohlížeč: toasty pod dialogem
+  if (!box.showPopover) return; // old browser: toasts below the dialog
   const focused = document.activeElement?.closest?.("dialog[open]");
   const modals = [...document.querySelectorAll("dialog[open]")].filter((d) => d.matches(":modal") && !d._closing);
   const host = focused && modals.includes(focused) ? focused : modals[modals.length - 1] || document.body;
@@ -304,7 +304,7 @@ function raiseToasts() {
   try {
     if (box.matches(":popover-open")) box.hidePopover();
     box.showPopover();
-  } catch { /* nevadí */ }
+  } catch { /* doesn't matter */ }
 }
 
 function toast(message, type = "success") {
@@ -324,10 +324,10 @@ function toast(message, type = "success") {
 }
 
 // ========================================================================
-// Dialogy – klik mimo (na backdrop) = zavřít/zrušit
+// Dialogs: click outside (on the backdrop) = close/cancel
 // ========================================================================
-// Počítá se jen klik, který na backdropu začal i skončil – tažení výběru textu
-// z formuláře ven dialog nezavře.
+// Only a click that both started and ended on the backdrop counts. Dragging a text
+// selection out of the form doesn't close the dialog.
 function closeOnBackdrop(dialog, onBackdrop) {
   const outside = (e) => {
     const r = dialog.getBoundingClientRect();
@@ -342,7 +342,7 @@ function closeOnBackdrop(dialog, onBackdrop) {
   });
 }
 
-// Nápověda pod přepínačem viditelnosti.
+// Hint below the visibility switch.
 const VIS_HINTS = {
   public: tx("vis.hint.public"),
   private: tx("vis.hint.private"),

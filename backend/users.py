@@ -13,8 +13,8 @@ NEZNAMY_UZIVATEL = "Uživatel se ještě nepřihlásil"
 @login_required
 def get_me():
     """
-    Ověření stavu přihlášení uživatele.
-    Frontend tento endpoint volá hned po načtení stránky.
+    Checks if the user is logged in.
+    The frontend calls this endpoint right after the page loads.
     """
 
     client_token = request.cookies.get("relace")
@@ -76,10 +76,10 @@ def get_user_by_uid(discord_uid):
 @login_required
 def create_user():
     """
-    Přidá uživatele do whitelistu podle Discord UID.
-    Smí to jen admin nastavený v env proměnné ADMIN_UID.
+    Adds a user to the whitelist by Discord UID.
+    Only the admin set in the env variable ADMIN_UID can do it.
     """
-    # 1. Ověření, že přihlášený uživatel je admin
+    # 1. Check that the logged in user is the admin
     client_token = request.cookies.get("relace")
     token_hash = hashlib.sha256(client_token.encode("utf-8")).hexdigest()
 
@@ -97,7 +97,7 @@ def create_user():
     data = request.get_json(silent=True) or {}
     discord_uid = data.get("discord_uid")
 
-    # 2. Validace discord_uid. Discord snowflake je číslo, v JSONu může přijít i jako int.
+    # 2. Validate discord_uid. A Discord snowflake is a number, in JSON it can come as an int too.
     if isinstance(discord_uid, int) and not isinstance(discord_uid, bool):
         discord_uid = str(discord_uid)
 
@@ -109,8 +109,8 @@ def create_user():
     if not discord_uid.isdigit() or len(discord_uid) > 32:
         return jsonify({"error": "invalid_discord_uid"}), 400
 
-    # 3. Jméno a avatar zatím neznáme, doplní je /callback při prvním přihlášení.
-#    Do té doby je username NULL (= pozvaný člen).
+    # 3. We don't know the name and avatar yet, /callback fills them in on the first login.
+#    Until then username is NULL (= invited member).
     try:
         with config.pool.connection() as c:
             user = c.execute("""
@@ -142,12 +142,12 @@ def create_user():
 @bp.route("/api/user/logouteverywhere", methods=["POST"])
 @login_required
 def logout_everywhere():
-    """Odhlásí přihlášeného uživatele ze všech zařízení."""
+    """Logs the user out on all devices."""
     client_token = request.cookies.get("relace")
     token_hash = hashlib.sha256(client_token.encode("utf-8")).hexdigest()
 
     with config.pool.connection() as c:
-        # 1. Zjistíme UID přihlášeného uživatele ze session
+        # 1. Get the logged in user's UID from the session
         session = c.execute(
             "SELECT discord_uid FROM sessions WHERE token_hash = %s",
             (token_hash,),
@@ -158,7 +158,7 @@ def logout_everywhere():
 
         discord_uid = str(session["discord_uid"])
 
-        # 2. Smažeme všechny sessions tohoto uživatele
+        # 2. Delete all sessions of this user
         deleted = c.execute(
             """
             DELETE FROM sessions
@@ -168,7 +168,7 @@ def logout_everywhere():
             (discord_uid,),
         ).fetchall()
 
-    # 3. Smažeme cookie i v tomto prohlížeči
+    # 3. Delete the cookie in this browser too
     response = jsonify({
         "message": "Byli jste odhlášeni ze všech zařízení.",
         "discord_uid": discord_uid,
@@ -181,8 +181,8 @@ def logout_everywhere():
 @login_required
 def get_users():
     """
-    Vrátí seznam všech uživatelů.
-    Dostupný je všem přihlášeným uživatelům.
+    Returns a list of all users.
+    Every logged in user can use it.
     """
     with config.pool.connection() as c:
         users = c.execute("""
@@ -206,11 +206,11 @@ def get_users():
 @login_required
 def ban_user():
     """
-    Zabanuje uživatele a okamžitě mu zruší všechny přihlášené sessions.
-    Uživatel zmizí z GET /api/users, ale jeho klipy a ostatní data zůstanou.
-    Akci může provést jen admin a nelze zabanovat ADMIN_UID.
+    Bans a user and cancels all their sessions right away.
+    The user disappears from GET /api/users, but their clips and other data stay.
+    Only the admin can do it and ADMIN_UID can't be banned.
     """
-    # 1. Ověříme, že akci volá admin.
+    # 1. Check that the admin is calling this.
     client_token = request.cookies.get("relace")
     token_hash = hashlib.sha256(client_token.encode("utf-8")).hexdigest()
 
@@ -226,7 +226,7 @@ def ban_user():
     if str(session["discord_uid"]) != config.ADMIN_UID:
         return jsonify({"error": "admin_only"}), 403
 
-    # 2. Načteme a zvalidujeme cílové Discord UID.
+    # 2. Load and validate the target Discord UID.
     data = request.get_json(silent=True) or {}
     discord_uid = data.get("discord_uid")
 
@@ -241,11 +241,11 @@ def ban_user():
     if not discord_uid.isdigit() or len(discord_uid) > 32:
         return jsonify({"error": "invalid_discord_uid"}), 400
 
-    # 3. Admina samotného zabanovat nelze.
+    # 3. The admin can't be banned.
     if discord_uid == config.ADMIN_UID:
         return jsonify({"error": "cannot_ban_admin"}), 403
 
-    # 4. Ban a smazání sessions provedeme v jedné transakci.
+    # 4. Ban and delete the sessions in one transaction.
     with config.pool.connection() as c:
         target = c.execute(
             "SELECT discord_uid, banned_at FROM users WHERE discord_uid = %s",
@@ -255,7 +255,7 @@ def ban_user():
         if target is None:
             return jsonify({"error": "user_not_found"}), 404
 
-        # Pokud už je banovaný, jen pro jistotu smažeme případné sessions.
+        # If they're already banned, just delete any leftover sessions to be sure.
         if target["banned_at"] is not None:
             deleted = c.execute(
                 "DELETE FROM sessions WHERE discord_uid = %s RETURNING token_hash",
@@ -267,13 +267,13 @@ def ban_user():
                 "revoked_sessions": len(deleted),
             }), 200
 
-        # Nastavíme banned_at a tím ho vyřadíme z whitelistu i z loginu.
+        # Set banned_at, which removes them from the whitelist and from login.
         c.execute(
             "UPDATE users SET banned_at = now() WHERE discord_uid = %s",
             (discord_uid,),
         )
 
-        # Zrušíme všechny jeho existující sessions.
+        # Cancel all their existing sessions.
         deleted = c.execute(
             "DELETE FROM sessions WHERE discord_uid = %s RETURNING token_hash",
             (discord_uid,),

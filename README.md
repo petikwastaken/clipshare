@@ -23,15 +23,13 @@ You run it on your own hardware and your videos stay in your own storage.
 | **Multi-POV** | Clips of the same moment are matched by time and sound, then play side by side on one timeline. |
 | **Private by default** | Sign-in is through Discord and only accounts added by the admin get in. You choose which clips are public. |
 
-<!-- Screenshots: put the files in docs/images/ and uncomment.
 ## Screenshots
 
-| Library | Multi-POV |
+<img src="docs/images/app-multipov.webp" alt="Three views of one moment playing side by side">
+
+| Library | Discord Activity |
 |---|---|
-| <img src="docs/images/app-library.png" alt="Clip library"> | <img src="docs/images/app-multipov.png" alt="Three views of one moment"> |
-| **Windows client** | **Discord Activity** |
-| <img src="docs/images/app-client.png" alt="Windows client with the upload queue"> | <img src="docs/images/app-activity.png" alt="Clipshare in a voice channel"> |
--->
+| <img src="docs/images/app-library.webp" alt="Clip library"> | <img src="docs/images/app-activity.webp" alt="Clipshare in a voice channel"> |
 
 ## How it works
 
@@ -78,6 +76,8 @@ sudo ./setup.sh
 ```
 
 The script asks for your keys and starts the server part. The website is then deployed to Cloudflare from your fork. The whole setup takes about 20 minutes. Follow the **[self-hosting guide](docs/DEPLOYMENT.md)**, which has screenshots along the way.
+
+**Already running it?** See [Updating](docs/DEPLOYMENT.md#updating).
 
 **What it costs:** with your own server and a free domain, only storage. Backblaze B2 charges $6.95 per TB per month and the first 10 GB are free, so 300 GB of clips is about $2 a month for the whole party.
 

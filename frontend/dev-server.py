@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
-"""Lokální vývojový server pro frontend Clipshare.
+"""Local dev server for the Clipshare frontend.
 
-Servíruje složku frontend/ přes HTTPS na https://127.0.0.1:8080.
-Používá stejný certifikát jako backend (../backend/cert.pem a key.pem),
-takže frontend i backend běží oba na https a cookie `relace` funguje.
+Serves the frontend/ folder over HTTPS on https://127.0.0.1:8080.
+Uses the same certificate as the backend (../backend/cert.pem and key.pem),
+so both the frontend and backend run on https and the `relace` cookie works.
 
-Spuštění (ze složky frontend/):
+How to run (from the frontend/ folder):
     python3 dev-server.py
-Volitelně jiný port:
-    python3 dev-server.py 8443   (port pak musí být i v ALLOWED_CORS_ORIGINS)
+Optionally another port:
+    python3 dev-server.py 8443   (the port then has to be in ALLOWED_CORS_ORIGINS too)
 
-Soubory se posílají s Cache-Control: no-store, takže lokálně není potřeba
-zvedat ?v=… – stačí obnovit stránku.
+Files are sent with Cache-Control: no-store, so you don't have to
+bump ?v=... locally, just refresh the page.
 """
 import http.server
 import os
 import ssl
 import sys
 
-HOST = "127.0.0.1"  # ne localhost – cookie musí sedět s backendem na 127.0.0.1
+HOST = "127.0.0.1"  # not localhost, the cookie has to match the backend on 127.0.0.1
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8080
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CERT_DIR = os.path.join(ROOT, "..", "backend")
@@ -43,7 +43,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
     def do_GET(self):
-        # Jako na Cloudflare Pages: /spa → spa.html (query a hash zůstanou).
+        # Same as on Cloudflare Pages: /spa -> spa.html (query and hash stay).
         path, sep, query = self.path.partition("?")
         if path == "/spa":
             self.path = "/spa.html" + sep + query

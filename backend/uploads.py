@@ -1,14 +1,14 @@
 """
-Nahrávání videí. Video jde z prohlížeče rovnou do R2, ne přes backend.
+Video uploads. The video goes from the browser straight to R2, not through the backend.
 
-Postup:
-  1. POST /api/upload/start     backend založí upload v R2, vrátí uploadId + key
-  2. POST /api/upload/part-url  pro každou část vrátí dočasnou URL,
-                                kam ji prohlížeč nahraje (PUT)
-  3. POST /api/upload/complete  backend části v R2 spojí a vytvoří klip v DB
+Steps:
+  1. POST /api/upload/start     the backend creates an upload in R2, returns uploadId + key
+  2. POST /api/upload/part-url  returns a temporary URL for each part,
+                                where the browser uploads it (PUT)
+  3. POST /api/upload/complete  the backend joins the parts in R2 and creates the clip in the DB
 
-Chyby vracíme jako kód, např. {"error": "invalid_parts"}.
-Frontend si kód přeloží do jazyka uživatele (frontend/js/lang/, klíče up.err.code.*).
+We return errors as a code, e.g. {"error": "invalid_parts"}.
+The frontend translates the code to the user's language (frontend/js/lang/, keys up.err.code.*).
 """
 
 import hashlib
@@ -26,32 +26,32 @@ from auth_helpers import login_required
 
 bp = Blueprint("uploads", __name__)
 
-# Povolené přípony a Content-Type, se kterým video uložíme do R2.
-# Díky pevnému Content-Type prohlížeč soubor nikdy nespustí jako stránku (XSS).
+# Allowed extensions and the Content-Type we save the video to R2 with.
+# Thanks to the fixed Content-Type the browser never runs the file as a page (XSS).
 ALLOWED_VIDEO_TYPES = {
     ".mp4": "video/mp4",
     ".webm": "video/webm",
 }
 
-# S3/R2 dovolí nejvýš 10 000 částí na jeden upload.
+# S3/R2 allows at most 10 000 parts per upload.
 MAX_PARTS = 10000
 
 
 def error(code, status):
-    """Vrátí chybu ve tvaru {"error": "<kód>"} s daným HTTP statusem."""
+    """Returns an error as {"error": "<code>"} with the given HTTP status."""
     return jsonify({"error": code}), status
 
 
 def parse_duration(value):
     """
-    Délka videa v sekundách. Posílá ji frontend, který ji přečte z videa.
-    Vrátí kladné číslo, nebo None když je hodnota neplatná.
+    Video length in seconds. The frontend reads it from the video and sends it.
+    Returns a positive number, or None when the value is invalid.
     """
     try:
         duration = float(value)
     except (TypeError, ValueError):
         return None
-    # isfinite odmítne "nan" a "inf", které float() jinak přijme.
+    # isfinite rejects "nan" and "inf", which float() would accept.
     if not math.isfinite(duration) or duration <= 0:
         return None
     return duration
@@ -59,11 +59,11 @@ def parse_duration(value):
 
 def parse_parts(parts):
     """
-    Zkontroluje seznam nahraných částí od prohlížeče:
+    Checks the list of uploaded parts from the browser:
         [{"PartNumber": 1, "ETag": "\"abc\""}, ...]
 
-    Vrátí nový seznam jen s PartNumber a ETag, seřazený podle PartNumber
-    (R2 to vyžaduje), nebo None, když je seznam neplatný.
+    Returns a new list with only PartNumber and ETag, sorted by PartNumber
+    (R2 needs that), or None when the list is invalid.
     """
     if not isinstance(parts, list) or not 1 <= len(parts) <= MAX_PARTS:
         return None
@@ -77,7 +77,7 @@ def parse_parts(parts):
         number = part.get("PartNumber")
         etag = part.get("ETag")
 
-        # V Pythonu je True taky int (True == 1), proto bool vylučujeme zvlášť.
+        # In Python True is an int too (True == 1), so we rule out bool separately.
         if not isinstance(number, int) or isinstance(number, bool):
             return None
         if not 1 <= number <= MAX_PARTS or number in seen_numbers:
@@ -93,7 +93,7 @@ def parse_parts(parts):
 
 
 def delete_video(key):
-    """Smaže video z R2. Když to nejde, jen to zaloguje."""
+    """Deletes the video from R2. If it fails, it just logs it."""
     try:
         config.s3_client.delete_object(Bucket=config.S3_BUCKET, Key=key)
     except (BotoCoreError, ClientError):
@@ -105,10 +105,10 @@ def delete_video(key):
 @login_required
 def start_upload():
     """
-    Krok 1: založí multipart upload v R2.
+    Step 1: creates a multipart upload in R2.
 
-    Přijímá: {"filename": "clip.mp4", "duration": 11.017}
-    Vrací:   {"uploadId": "...", "key": "clips/<uuid>.mp4"}
+    Takes:   {"filename": "clip.mp4", "duration": 11.017}
+    Returns: {"uploadId": "...", "key": "clips/<uuid>.mp4"}
     """
     data = request.get_json(silent=True) or {}
     filename = data.get("filename")
@@ -116,11 +116,11 @@ def start_upload():
 
     if not isinstance(filename, str) or filename == "":
         return error("missing_filename", 400)
-    # Kontrolujeme hned, ať uživatel nenahraje celé video a chybu nedostane až na konci.
+    # We check right away, so the user doesn't upload the whole video and only get the error at the end.
     if duration is None:
         return error("invalid_duration", 400)
 
-    # Jen formáty, které prohlížeče umějí přehrát.
+    # Only formats that browsers can play.
     extension = os.path.splitext(filename)[1].lower()
     if extension not in ALLOWED_VIDEO_TYPES:
         return error("unsupported_video_format", 400)
@@ -132,8 +132,8 @@ def start_upload():
             Bucket=config.S3_BUCKET,
             Key=key,
             ContentType=ALLOWED_VIDEO_TYPES[extension],
-            # Metadata si přečteme zpátky v complete_upload.
-            # S3 bere v metadatech jen ASCII, proto je jméno souboru zakódované.
+            # We read the metadata back in complete_upload.
+            # S3 only takes ASCII in metadata, that's why the file name is encoded.
             Metadata={
                 "original-filename": quote(filename, safe=""),
                 "duration": str(duration),
@@ -150,10 +150,10 @@ def start_upload():
 @login_required
 def get_part_url():
     """
-    Krok 2: vrátí dočasnou URL (platnou 15 minut) pro nahrání jedné části videa.
+    Step 2: returns a temporary URL (valid for 15 minutes) for uploading one part of the video.
 
-    Přijímá: {"uploadId": "...", "key": "clips/<uuid>.mp4", "partNumber": 1}
-    Vrací:   {"url": "https://..."}
+    Takes:   {"uploadId": "...", "key": "clips/<uuid>.mp4", "partNumber": 1}
+    Returns: {"url": "https://..."}
     """
     data = request.get_json(silent=True) or {}
     upload_id = data.get("uploadId")
@@ -192,11 +192,11 @@ def get_part_url():
 @login_required
 def complete_upload():
     """
-    Krok 3: všechny části jsou v R2. Spojíme je a vytvoříme klip v DB.
+    Step 3: all parts are in R2. We join them and create the clip in the DB.
 
-    Přijímá: {"uploadId": "...", "key": "clips/<uuid>.mp4",
+    Takes:   {"uploadId": "...", "key": "clips/<uuid>.mp4",
               "parts": [{"PartNumber": 1, "ETag": "..."}, ...]}
-    Vrací:   {"clip_id": "<public_id nového klipu>"}
+    Returns: {"clip_id": "<public_id of the new clip>"}
     """
     client_token = request.cookies.get("relace")
     with config.pool.connection() as c:
@@ -216,8 +216,8 @@ def complete_upload():
     if parts is None:
         return error("invalid_parts", 400)
 
-    # 1. Spojíme části v R2 do jednoho souboru.
-    #    ClientError = R2 požadavek odmítl (neplatný uploadId, chybí část, špatný ETag).
+    # 1. Join the parts in R2 into one file.
+    #    ClientError = R2 rejected the request (invalid uploadId, missing part, wrong ETag).
     try:
         config.s3_client.complete_multipart_upload(
             Bucket=config.S3_BUCKET,
@@ -232,17 +232,17 @@ def complete_upload():
         current_app.logger.exception("Spojení s R2 selhalo.")
         return error("storage_error", 502)
 
-    # Od teď je video v R2. Když dál něco selže, smažeme ho (delete_video),
-    # jinak by v R2 zůstal soubor, o kterém DB neví a který nikdo nesmaže.
+    # From now on the video is in R2. If something fails after this, we delete it (delete_video),
+    # otherwise R2 would keep a file the DB doesn't know about and nobody would ever delete.
 
-    # 2. Přečteme metadata, která jsme uložili ve start_upload.
+    # 2. Read the metadata we saved in start_upload.
     try:
         head = config.s3_client.head_object(Bucket=config.S3_BUCKET, Key=key)
     except (BotoCoreError, ClientError):
         current_app.logger.exception("Nepodařilo se přečíst metadata videa %s.", key)
         return error("storage_error", 502)
 
-    metadata = head.get("Metadata", {})  # S3 vrací klíče malými písmeny
+    metadata = head.get("Metadata", {})  # S3 returns keys in lowercase
     duration = parse_duration(metadata.get("duration"))
     if duration is None:
         delete_video(key)
@@ -252,7 +252,7 @@ def complete_upload():
     if filename:
         filename = unquote(filename)
 
-    # 3. Vytvoříme klip v DB. Název a další údaje doplní /api/clip/edit.
+    # 3. Create the clip in the DB. The title and other data are filled in by /api/clip/edit.
     try:
         with config.pool.connection() as c:
             new_clip = c.execute(
@@ -282,11 +282,11 @@ def complete_upload():
                     "end_time": duration,
                     "filename": filename,
                     "status": "uploaded",
-                    "size_bytes": head["ContentLength"],  # skutečná velikost podle úložiště
+                    "size_bytes": head["ContentLength"],  # real size according to the storage
                 },
             ).fetchone()
     except Exception:
-        # Podrobnosti jen do logu. Uživateli by nic neřekly a prozradily by detaily serveru.
+        # Details only go to the log. They wouldn't tell the user anything and would give away server details.
         current_app.logger.exception("Nepodařilo se uložit klip %s do DB.", key)
         delete_video(key)
         return error("internal_error", 500)

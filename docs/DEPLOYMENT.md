@@ -294,15 +294,24 @@ If you are not root, put `sudo` in front of `docker` (and of anything that reads
 | Status | `docker compose ps` |
 | Logs | `docker compose logs -f backend` (or `bot`, `tunnel`, `db`) |
 | Apply a change in `.env` | `docker compose up -d` |
-| Update the server | `git pull && docker compose up -d --build --remove-orphans` |
+| Update | see [Updating](#updating) |
 | Stop | `docker compose down` |
 | Back up the database | `docker compose exec -T db pg_dump -U clipshare clipshare > backup.sql` |
 
 > `docker compose down -v` also **deletes the database**.
 
-**Updating:** update the server with the command above and the website with **Sync fork** on GitHub (Cloudflare rebuilds it). Do both together.
+## Updating
 
-Back up before updating, and keep a copy of `backup.sql` and `.env` off the server. Videos stay in your storage.
+1. **Back up the database** (command above). Keep a copy of `backup.sql` and `.env` off the server. Videos stay in your storage.
+2. **Server**, in the `clipshare` folder:
+
+   ```bash
+   git pull && docker compose up -d --build --remove-orphans
+   ```
+
+3. **Website**: on GitHub open your fork and click **Sync fork**. Cloudflare rebuilds it by itself.
+
+Do steps 2 and 3 right after each other, so the server and the website are the same version.
 
 Database changes are applied automatically when the server starts, also if you skipped several versions. If an update fails, the backend does not start; see `docker compose logs migrate`.
 

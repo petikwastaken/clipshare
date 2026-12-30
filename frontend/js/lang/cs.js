@@ -1,9 +1,9 @@
-// Clipshare – české texty
-// Klíč → text. {název} se nahradí hodnotou z kódu (např. {n}, {name}, {msg}).
-// Množné číslo: objekt s tvary one (1), few (2–4), many/other (5+, 0).
-// Nový jazyk: zkopíruj tenhle soubor do js/lang/<kód>.js, přelož texty,
-// změň kód v posledním řádku a přidej <script> do spa.html a activity.html
-// (za lang/en.js, před i18n.js).
+// Clipshare: Czech texts
+// Key -> text. {name} is replaced with a value from the code (e.g. {n}, {name}, {msg}).
+// Plurals: an object with the forms one (1), few (2-4), many/other (5+, 0).
+// New language: copy this file to js/lang/<code>.js, translate the texts,
+// change the code on the last line and add a <script> to spa.html and activity.html
+// (after lang/en.js, before i18n.js).
 "use strict";
 
 (window.CLIPSHARE_LANGS ||= {}).cs = {
@@ -163,10 +163,10 @@
 
     "cp.exitFsF": "Ukončit celou obrazovku (F)",
     "cp.fsF": "Celá obrazovka (F)",
-    "cp.mode.full": "Celé video · zpět na ořez",
+    "cp.mode.full": "Zpět na ořez · {len}",
     "cp.mode.fullTitle": "Přehrávat jen ořezaný úsek {a}–{b}",
-    "cp.mode.trim": "Ořez {len} · celé video",
-    "cp.mode.trimTitle": "Ořezáno {a}–{b} z {d}. Kliknutím zobrazíš celé video.",
+    "cp.mode.trim": "Celý klip · {len}",
+    "cp.mode.trimTitle": "Ořezáno {a}–{b} z {d}. Kliknutím zobrazíš celý klip.",
     "cp.muteM": "Ztlumit (M)",
     "cp.muted": "Ztlumeno",
     "cp.pauseK": "Pozastavit (K)",
@@ -473,6 +473,30 @@
     "mine.sub": "Tvoje nahrané klipy.",
     "mine.visFilter": "Filtrovat podle viditelnosti",
 
+    "mp.add": "Přidat",
+    "mp.open": "Otevřít",
+    "mp.openClipTab": "Otevřít klip v nové kartě",
+    "mp.remove": "Odebrat z multiclipu (klip zůstane)",
+    "mp.dontOffer": "Už nenabízet, k téhle chvíli nepatří",
+    "mp.more": "Další klipy z té doby ({n})",
+    "mp.moreNoTime": "čas klipnutí nesedí",
+    "mp.moreSame": "ve stejnou chvíli",
+    "mp.moreAfter": "o {s} s později",
+    "mp.moreBefore": "o {s} s dřív",
+    "mp.candidatesNew": "Vytvořit nový multiclip ({n})",
+    "mp.joinHead": "Přidat do multiclipu",
+    "mp.joinNote": "Upravuješ existující multiclip, nový se nevytvoří.",
+    "mp.autoRunning": "Srovnávám…",
+    "mp.key.volume": "hlasitost",
+    "mp.key.mute": "ztlumit",
+    "mp.sync.ok": "zvuk sedí",
+    "mp.sync.okTitle": "Našly se stejné zvuky jako v ostatních klipech",
+    "mp.sync.miss": "zvuk nesedí",
+    "mp.sync.missTitle": "Nenašly se stejné zvuky. Srovnej klip ručně, nebo ho odeber, pokud sem nepatří.",
+    "mp.sync.apart": "bez překryvu",
+    "mp.sync.apartTitle": "Klip zůstal na místě podle času klipnutí, není s čím srovnávat zvuk.",
+    "mp.sync.noAudio": "zvuk nejde načíst",
+    "mp.sync.noAudioTitle": "Klip se srovnat podle zvuku nedá, posuň ho ručně.",
     "mp.addNone": "Nic nenalezeno",
     "mp.addPlaceholder": "Hledat podle názvu nebo autora",
     "mp.addTitle": "Přidat jiný klip",
@@ -534,8 +558,6 @@
     "mp.fullscreen": "Celá obrazovka",
     "mp.fullscreenKey": "Celá obrazovka (F)",
     "mp.hidden": "Skryté klipy ({n})",
-    "mp.include": "Propojit klip: {name}",
-    "mp.includeTitle": "Propojit tenhle klip",
     "mp.join": "Možná patří k multiclipu ({names})",
     "mp.joinTitle": "Klip se časem překrývá s existujícím multiclipem. Klik = přidat a srovnat.",
     "mp.key.back": "zpět",
@@ -563,7 +585,6 @@
     "mp.save": "Uložit",
     "mp.saved": "Uloženo",
     "mp.seekHere": "Klik = přetočit sem",
-    "mp.selfTitle": "Klip, ze kterého propojuješ, je v propojení vždy",
     "mp.speed": "Rychlost",
     "mp.startsIn": "{name} začne nahrávat za {s} s",
     "mp.unzoom": "Zmenšit zpět",

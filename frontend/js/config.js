@@ -1,43 +1,43 @@
-// Clipshare – config.js (načítá se jako úplně první)
+// Clipshare: config.js (loads as the very first file)
 // ========================================================================
-// JEDINÉ MÍSTO, KDE SE NASTAVUJE NASAZENÍ FRONTENDU.
-// Kdo si Clipshare nasazuje sám, mění jen tenhle soubor.
-// (Backend má vlastní .env: FRONTEND_URL, SPA_REDIRECT_URL, PUBLIC_BASE_URL, REDIRECT_URI.)
+// THE ONLY PLACE WHERE THE FRONTEND DEPLOYMENT IS CONFIGURED.
+// If you host Clipshare yourself, this is the only file you change.
+// (The backend has its own .env: FRONTEND_URL, SPA_REDIRECT_URL, PUBLIC_BASE_URL, REDIRECT_URI.)
 // ========================================================================
 "use strict";
 
 window.CLIPSHARE_CONFIG = {
-  // Doména, na které běží frontend (bez https://). Kontroluje se i subdoména,
-  // takže "clipshare.tech" pokryje i "www.clipshare.tech".
+  // The domain the frontend runs on (without https://). Subdomains are checked too,
+  // so "clipshare.tech" also covers "www.clipshare.tech".
   domain: "clipshare.tech",
 
-  // Název instance na úvodní stránce (např. název Discord serveru party).
-  // Prázdný = stránka mluví obecně o Clipsharu.
+  // Name of the instance on the landing page (e.g. the name of the group's Discord server).
+  // Empty = the page talks about Clipshare in general.
   instanceName: "",
 
-  // Adresa backendu v produkci (bez lomítka na konci).
+  // Backend address in production (without a slash at the end).
   apiUrl: "https://api.clipshare.tech",
 
-  // Host úložiště videí (S3 / Cloudflare R2), kam míří presigned URL z backendu.
-  // Potřeba jen pro Discord Activity (přepis adres na proxy Discordu).
+  // Video storage host (S3 / Cloudflare R2) that presigned URLs from the backend point to.
+  // Only needed for the Discord Activity (rewriting addresses to Discord's proxy).
   storageHost: "4d8579a6ea7d278ac78f47154b0cedfb.r2.cloudflarestorage.com",
 
-  // Lokální vývoj: backend běží na stejném hostname jako frontend, na tomhle portu.
+  // Local development: the backend runs on the same hostname as the frontend, on this port.
   localApiPort: 5000,
 
-  // Discord aplikace (Developer Portal → General Information → Application ID).
-  // Potřeba jen pro Discord Activity.
+  // Discord application (Developer Portal -> General Information -> Application ID).
+  // Only needed for the Discord Activity.
   discordClientId: "1554062256290009128",
 
-  // Seznam her Discordu (ID + název) pro propojení game tagů s hrou.
-  // Originál je https://discord.com/api/v9/applications/detectable (neoficiální,
-  // nedokumentované API Discordu). Tady přes vlastní proxy kvůli CORS.
+  // Discord's game list (ID + name) for linking game tags with a game.
+  // The original is https://discord.com/api/v9/applications/detectable (unofficial,
+  // undocumented Discord API). Here it goes through our own proxy because of CORS.
   discordGamesUrl: "https://restless-art-1ccc.clipshare.workers.dev/",
 
-  // Výchozí jazyk, když prohlížeč nehlásí žádný podporovaný ("cs" | "en").
+  // Default language when the browser doesn't report any supported one ("cs" | "en").
   defaultLanguage: "cs",
 
-  // Multi-POV: o kolik sekund se musí čas klipnutí lišit od času ze srovnání,
-  // aby editor nabídl jeho opravu.
+  // Multi-POV: how many seconds the clip time has to differ from the aligned time
+  // for the editor to offer fixing it.
   multiPovDateFixSec: 2,
 };

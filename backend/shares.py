@@ -21,14 +21,14 @@ from auth_helpers import login_required
 
 bp = Blueprint("shares", __name__)
 
-# Větší video se do náhledu pro Discord nedává (jeho limit je 50 MB a 10 s).
+# A bigger video doesn't go into the Discord preview (its limit is 50 MB and 10 s).
 EMBED_VIDEO_MAX_BYTES = 40 * 1024 * 1024
 
 
 @bp.route("/api/clip/share", methods=["POST"])
 @login_required
 def clip_share():
-    # 1. Validace public_id z JSON těla
+    # 1. Validate public_id from the JSON body
     data = request.get_json(silent=True) or {}
     try:
         public_id = UUID(data.get("public_id", ""))
@@ -38,7 +38,7 @@ def clip_share():
     token = None
 
     with config.pool.connection() as c:
-        # 2. Ověření existence klipu.
+        # 2. Check that the clip exists.
         clip = c.execute("""
             SELECT id
             FROM clips
@@ -49,7 +49,7 @@ def clip_share():
         if clip is None:
             return jsonify({"error": "clip_not_found"}), 404
 
-        # 3. Zkusíme najít existující share link
+        # 3. Try to find an existing share link
         existing_token = c.execute("""
             SELECT token
             FROM share_links
@@ -61,7 +61,7 @@ def clip_share():
         if existing_token:
             token = existing_token["token"]
         else:
-            # 4. Vytvoření nového tokenu s retry při kolizi
+            # 4. Create a new token, retry on a collision
             for _ in range(10):
                 candidate = secrets.token_urlsafe(7)
 
@@ -89,7 +89,7 @@ def clip_share():
 @bp.route("/api/clip/share", methods=["DELETE"])
 @login_required
 def clip_share_delete():
-    """Zruší všechny share odkazy pro daný klip. Jen vlastník klipu."""
+    """Cancels all share links for the clip. Only the clip owner can do it."""
     try:
         public_id = str(UUID(request.args.get("c", "")))
     except (ValueError, TypeError, AttributeError):
@@ -160,9 +160,9 @@ def clip_share_delete():
 
 @bp.route("/s/<token>/info", methods=["GET"])
 def share_info(token):
-    # token z URL není public_id klipu.
-    # Je to náhodný share token z tabulky share_links.
-    # Podle něj zjistíme, ke kterému klipu patří, a jestli vůbec existuje.
+    # the token from the URL is not the clip's public_id.
+    # It's a random share token from the share_links table.
+    # It tells us which clip it belongs to and if it exists at all.
     with config.pool.connection() as c:
         clip = c.execute(
             """
@@ -183,8 +183,8 @@ def share_info(token):
             (token,),
         ).fetchone()
 
-        # Tagy dáváme jen u veřejného klipu.
-        # U soukromého by mohl název tagu prozradit obsah.
+        # We only send tags for a public clip.
+        # With a private one the tag name could give away what's in it.
         if clip is not None and clip["can_be_public"]:
             tags = c.execute(
                 """
@@ -204,27 +204,27 @@ def share_info(token):
         else:
             tags = []
 
-    # Když token v databázi není, vrátíme 404.
-    # Nechceme vracet prázdný JSON ani chybu 500.
+    # When the token isn't in the database, we return 404.
+    # We don't want to return empty JSON or a 500 error.
     if clip is None:
         response = jsonify({"error": "share_not_found"})
         response.status_code = 404
         response.headers["Cache-Control"] = "no-store"
         return response
 
-    # can_be_public říká, jestli je klip označený jako veřejný.
-    # storage_key je v DB NOT NULL, takže veřejný klip je vždy streamovatelný.
-    # Proto stačí kontrolovat jen can_be_public.
+    # can_be_public says if the clip is marked as public.
+    # storage_key is NOT NULL in the DB, so a public clip can always be streamed.
+    # That's why checking only can_be_public is enough.
     is_public = bool(clip["can_be_public"])
 
-    # Adresy skládáme přímo tady, ať je vidět, co přesně route vrací.
+    # We build the addresses right here so you can see exactly what the route returns.
     share_url = f"{config.PUBLIC_BASE_URL}/s/{token}"
     stream_url = f"{config.PUBLIC_BASE_URL}/s/{token}/stream" if is_public else None
     thumbnail_url = f"{config.PUBLIC_BASE_URL}/s/{token}/thumbnail"
 
-    # Veřejný klip může ukázat normální název a popis.
-    # Soukromý klip záměrně neprozradí delku.
-    # Přihlášený uživatel si pak stejně načte plná data přes /api/clip/info.
+    # A public clip can show its normal title and description.
+    # A private clip doesn't give away its length on purpose.
+    # A logged in user then loads the full data through /api/clip/info anyway.
     if is_public:
         title = clip["title"] or "ClipShare klip"
         description = clip["description"]
@@ -240,9 +240,9 @@ def share_info(token):
         end_time = None
         clipped_at = clip["clipped_at"].isoformat() if clip["clipped_at"] else None
 
-    # public_id převádíme na string, protože UUID nejde přímo převést na JSON.
-    # Posíláme ho i u soukromého klipu. FE ho použije až po přihlášení
-    # pro normální playClip(public_id). Ownership se nekontroluje.
+    # We convert public_id to string because a UUID can't be turned into JSON directly.
+    # We send it for a private clip too. The FE only uses it after login
+    # for a normal playClip(public_id). Ownership isn't checked.
     public_id = str(clip["public_id"])
     response = jsonify({
         "token": token,
@@ -260,16 +260,16 @@ def share_info(token):
         "tags": tags,
     })
 
-    # Info se může měnit podle stavu klipu, proto ho nechceme cachovat.
+    # The info can change with the state of the clip, so we don't want to cache it.
     response.headers["Cache-Control"] = "no-store"
     return response
 
 
-# co se stane kdyz nekdo pujde na ten share odkaz
+# what happens when someone opens the share link
 @bp.route("/s/<token>", methods=["GET"])
 def share_page(token):
-    # 1. Podle share tokenu najdeme klip.
-    # token není public_id. Je to náhodný token z tabulky share_links.
+    # 1. Find the clip by the share token.
+    # token is not public_id. It's a random token from the share_links table.
     with config.pool.connection() as c:
         clip = c.execute(
             """
@@ -289,30 +289,30 @@ def share_page(token):
             (token,),
         ).fetchone()
 
-    # 2. Token neexistuje nebo klip byl smazaný.
-    # Backend nic nerenderuje. Pošle uživatele na frontendovou 404.
+    # 2. The token doesn't exist or the clip was deleted.
+    # The backend doesn't render anything. It sends the user to the frontend 404.
     if clip is None:
         response = redirect(f"{config.SPA_REDIRECT_URL}/404.html", code=302)
         response.headers["Cache-Control"] = "no-store, max-age=0"
         response.headers["X-Robots-Tag"] = "noindex"
         return response
 
-    # 3. storage_key je v DB NOT NULL, takže veřejný klip je vždy streamovatelný.
-    # Proto stačí kontrolovat can_be_public.
+    # 3. storage_key is NOT NULL in the DB, so a public clip can always be streamed.
+    # That's why checking can_be_public is enough.
     is_public = bool(clip["can_be_public"])
 
-    # 4. Adresy skládáme přímo tady, ať je vidět, co SSR používá.
+    # 4. We build the addresses right here so you can see what the SSR uses.
     share_url = f"{config.PUBLIC_BASE_URL}/s/{token}"
     placeholder_url = f"{config.SPA_REDIRECT_URL}/private-placeholder.jpg"
 
-    # 5. Instant redirect do SPA.
-    # Discord JavaScript nespouští, takže uvidí jen metadata v <head>.
-    # Prohlížeč JavaScript spustí a okamžitě skočí na FE.
+    # 5. Instant redirect to the SPA.
+    # Discord doesn't run JavaScript, so it only sees the metadata in <head>.
+    # The browser runs the JavaScript and jumps to the FE right away.
     redirect_url = f"{config.SPA_PAGE_URL}?s={quote(token)}"
     if request.args.get("no_redirect") == "1":
         redirect_url = None
 
-    # 6. Texty pro Discord a náhled.
+    # 6. Texts for Discord and the preview.
     if is_public:
         page_title = clip["title"] or "ClipShare klip"
         page_description = clip["description"] or "Klip nasdílený přes ClipShare."
@@ -320,7 +320,7 @@ def share_page(token):
         page_title = clip["title"] or "Soukromý klip"
         page_description = "Tento klip je soukromý. Pro přehrání se přihlas na ClipShare."
 
-    # 7. Hezké datum pro text v Discordu.
+    # 7. Nice looking date for the text in Discord.
     if clip["clipped_at"]:
         dt = clip["clipped_at"].astimezone(config.EMBED_TIMEZONE)
         clipped_at_text = (
@@ -330,10 +330,10 @@ def share_page(token):
     else:
         clipped_at_text = "neznámé datum"
 
-    # 8. URL pro video a thumbnail.
-    # Pro embed vracíme backendové endpointy. S3 presigned URL se vygeneruje až v nich.
-    # Discord při náhledu stahuje celé video a velké mu shodí celý náhled.
-    # U velkého klipu proto pošleme jen obrázek (GIF). NULL = velikost neznáme.
+    # 8. URL for the video and thumbnail.
+    # For the embed we return backend endpoints. The S3 presigned URL is only generated in them.
+    # Discord downloads the whole video for the preview and a big one breaks the whole preview.
+    # So for a big clip we only send an image (GIF). NULL = we don't know the size.
     too_big = clip["size_bytes"] is not None and clip["size_bytes"] > EMBED_VIDEO_MAX_BYTES
     if is_public:
         stream_url = None if too_big else f"{config.PUBLIC_BASE_URL}/s/{token}/stream"
@@ -394,15 +394,15 @@ def share_page(token):
         }
     }
 
-    # JSON jde do <script>. Replace </ chrání před názvem klipu,
-    # který by mohl obsahovat </script> a rozbít HTML.
+    # The JSON goes into <script>. Replacing </ protects us from a clip title
+    # that could contain </script> and break the HTML.
     component_embed_json = json.dumps(
         component_payload,
         ensure_ascii=False,
         separators=(",", ":"),
     ).replace("</", "<\\/")
 
-    # 10. Vrátíme HTML. Prohlížeč se z něj okamžitě přesměruje do SPA.
+    # 10. Return the HTML. The browser redirects from it to the SPA right away.
     response = make_response(
         render_template(
             "share.html",

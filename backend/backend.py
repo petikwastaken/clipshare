@@ -53,7 +53,7 @@ for blueprint in (
 @app.route("/logout", methods=["POST"])
 @login_required
 def logout():
-    """Smaže uživatelskou relaci (odhlásí uživatele)."""
+    """Deletes the user's session (logs the user out)."""
     session = request.cookies.get("relace")
     with config.pool.connection() as c:
         session_hash = hashlib.sha256(session.encode("utf-8")).hexdigest()
@@ -63,15 +63,15 @@ def logout():
     clear_session_cookie(response)
     return response
 
-# Desktop klient: port jeho serveru na 127.0.0.1 a jeho náhodné heslo (viz /login a /callback).
+# Desktop client: port of its server on 127.0.0.1 and its random secret (see /login and /callback).
 DESKTOP_STATE = re.compile(r"d\.(\d{4,5})\.([A-Za-z0-9_-]{16,64})")
 
 @app.route("/login", methods=["GET"])
 def login():
     """
-    KROK 1: Přesměrování na Discord.
-    Uživatel klikne na FE na 'Přihlásit' -> zavolá se tento endpoint
-    -> backend sestaví URL a přesměruje uživatele na přihlašovací stránku Discordu.
+    STEP 1: Redirect to Discord.
+    The user clicks 'Log in' on the FE -> this endpoint gets called
+    -> the backend builds the URL and redirects the user to Discord's login page.
     """
     params = {
         "client_id": config.CLIENT_ID,
@@ -79,7 +79,7 @@ def login():
         "response_type": "code",
         "scope": "identify",
     }
-    # Desktop klient: ?desktop=<port>&state=<heslo>. Discord vrátí state do /callback beze změny.
+    # Desktop client: ?desktop=<port>&state=<secret>. Discord returns state to /callback unchanged.
     desktop_state = f"d.{request.args.get('desktop', '')}.{request.args.get('state', '')}"
     if DESKTOP_STATE.fullmatch(desktop_state):
         params["state"] = desktop_state
@@ -95,7 +95,7 @@ def login():
 
 @app.route("/callback", methods=["GET", "POST"])
 def callback():
-    # GET bere code z query, POST z JSON těla.
+    # GET takes code from the query, POST from the JSON body.
     is_activity = False
     if request.method == "POST":
         data = request.get_json(silent=True) or {}
@@ -104,7 +104,7 @@ def callback():
     else:
         code = request.args.get("code")
 
-    # GET při chybě přesměruje na FE, POST vrací JSON chybu.
+    # On an error GET redirects to the FE, POST returns a JSON error.
     def callback_error(error_code, status_code):
         if request.method == "POST":
             return jsonify({"error": error_code}), status_code
@@ -113,14 +113,14 @@ def callback():
     if not code:
         return callback_error("missing_code", 400)
 
-    # --- A) Výměna code za access_token ---
+    # --- A) Exchange code for access_token ---
     payload_token = {
         "client_id": config.CLIENT_ID,
         "client_secret": config.CLIENT_SECRET,
         "grant_type": "authorization_code",
         "code": code,
     }
-    # Webový OAuth posílá redirect_uri, Activity token exchange ho neposílá.
+    # Web OAuth sends redirect_uri, the Activity token exchange doesn't.
     if request.method == "GET":
         payload_token["redirect_uri"] = config.REDIRECT_URI
 
@@ -130,7 +130,7 @@ def callback():
 
     access_token = token_response.json().get("access_token")
 
-    # --- B) Získání profilu uživatele z Discord API ---
+    # --- B) Get the user's profile from the Discord API ---
     headers = {"Authorization": f"Bearer {access_token}"}
     user_response = requests.get(config.DISCORD_USER_URL, headers=headers)
 
@@ -166,7 +166,7 @@ def callback():
             ),
         )
 
-    # --- C) Vygenerování tokenu a uložení na BE ---
+    # --- C) Generate the token and save it on the BE ---
     new_token = secrets.token_urlsafe(32)
     new_token_hashed = hashlib.sha256(new_token.encode("utf-8")).hexdigest()
     vypocitany_exp_cas = datetime.now(timezone.utc) + timedelta(
@@ -186,9 +186,9 @@ def callback():
             ),
         )
 
-    # --- D) Vytvoření Response objektu a nastavení cookie ---
-    # GET přesměruje na FE, POST vrací JSON s přihlášeným uživatelem.
-        # Desktop klient: žádná cookie, klíč dostane klient formulářem na 127.0.0.1.
+    # --- D) Create the Response object and set the cookie ---
+    # GET redirects to the FE, POST returns JSON with the logged in user.
+        # Desktop client: no cookie, the client gets the key through a form on 127.0.0.1.
     desktop = DESKTOP_STATE.fullmatch(request.args.get("state", "")) if request.method == "GET" else None
     if desktop and 1024 <= int(desktop.group(1)) <= 65535:
         port, client_state = int(desktop.group(1)), desktop.group(2)
@@ -213,9 +213,9 @@ def callback():
         })
     else:
         response = redirect(config.SPA_PAGE_URL)
-    # Discord Activity (POST /callback) běží v iframe na {client_id}.discordsays.com
-    # uvnitř discord.com → cookie musí být SameSite=None; Secure; Partitioned,
-    # jinak ji prohlížeč neuloží (SameSite=None bez Secure rovnou zahodí).
+    # Discord Activity (POST /callback) runs in an iframe on {client_id}.discordsays.com
+    # inside discord.com -> the cookie has to be SameSite=None; Secure; Partitioned,
+    # otherwise the browser won't save it (it throws away SameSite=None without Secure).
     response.set_cookie(
         key="relace",
         value=new_token,

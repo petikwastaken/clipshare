@@ -13,12 +13,12 @@ bp = Blueprint("tags", __name__)
 @bp.route("/api/tags", methods=["GET"])
 @login_required
 def tags_get():
-    """Vrátí seznam všech tagů i s jejich propojeními (`links`, prázdné = žádné)."""
+    """Returns a list of all tags with their links (`links`, empty = none)."""
     with config.pool.connection() as c:
         tags = c.execute("""
             SELECT t.id, t.label, t.category, t.text_color, t.background_color,
-                   -- Propojení tagu jako JSON seznam: [{"id", "kind", "external_id"}].
-                   -- FILTER: tag bez propojení by jinak měl [null].
+                   -- Tag links as a JSON list: [{"id", "kind", "external_id"}].
+                   -- FILTER: a tag without links would have [null] otherwise.
                    COALESCE(
                        json_agg(
                            json_build_object('id', l.id, 'kind', l.kind, 'external_id', l.external_id)
@@ -37,7 +37,7 @@ def tags_get():
 @bp.route("/api/tags", methods=["POST"])
 @login_required
 def tag_create():
-    """Vytvoří nový tag."""
+    """Creates a new tag."""
     data = request.json or {}
 
     label = data.get("label")
@@ -45,7 +45,7 @@ def tag_create():
     text_color = data.get("text_color")
     background_color = data.get("background_color")
 
-    # 1. Kontrola povinných údajů
+    # 1. Check the required fields
     if not isinstance(label, str) or not label.strip():
         return jsonify({"error": "invalid_label"}), 400
 
@@ -63,7 +63,7 @@ def tag_create():
     text_color = text_color.strip().lower()
     background_color = background_color.strip().lower()
 
-    # 2. Kontrola délky a povolené kategorie
+    # 2. Check the length and allowed category
     if len(label) > 32:
         return jsonify({"error": "label_too_long"}), 400
 
@@ -72,7 +72,7 @@ def tag_create():
             "error": "invalid_category"
         }), 400
 
-    # 3. Kontrola barev
+    # 3. Check the colors
     for color_name, color_value in (
         ("text_color", text_color),
         ("background_color", background_color),
@@ -86,7 +86,7 @@ def tag_create():
                 "error": "invalid_color"
             }), 400
 
-    # 4. Vložení do databáze
+    # 4. Insert into the database
     try:
         with config.pool.connection() as c:
             tag = c.execute("""
@@ -112,7 +112,7 @@ def tag_create():
 @bp.route("/api/tag", methods=["GET"])
 @login_required
 def tag_get():
-    """Vrátí info o jednom tagu."""
+    """Returns info about one tag."""
     tag_id = request.args.get("t", type=int)
 
     if not tag_id:
@@ -136,7 +136,7 @@ def tag_get():
 @bp.route("/api/tag", methods=["PUT"])
 @login_required
 def tag_update():
-    """Upraví existující tag."""
+    """Edits an existing tag."""
     tag_id = request.args.get("t", type=int)
 
     if not tag_id:
@@ -151,7 +151,7 @@ def tag_update():
     text_color = data.get("text_color")
     background_color = data.get("background_color")
 
-    # 1. Kontrola povinných údajů
+    # 1. Check the required fields
     if not isinstance(label, str) or not label.strip():
         return jsonify({"error": "invalid_label"}), 400
 
@@ -169,7 +169,7 @@ def tag_update():
     text_color = text_color.strip().lower()
     background_color = background_color.strip().lower()
 
-    # 2. Kontrola délky a povolené kategorie
+    # 2. Check the length and allowed category
     if len(label) > 32:
         return jsonify({"error": "label_too_long"}), 400
 
@@ -178,7 +178,7 @@ def tag_update():
             "error": "invalid_category"
         }), 400
 
-    # 3. Kontrola barev
+    # 3. Check the colors
     for color_name, color_value in (
         ("text_color", text_color),
         ("background_color", background_color),
@@ -192,7 +192,7 @@ def tag_update():
                 "error": "invalid_color"
             }), 400
 
-    # 4. Úprava v databázi
+    # 4. Update in the database
     try:
         with config.pool.connection() as c:
             tag = c.execute("""
@@ -204,14 +204,14 @@ def tag_update():
                 WHERE id = %s
                 RETURNING id, label, category, text_color, background_color
             """, (label, category, text_color, background_color, tag_id)).fetchone()
-            # Propojení, která k nové kategorii nepatří (např. člověk u tagu,
-            # který už není members), smažeme. Auto-tagging by je jinak dál používal.
+            # Links that don't belong to the new category (e.g. a person on a tag
+            # that is no longer members) get deleted. Auto-tagging would keep using them otherwise.
             allowed_kinds = []
             for kind, settings in config.TAG_LINK_KINDS.items():
                 if settings["category"] == category:
                     allowed_kinds.append(kind)
 
-            # "kind <> ALL(seznam)" = kind není nic ze seznamu
+            # "kind <> ALL(list)" = kind is nothing from the list
             c.execute(
                 "DELETE FROM tag_links WHERE tag_id = %s AND kind <> ALL(%s)",
                 (tag_id, allowed_kinds),
@@ -237,7 +237,7 @@ def tag_update():
 @bp.route("/api/tag", methods=["DELETE"])
 @login_required
 def tag_delete():
-    """Smaže tag a všechny jeho vazby na klipy."""
+    """Deletes a tag and all its links to clips."""
     tag_id = request.args.get("t", type=int)
 
     if not tag_id:
@@ -248,13 +248,13 @@ def tag_delete():
     try:
         with config.pool.connection() as c:
             with c.transaction():
-                # 1. Nejdřív smažeme vazby v clips_tags
+                # 1. First delete the links in clips_tags
                 c.execute(
                     "DELETE FROM clips_tags WHERE tag_id = %s",
                     (tag_id,),
                 )
 
-                # 2. Potom samotný tag
+                # 2. Then the tag itself
                 deleted = c.execute(
                     "DELETE FROM tags WHERE id = %s RETURNING id",
                     (tag_id,),
@@ -278,7 +278,7 @@ def tag_delete():
 @bp.route("/api/clip/tags", methods=["POST"])
 @login_required
 def clip_tags_set():
-    """Nahradí tagy klipu. Prázdné pole tagy odebere."""
+    """Replaces the clip's tags. An empty array removes the tags."""
     data = request.json or {}
     public_id = data.get("public_id")
     tag_ids = data.get("tag_ids")
@@ -294,7 +294,7 @@ def clip_tags_set():
     if not isinstance(tag_ids, list):
         return jsonify({"error": "invalid_tag_id"}), 400
 
-    # Převedeme ID na čísla a odstraníme duplicity
+    # Convert the IDs to numbers and remove duplicates
     clean_tag_ids = []
     for tag_id in tag_ids:
         try:
@@ -317,7 +317,7 @@ def clip_tags_set():
             if clip is None:
                 return jsonify({"error": "clip_not_found"}), 404
 
-            # Ověříme, že všechny tagy existují
+            # Check that all the tags exist
             if clean_tag_ids:
                 found = c.execute(
                     "SELECT id FROM tags WHERE id = ANY(%s)",
@@ -336,13 +336,13 @@ def clip_tags_set():
                     }), 400
 
             with c.transaction():
-                # 1. Smažeme staré vazby klipu
+                # 1. Delete the clip's old links
                 c.execute(
                     "DELETE FROM clips_tags WHERE clip_id = %s",
                     (clip["id"],),
                 )
 
-                # 2. Vložíme nové vazby
+                # 2. Insert the new links
                 for tag_id in clean_tag_ids:
                     c.execute(
                         "INSERT INTO clips_tags (clip_id, tag_id) VALUES (%s, %s)",
@@ -362,48 +362,48 @@ def clip_tags_set():
         }), 500
 
 # ==============================================================================
-# Propojení tagů s Discordem (tabulka tag_links)
+# Linking tags with Discord (table tag_links)
 # ==============================================================================
-# Propojený tag najde auto-tagging: když byl člověk nebo hra v reportu
-# od bota, dostane klip tag, který k nim patří.
-# Druhy propojení a jejich kategorie jsou v config.TAG_LINK_KINDS.
-# Jedna věc patří nejvýš jednomu tagu (UNIQUE v databázi). Člověk je
-# u tagu nejvýš jeden, her může mít tag víc (např. CS:GO i CS2).
+# Auto-tagging looks for the linked tag: when a person or game was in a report
+# from the bot, the clip gets the tag that belongs to them.
+# Kinds of links and their categories are in config.TAG_LINK_KINDS.
+# One thing belongs to at most one tag (UNIQUE in the database). A tag has
+# at most one person, but it can have more games (e.g. CS:GO and CS2).
 
 def clean_external_id(kind, external_id):
-    """Vrátí external_id v podobě, v jaké se ukládá, nebo None, když je neplatné.
+    """Returns external_id the way it gets saved, or None when it's invalid.
 
-    Každý druh propojení tu má svoji kontrolu. Při přidání nového druhu
-    do config.TAG_LINK_KINDS sem doplň, jak vypadá jeho ID.
+    Every kind of link has its own check here. When you add a new kind
+    to config.TAG_LINK_KINDS, add here what its ID looks like.
     """
     if not isinstance(external_id, str):
         return None
     external_id = external_id.strip()
 
     if kind == "user" or kind == "game":
-        # Discord ID člověka / hry
+        # Discord ID of a person / game
         if not is_discord_id(external_id):
             return None
         return external_id
 
     if kind == "game_name":
-        # Názvy porovnáváme bez ohledu na velikost písmen ("VALORANT" = "Valorant").
+        # We compare names case-insensitively ("VALORANT" = "Valorant").
         external_id = external_id.lower()
         if len(external_id) == 0 or len(external_id) > 400:
             return None
         return external_id
 
-    # Druh, který tu ještě nemá kontrolu: radši odmítneme.
+    # A kind that has no check here yet: better to reject it.
     return None
 
 
 @bp.route("/api/discord/members", methods=["GET"])
 @login_required
 def discord_members_get():
-    """Vrátí členy Discord serveru (seznam od bota) pro výběr člověka u tagu.
+    """Returns the Discord server members (list from the bot) for picking a person for a tag.
 
-    U každého je i `tag_id`: tag, se kterým je člověk propojený (nebo null).
-    Hledání podle jména dělá frontend sám, seznam je malý.
+    Each one also has `tag_id`: the tag the person is linked to (or null).
+    The frontend does the search by name itself, the list is small.
     """
     with config.pool.connection() as c:
         members = c.execute("""
@@ -419,19 +419,19 @@ def discord_members_get():
 @bp.route("/api/tag/link", methods=["POST"])
 @login_required
 def tag_link_create():
-    """Propojí tag s člověkem nebo hrou z Discordu.
+    """Links a tag to a person or game from Discord.
 
-    Vstup: {"tag_id": 5, "kind": "user", "external_id": "123…", "force": false}
+    Input: {"tag_id": 5, "kind": "user", "external_id": "123...", "force": false}
 
-    Když už věc patří jinému tagu, vrátí 409 a ten tag, aby se frontend
-    mohl zeptat „Přesunout z tagu X?“. S "force": true ji přesune sem.
+    When the thing already belongs to another tag, it returns 409 and that tag, so the
+    frontend can ask "Move it from tag X?". With "force": true it moves it here.
     """
     data = request.get_json(silent=True) or {}
     tag_id = data.get("tag_id")
     kind = data.get("kind")
     force = data.get("force") is True
 
-    # 1. Kontrola vstupu
+    # 1. Check the input
     if not isinstance(tag_id, int):
         return jsonify({"error": "invalid_tag_id"}), 400
 
@@ -447,8 +447,8 @@ def tag_link_create():
     try:
         with config.pool.connection() as c:
             with c.transaction():
-                # 2. Tag musí existovat a mít správnou kategorii
-                #    (člověk jen k members, hra jen ke games).
+                # 2. The tag has to exist and have the right category
+                #    (a person only for members, a game only for games).
                 tag = c.execute(
                     "SELECT id, category FROM tags WHERE id = %s",
                     (tag_id,),
@@ -464,7 +464,7 @@ def tag_link_create():
                         "category": required_category,
                     }), 400
 
-                # 3. Člověk musí být na Discord serveru (podle seznamu od bota).
+                # 3. The person has to be on the Discord server (based on the list from the bot).
                 if kind == "user":
                     member = c.execute(
                         "SELECT 1 FROM discord_members WHERE discord_uid = %s",
@@ -474,7 +474,7 @@ def tag_link_create():
                     if member is None:
                         return jsonify({"error": "member_not_on_server"}), 400
 
-                # 4. Patří už ta věc nějakému tagu?
+                # 4. Does the thing already belong to some tag?
                 existing = c.execute("""
                     SELECT l.id, l.tag_id, t.label
                     FROM tag_links l
@@ -483,7 +483,7 @@ def tag_link_create():
                 """, (kind, external_id)).fetchone()
 
                 if existing and existing["tag_id"] == tag_id:
-                    # Už je propojená s tímhle tagem, není co měnit.
+                    # It's already linked to this tag, nothing to change.
                     return jsonify({
                         "id": existing["id"],
                         "tag_id": tag_id,
@@ -497,15 +497,15 @@ def tag_link_create():
                         "tag": {"id": existing["tag_id"], "label": existing["label"]},
                     }), 409
 
-                # 5. Druh, kterého smí mít tag jen jedno propojení (člověk):
-                #    předchozí propojení tohohle druhu u tagu zrušíme.
+                # 5. A kind the tag can only have one link of (person):
+                #    remove the tag's previous link of this kind.
                 if config.TAG_LINK_KINDS[kind]["one_per_tag"]:
                     c.execute(
                         "DELETE FROM tag_links WHERE tag_id = %s AND kind = %s",
                         (tag_id, kind),
                     )
 
-                # 6. Uložení. S force propojení přesuneme z jiného tagu sem.
+                # 6. Save it. With force we move the link from the other tag here.
                 if existing:
                     link = c.execute("""
                         UPDATE tag_links
@@ -523,7 +523,7 @@ def tag_link_create():
         return jsonify(link), 201
 
     except UniqueViolation:
-        # Stejnou věc ve stejnou chvíli propojil někdo jiný.
+        # Someone else linked the same thing at the same moment.
         return jsonify({
             "error": "link_conflict"
         }), 409
@@ -536,7 +536,7 @@ def tag_link_create():
 @bp.route("/api/tag/link", methods=["DELETE"])
 @login_required
 def tag_link_delete():
-    """Zruší jedno propojení tagu (tag samotný zůstane)."""
+    """Removes one link of the tag (the tag itself stays)."""
     link_id = request.args.get("id", type=int)
 
     if not link_id:
@@ -554,20 +554,20 @@ def tag_link_delete():
     return jsonify({"message": "Propojení bylo zrušeno.", "id": link_id}), 200
 
 # ==============================================================================
-# Přesun klipů z jednoho tagu do druhého (migrace tagu)
+# Moving clips from one tag to another (tag migration)
 # ==============================================================================
-# Všechny klipy se zdrojovým tagem dostanou cílový tag a zdrojový ztratí.
-# Propojení s Discordem se přesunou taky (jen ta, která k cílovému tagu pasují).
-# Zdrojový tag zůstane (prázdný). Smazat ho může frontend potom přes
-# DELETE /api/tag, když uživatel zaškrtne „Po přesunu tag smazat“.
+# All clips with the source tag get the target tag and lose the source one.
+# Links with Discord are moved too (only the ones that fit the target tag).
+# The source tag stays (empty). The frontend can delete it afterwards with
+# DELETE /api/tag when the user checks "Delete the tag after moving".
 
 @bp.route("/api/tag/migrate", methods=["GET"])
 @login_required
 def tag_migrate_preview():
-    """Náhled přesunu: kolik klipů se přesune a kolik jich pak bude mít cílový tag.
+    """Preview of the move: how many clips will move and how many the target tag will have then.
 
-    Parametry: ?from=<zdrojový tag>&to=<cílový tag>
-    Frontend čísla ukáže před potvrzením. Nic se nemění.
+    Parameters: ?from=<source tag>&to=<target tag>
+    The frontend shows the numbers before confirming. Nothing changes.
     """
     source_id = request.args.get("from", type=int)
     target_id = request.args.get("to", type=int)
@@ -586,12 +586,12 @@ def tag_migrate_preview():
 
         counts = c.execute("""
             SELECT
-                -- klipy se zdrojovým tagem (ty se přesunou)
+                -- clips with the source tag (these will move)
                 count(*) FILTER (WHERE tag_id = %(source)s) AS source_clips,
-                -- klipy, které už teď mají cílový tag
+                -- clips that already have the target tag now
                 count(*) FILTER (WHERE tag_id = %(target)s) AS target_clips,
-                -- klipy s cílovým tagem po přesunu: klip, který má oba tagy,
-                -- se počítá jen jednou
+                -- clips with the target tag after the move: a clip with both tags
+                -- is only counted once
                 count(DISTINCT clip_id) AS target_clips_after
             FROM clips_tags
             WHERE tag_id IN (%(source)s, %(target)s)
@@ -603,46 +603,46 @@ def tag_migrate_preview():
 @bp.route("/api/tag/migrate", methods=["POST"])
 @login_required
 def tag_migrate():
-    """Přesune klipy (a propojení s Discordem) ze zdrojového tagu do cílového.
+    """Moves clips (and links with Discord) from the source tag to the target one.
 
-    Vstup: {"from": 4, "to": 7}
-    Všechno proběhne v jedné transakci: buď se přesune všechno, nebo nic.
+    Input: {"from": 4, "to": 7}
+    Everything runs in one transaction: either everything moves or nothing.
     """
     data = request.get_json(silent=True) or {}
     source_id = data.get("from")
     target_id = data.get("to")
 
-    # 1. Kontrola vstupu
+    # 1. Check the input
     if not isinstance(source_id, int) or not isinstance(target_id, int) or source_id == target_id:
         return jsonify({"error": "same_tag"}), 400
 
     try:
         with config.pool.connection() as c:
             with c.transaction():
-                # 2. Oba tagy musí existovat
+                # 2. Both tags have to exist
                 source = c.execute("SELECT id FROM tags WHERE id = %s", (source_id,)).fetchone()
                 target = c.execute("SELECT id, category FROM tags WHERE id = %s", (target_id,)).fetchone()
 
                 if source is None or target is None:
                     return jsonify({"error": "tag_not_found"}), 404
 
-                # 3. Klipům se zdrojovým tagem přidáme cílový. Klip, který cílový
-                #    tag už má, se přeskočí (ON CONFLICT), takže se nic nezdvojí.
+                # 3. Add the target tag to the clips with the source tag. A clip that already
+                #    has the target tag is skipped (ON CONFLICT), so nothing gets doubled.
                 c.execute("""
                     INSERT INTO clips_tags (clip_id, tag_id)
                     SELECT clip_id, %s FROM clips_tags WHERE tag_id = %s
                     ON CONFLICT DO NOTHING
                 """, (target_id, source_id))
 
-                # 4. Zdrojový tag z klipů odebereme. rowcount = kolik klipů ho mělo.
+                # 4. Remove the source tag from the clips. rowcount = how many clips had it.
                 moved_clips = c.execute(
                     "DELETE FROM clips_tags WHERE tag_id = %s",
                     (source_id,),
                 ).rowcount
 
-                # 5. Propojení s Discordem přesuneme taky, ale jen ta, která
-                #    k cílovému tagu pasují. Ostatní zůstanou u zdrojového tagu
-                #    (a se smazáním tagu zmizí).
+                # 5. Move the links with Discord too, but only the ones
+                #    that fit the target tag. The others stay on the source tag
+                #    (and disappear when the tag is deleted).
                 links = c.execute(
                     "SELECT id, kind FROM tag_links WHERE tag_id = %s",
                     (source_id,),
@@ -652,11 +652,11 @@ def tag_migrate():
                 for link in links:
                     settings = config.TAG_LINK_KINDS.get(link["kind"])
 
-                    # Jiná kategorie (např. člověk a cílový tag je hra): nechat.
+                    # Another category (e.g. a person and the target tag is a game): leave it.
                     if settings is None or settings["category"] != target["category"]:
                         continue
 
-                    # Cílový tag už má člověka: druhého mu nepřidáme.
+                    # The target tag already has a person: we don't add a second one.
                     if settings["one_per_tag"]:
                         already = c.execute(
                             "SELECT 1 FROM tag_links WHERE tag_id = %s AND kind = %s",

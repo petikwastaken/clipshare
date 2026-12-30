@@ -1,13 +1,13 @@
-// Clipshare SPA – tags-page.js
-// Stránka Tagy a detail tagu.
-// Soubory se načítají v pevném pořadí (viz spa.html) a sdílejí jeden globální obor.
+// Clipshare SPA: tags-page.js
+// Tags page and tag detail.
+// Files load in a fixed order (see spa.html) and share one global scope.
 "use strict";
 
 // ========================================================================
-// Stránka Tagy
+// Tags page
 // ========================================================================
 const tagsPage = { query: "", category: "all" };
-const tagDrag = { id: null, pending: false, over: null }; // přetahování tagů (viz níže)
+const tagDrag = { id: null, pending: false, over: null }; // dragging tags (see below)
 
 function renderCountNote(box) {
   box.replaceChildren();
@@ -45,7 +45,7 @@ function tagRow(t, counts, q) {
       class: "tag-row-link", href: `#tags/${t.id}`, "data-focus-key": `link-${t.id}`, draggable: "false",
       title: tx("tags.showClips", { tag: tl(t) }),
     }, [chip, el("span", { class: "tag-row-count", text: counts ? klipy(n) : "…" })]),
-    // Akce se ukážou až při najetí myší (viz .tag-row-actions v app.css).
+    // The actions only show on hover (see .tag-row-actions in app.css).
     el("span", { class: "tag-row-actions" }, [
       el("button", {
         class: "icon-btn", type: "button", "data-focus-key": `migrate-${t.id}`,
@@ -65,7 +65,7 @@ function tagRow(t, counts, q) {
 
 function renderTagsPage() {
   if (state.route?.page !== "tags") return;
-  // Během tažení nepřekreslovat – zmizel by tažený prvek a drag by se přerušil.
+  // Don't redraw while dragging, the dragged element would disappear and the drag would break.
   if (tagDrag.id != null) { tagDrag.pending = true; return; }
   const content = $("tags-content");
   const focusKey = content.contains(document.activeElement) ? document.activeElement.dataset.focusKey : null;
@@ -103,7 +103,7 @@ function renderTagsPage() {
           : el("button", { class: "btn btn-primary", type: "button", onclick: () => newTagWithToast({ category: cat }) }, [icon("plus", "icon-sm"), tx("tags.new")]),
       ]));
     }
-    // Prázdné kategorie se vykreslí taky (skryté) – při tažení tagu slouží jako cíl.
+    // Empty categories are rendered too (hidden), they work as a target while dragging a tag.
     for (const cat of TAG_CATEGORIES) {
       if (tagsPage.category !== "all" && tagsPage.category !== cat.id) continue;
       const inCat = vis.filter((t) => t.category === cat.id);
@@ -121,9 +121,9 @@ function renderTagsPage() {
 }
 
 // ========================================================================
-// Přetahování tagů mezi kategoriemi (myš, HTML5 drag & drop)
-//  • cíl = sekce kategorie na stránce nebo tlačítko kategorie v přepínači,
-//  • uloží se hned (PUT /api/tag), při chybě se vrátí zpět.
+// Dragging tags between categories (mouse, HTML5 drag & drop)
+//  • target = category section on the page or a category button in the switch,
+//  • it's saved right away (PUT /api/tag), on an error it goes back.
 // ========================================================================
 function tagDropTarget(e) {
   const t = e.target.closest?.("[data-drop-cat], #tags-seg button[data-cat]:not([data-cat='all'])");
@@ -151,7 +151,7 @@ function endTagDrag() {
 async function moveTagToCategory(tag, category) {
   if (tag.category === category) return;
   const catLabel = TAG_CATEGORIES.find((c) => c.id === category)?.label || category;
-  upsertTag({ ...tag, category }); // hned ukázat, uložit na pozadí
+  upsertTag({ ...tag, category }); // show it right away, save in the background
   try {
     const saved = await api(`/api/tag?t=${encodeURIComponent(tag.id)}`, {
       method: "PUT",
@@ -173,9 +173,9 @@ $("tags-content").addEventListener("dragstart", (e) => {
   tagDrag.id = Number(row.dataset.tagId);
   tagDrag.pending = false;
   e.dataTransfer.effectAllowed = "move";
-  e.dataTransfer.setData("text/plain", row.querySelector(".tag")?.textContent || ""); // Firefox bez dat drag nespustí
-  try { e.dataTransfer.setDragImage(row, 24, row.offsetHeight / 2); } catch { /* výchozí obrázek */ }
-  // třídy až v dalším snímku, jinak by se „zprůhlednil“ i obrázek tažení
+  e.dataTransfer.setData("text/plain", row.querySelector(".tag")?.textContent || ""); // Firefox doesn't start a drag without data
+  try { e.dataTransfer.setDragImage(row, 24, row.offsetHeight / 2); } catch { /* default image */ }
+  // classes only in the next frame, otherwise the drag image would turn "transparent" too
   requestAnimationFrame(() => {
     if (tagDrag.id == null) return;
     row.classList.add("is-dragging");
@@ -211,9 +211,9 @@ for (const box of [$("tags-content"), $("tags-seg")]) {
 document.addEventListener("dragend", endTagDrag);
 
 // ========================================================================
-// Klávesové zkratky (mimo textová pole a otevřené dialogy)
-//   stránka Tagy:  N = nový tag, 1–5 = kategorie (Vše, Lidé, Hry, Co se stalo, Ostatní)
-//   detail tagu:   E = upravit, M = přesunout klipy do jiného tagu, Delete = smazat
+// Keyboard shortcuts (outside text inputs and open dialogs)
+//   Tags page:   N = new tag, 1-5 = category (All, People, Games, What happened, Other)
+//   tag detail:  E = edit, M = move clips to another tag, Delete = delete
 // ========================================================================
 document.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
@@ -248,7 +248,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 // ========================================================================
-// Detail tagu – klipy s tagem + hledání v nich
+// Tag detail: clips with the tag + search in them
 // ========================================================================
 const tagDetail = { query: "" };
 
@@ -285,7 +285,7 @@ function renderTagDetail() {
   const chip = el("span", { class: "tag tag-big", text: tl(tag) });
   tagChipColors(chip, tag);
   const catLabel = TAG_CATEGORIES.find((c) => c.id === tag.category)?.label || tag.category;
-  // Počet: bez hledání celkový z výsledku, jinak z počtů u tagů.
+  // Count: without a search the total from the result, otherwise from the tag counts.
   const n = !tagDetail.query.trim() && tagFeed.loaded && tagFeed.scopeKey === String(id) ? tagFeed.total : clipCounts.tags ? tagCounts().get(id) || 0 : null;
 
   const focusKey = head.contains(document.activeElement) ? document.activeElement.dataset.focusKey : null;
@@ -304,7 +304,7 @@ function renderTagDetail() {
   tagFeed.ensure();
 }
 
-// Klipy s tagem: tvrdý filtr has_tags (na rozdíl od `tags`, které jen řadí).
+// Clips with the tag: hard filter has_tags (unlike `tags`, which only sorts).
 const tagFeed = createClipFeed({
   box: $("tag-clips-list"),
   scope: () => String(state.route?.id ?? ""),
@@ -328,7 +328,7 @@ const tagFeed = createClipFeed({
   },
 });
 
-// Stav stránky místo seznamu (tag neexistuje / chyba načtení tagů).
+// Page state instead of the list (tag doesn't exist / tags failed to load).
 function tagFeedHide(hide, stateNode = null) {
   $("tag-clips-list").hidden = hide;
   $("tag-clips-state").replaceChildren(...(stateNode ? [stateNode] : []));

@@ -20,9 +20,9 @@ Cloudflare builds it from GitHub (`bash build.sh`, config in `wrangler.jsonc`). 
 `sed -i -E "s#\?v=[0-9]{12}#?v=$(date +%Y%m%d%H%M)#g" frontend/spa.html frontend/index.html frontend/404.html frontend/activity.html`
 
 ## Database
-External (Azure Postgres).
-- Before the release: add a file to `deploy/migrations/`, run it with `psql "$DATABASE_URL" -f …`, and make the same change in `deploy/initdb/schema.sql`.
-- After the release: only add a file to `deploy/updates/`, it is applied automatically ([rules](../deploy/updates/README.md)).
+The backend uses the PostgreSQL from `DATABASE_URL` in `.env`.
+- `deploy/migrations/` are old changes from before the release, already part of `deploy/initdb/schema.sql`. Do not add new ones.
+- A new change: only add a file to `deploy/updates/`, it is applied automatically ([rules](../deploy/updates/README.md)).
 
 ## Bot
 In Docker it is the `bot` profile, with variables in the root `.env`. By hand: `cd bot && source .venv/bin/activate && python bot.py` (variables in `bot/.env`).

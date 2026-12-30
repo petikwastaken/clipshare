@@ -137,7 +137,7 @@ def format_clipped_at(dt):
 
 
 def generate_share_token():
-    """Musí být voláno pod share_lock."""
+    """Has to be called under share_lock."""
     for _ in range(10):
         token = secrets.token_urlsafe(8)
         if token not in SHARE_LINKS:

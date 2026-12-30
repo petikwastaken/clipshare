@@ -1,15 +1,15 @@
-// Clipshare – Discord Activity: handshake → přihlášení přes Discord → otevřít Clipshare
+// Clipshare Discord Activity: handshake -> login through Discord -> open Clipshare
 // Docs: https://docs.discord.com/developers/activities/overview
 //
-// Přihlášení:
-//   1) sdk.commands.authorize() → Discord ukáže okno „Autorizovat“ a vrátí code
-//   2) POST /backend/callback { code } → backend vymění code, nastaví cookie „relace“
-//      (v Activity musí být SameSite=None; Secure; Partitioned)
-//   3) přechod na spa.html – SPA pak volá API přes /backend (viz activity-env.js)
+// Login:
+//   1) sdk.commands.authorize() -> Discord shows the "Authorize" window and returns code
+//   2) POST /backend/callback { code } -> the backend exchanges the code and sets the "relace" cookie
+//      (in the Activity it has to be SameSite=None; Secure; Partitioned)
+//   3) go to spa.html, the SPA then calls the API through /backend (see activity-env.js)
 "use strict";
 
 (async function () {
-  // Veřejné Client ID aplikace (stejné jako DISCORD_CLIENT_ID v .env), nastavuje se v js/config.js.
+  // Public Client ID of the application (same as DISCORD_CLIENT_ID in .env), set in js/config.js.
   const CLIENT_ID = window.CLIPSHARE_CONFIG.discordClientId;
   const READY_TIMEOUT_MS = 10000;
   const PARAMS_KEY = "clipshare.activityParams";
@@ -29,14 +29,14 @@
 
   const params = new URLSearchParams(location.search);
 
-  // Otevřeno mimo Discord (běžný prohlížeč) – SDK by čekalo donekonečna.
+  // Opened outside Discord (normal browser), the SDK would wait forever.
   if (!params.has("frame_id")) {
     setStatus("idle", tx("act.outsideDiscord"));
     $("web-link").hidden = false;
     return;
   }
-  // Parametry si pamatujeme, aby se SPA mohla vrátit k přihlášení (odhlášení, vypršení).
-  try { sessionStorage.setItem(PARAMS_KEY, location.search); } catch { /* nevadí */ }
+  // We remember the parameters so the SPA can come back to the login (logout, expired session).
+  try { sessionStorage.setItem(PARAMS_KEY, location.search); } catch { /* doesn't matter */ }
 
   if (!window.DiscordSDK) {
     setStatus("error", tx("act.sdkMissing"));
@@ -61,7 +61,7 @@
   }
   clearTimeout(timer);
 
-  // Údaje pro diagnostiku (zobrazí se jen když se nepodaří pokračovat).
+  // Info for debugging (only shown when we can't continue).
   const platformName = { desktop: tx("act.platform.desktop"), mobile: tx("act.platform.mobile") }[sdk.platform] || sdk.platform || tx("act.platform.unknown");
   $("fact-platform").textContent = platformName;
   $("fact-guild").textContent = sdk.guildId || tx("act.dm");
@@ -135,7 +135,7 @@
       return;
     }
 
-    // Ověřit, že prohlížeč cookie opravdu uložil a posílá.
+    // Check that the browser really saved the cookie and sends it.
     if (!(await isLoggedIn())) {
       stop("error", tx("act.cookieLost"));
       return;

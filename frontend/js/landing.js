@@ -1,7 +1,7 @@
-// Clipshare – landing.js (jen index.html, po config.js, lang/*.js a i18n.js)
-// Příběh klipu: okno vpravo se mění podle kroku, u kterého je text při scrollování.
-// Kreslené scény jsou náhrada za skutečné záznamy (viz MEDIA), dál název
-// instance z config.js, jazyk, menu a kopírování.
+// Clipshare: landing.js (only index.html, after config.js, lang/*.js and i18n.js)
+// Clip story: the window on the right changes based on which step the text is at while scrolling.
+// The drawn scenes stand in for real recordings (see MEDIA), then there's the instance
+// name from config.js, language, menu and copying.
 "use strict";
 
 (() => {
@@ -9,22 +9,22 @@
   const $ = (id) => document.getElementById(id);
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  // ── Skutečné záznamy ──────────────────────────────────────────────────────────
-  // Až budou nahrávky, doplň cestu (např. "landing/clip.mp4") a okno místo kresby
-  // přehraje video: krátké, bez zvuku, ve smyčce. Prázdné nebo nenačtené = kresba.
-  // Všechna tři videa: stejná délka a začátek ve stejném okamžiku hry.
+  // ── Real recordings ───────────────────────────────────────────────────────────
+  // Once there are recordings, fill in the path (e.g. "landing/clip.mp4") and the window plays
+  // the video instead of the drawing: short, no sound, looped. Empty or not loaded = drawing.
+  // All three videos: same length and starting at the same moment of the game.
   const MEDIA = {
-    clip: "", // hlavní klip, který prochází celým příběhem (ze hry až do multi-POV)
-    pov2: "", // další dva pohledy na stejný moment (krok 5)
+    clip: "", // the main clip that goes through the whole story (from the game to multi-POV)
+    pov2: "", // two more views of the same moment (step 5)
     pov3: "",
   };
 
-  // Smyšlená jména v ukázkách podle jazyka (1 Karel, 2 Míša, 3 Ondra, 4 Tom)
+  // Made up names in the demos by language (1 Karel, 2 Míša, 3 Ondra, 4 Tom)
   const NAMES = [null, tx("land.demo.n1"), tx("land.demo.n2"), tx("land.demo.n3"), tx("land.demo.n4")];
   document.querySelectorAll("[data-n]").forEach((n) => { n.textContent = NAMES[n.dataset.n]; });
   document.querySelectorAll("[data-ini]").forEach((n) => { n.textContent = NAMES[n.dataset.ini][0]; });
 
-  // ── Kreslené scény: stejný moment ze tří pohledů ──────────────────────────────
+  // ── Drawn scenes: the same moment from three views ────────────────────────────
   const SCENES = [
     { sky: ["#1f2d58", "#e0866a"], sun: "#ffd2a1", far: "#6d5d82", wall: "#2b2739", side: "#211e2c", lit: "#e0a48a", ground: "#15131b", line: "#2b2736",
       horizon: 104, sunX: 236, blocks: [[18, 70, 46], [96, 34, 70], [196, 86, 38], [286, 40, 58]], mark: [128, 30, 2] },
@@ -80,7 +80,7 @@
     });
   });
 
-  // Záznamy místo kresby, kde jsou
+  // Recordings instead of the drawing where we have them
   document.querySelectorAll("[data-media]").forEach((el) => {
     const src = MEDIA[el.dataset.media];
     if (!src) return;
@@ -88,19 +88,19 @@
     const v = document.createElement("video");
     v.muted = v.loop = v.playsInline = true;
     v.preload = "auto";
-    // Kresba (i kreslené HUD) zmizí, až když je záznam opravdu načtený
+    // The drawing (and the drawn HUD) only disappears when the recording has really loaded
     v.addEventListener("loadeddata", () => { ill.remove(); el.querySelector(".hud")?.remove(); }, { once: true });
     v.addEventListener("error", () => v.remove(), { once: true });
-    v.src = `/${src}`; // od kořene, stránka běží i na /en/
+    v.src = `/${src}`; // from the root, the page runs on /en/ too
     ill.after(v);
   });
 
-  // ── Příběh: krok podle textu, který je uprostřed obrazovky ───────────────────
+  // ── Story: step based on the text in the middle of the screen ─────────────────
   const stage = $("stage");
   const screen = stage.querySelector(".screen");
   const hclip = $("hclip");
 
-  // Klip putuje do místa (data-slot) ve vrstvě daného kroku; kroky 0 a 1 = celé okno
+  // The clip travels to its place (data-slot) in the layer of the current step; steps 0 and 1 = the whole window
   function placeClip() {
     const n = Number(stage.dataset.step);
     const slot = stage.querySelector(`[data-slot="${n}"]`);
@@ -127,13 +127,13 @@
     stage.dataset.step = String(n);
     placeClip();
     dots.forEach((d, i) => d.classList.toggle("on", i < n));
-    // Další pohledy hrají jen v kroku 5, hlavní klip pořád
+    // The other views only play in step 5, the main clip always
     if (n === 5) syncPov();
     else povs.forEach((v) => v.pause());
   }
   const mainVideo = hclip.querySelector("video");
   const povs = [...stage.querySelectorAll(".l-pov video")];
-  // Vedlejší pohledy drží čas hlavního klipu (i po přetočení smyčky)
+  // The side views keep the time of the main clip (even after the loop restarts)
   function syncPov() {
     if (reduced || stage.dataset.step !== "5") return;
     for (const v of povs) {
@@ -156,7 +156,7 @@
     steps.forEach((el) => story.observe(el));
   }
 
-  // Oznámení nahrávacího programu: střídá NVIDIA, Medal, SteelSeries
+  // Notification of the recording program: rotates NVIDIA, Medal, SteelSeries
   const APPS = [["nvidia", "NVIDIA"], ["medal", "Medal"], ["steelseries", "SteelSeries"]];
   let app = 0;
   if (!reduced) {
@@ -170,9 +170,9 @@
     }, 2200);
   }
 
-  // ── Cena za měsíc: Medal Premium pro všechny proti jednomu účtu za B2 ───────
-  // Clipshare = účet po 2 letech klipů (první měsíce jsou levnější). Každý nahraje
-  // ~2,5 GB měsíčně (AV1), B2 stojí 6,95 $ za TB měsíčně, prvních 10 GB zdarma.
+  // ── Price per month: Medal Premium for everyone vs one B2 bill ───────────────
+  // Clipshare = the bill after 2 years of clips (the first months are cheaper). Everyone uploads
+  // ~2.5 GB a month (AV1), B2 costs $6.95 per TB a month, the first 10 GB are free.
   const MONTHS = 24;
   const GB_PER_PERSON = 2.5;
   const B2_PER_GB = 6.95 / 1000;
@@ -186,7 +186,7 @@
     const gb = n * GB_PER_PERSON * MONTHS;
     const medal = n * MEDAL;
     const ours = Math.max(0, gb - B2_FREE_GB) * B2_PER_GB;
-    // Pevné měřítko (celá šířka = největší parta), ať pruh se sliderem roste
+    // Fixed scale (full width = the biggest group), so the bar grows with the slider
     const full = Number(ppl.max) * MEDAL;
     $("ppl-out").textContent = n;
     $("sum-medal").textContent = money.format(medal);
@@ -199,7 +199,7 @@
   ppl.addEventListener("input", showCost);
   showCost();
 
-  // ── Název instance (build proměnná INSTANCE_NAME → config.js) ────────────────
+  // ── Instance name (build variable INSTANCE_NAME -> config.js) ────────────────
   const name = String(cfg.instanceName || "").trim();
   if (name) {
     const inst = $("instance");
@@ -210,21 +210,21 @@
     document.title = `${name} · Clipshare`;
   }
 
-  // ── Jazyk ─────────────────────────────────────────────────────────────────────
+  // ── Language ──────────────────────────────────────────────────────────────────
   const langs = availableLangs();
   const next = langs[(langs.findIndex((l) => l.code === LANG) + 1) % langs.length];
   const langBtn = $("lang");
-  // Na webu má každý jazyk vlastní adresu (build-landing.js). Lokálně bez buildu
-  // je jen jedna stránka a přepíná se načtením znovu.
+  // On the web every language has its own address (build-landing.js). Locally without a build
+  // there's only one page and it switches by reloading.
   const pageLang = document.documentElement.dataset.pageLang;
   langBtn.textContent = next.code.toUpperCase();
   langBtn.setAttribute("aria-label", next.name);
   langBtn.addEventListener("click", (e) => {
-    if (pageLang) saveLang(next.code); // odkaz dál funguje normálně
+    if (pageLang) saveLang(next.code); // the link still works normally
     else { e.preventDefault(); setLang(next.code); }
   });
 
-  // Prohlížeč v jiném jazyce než stránka: nabídni druhou verzi, nepřesměrovávej
+  // Browser in another language than the page: offer the other version, don't redirect
   const preferred = preferredLang();
   if (pageLang && preferred !== pageLang) {
     const hint = $("lang-hint");
@@ -235,7 +235,7 @@
     hint.addEventListener("click", () => saveLang(preferred));
   }
 
-  // ── Hlavička a menu ───────────────────────────────────────────────────────────
+  // ── Header and menu ───────────────────────────────────────────────────────────
   const top = document.querySelector(".top");
   const menu = $("menu");
   const setMenu = (open) => {
@@ -252,8 +252,8 @@
   window.addEventListener("scroll", onScroll, { passive: true });
   onScroll();
 
-  // ── Kopírování ────────────────────────────────────────────────────────────────
-  // navigator.clipboard jde jen na https (a localhost), jinak záloha přes textarea.
+  // ── Copying ───────────────────────────────────────────────────────────────────
+  // navigator.clipboard only works on https (and localhost), otherwise a fallback through a textarea.
   async function copy(text) {
     try {
       await navigator.clipboard.writeText(text);
@@ -266,7 +266,7 @@
       document.body.append(ta);
       ta.select();
       let ok = false;
-      try { ok = document.execCommand("copy"); } catch { /* nejde */ }
+      try { ok = document.execCommand("copy"); } catch { /* doesn't work */ }
       ta.remove();
       return ok;
     }

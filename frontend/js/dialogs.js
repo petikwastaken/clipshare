@@ -1,10 +1,10 @@
-// Clipshare SPA – dialogs.js
-// Kontextové menu, potvrzovací dialogy, dialog tagu, mazání tagu.
-// Soubory se načítají v pevném pořadí (viz spa.html) a sdílejí jeden globální obor.
+// Clipshare SPA: dialogs.js
+// Context menu, confirm dialogs, tag dialog, deleting a tag.
+// Files load in a fixed order (see spa.html) and share one global scope.
 "use strict";
 
 // ========================================================================
-// Kontextové menu (…)
+// Context menu (...)
 // ========================================================================
 let menuState = null;
 
@@ -79,12 +79,12 @@ function openClipMenu(clip, anchor) {
 }
 
 // ========================================================================
-// Potvrzovací dialog (mazání, zahození změn)
+// Confirm dialog (deleting, discarding changes)
 // ========================================================================
 const confirmDlg = $("confirm");
 closeOnBackdrop(confirmDlg, () => { const c = $("confirm-cancel"); if (!c.disabled) c.click(); });
 
-// Tři možnosti: Ano (A / Enter), Ne (N), Zpět (Esc).
+// Three options: Yes (A / Enter), No (N), Back (Esc).
 function askChoice({ title, body, yesLabel, noLabel, cancelLabel }) {
   return new Promise((resolve) => {
     const ok = $("confirm-ok");
@@ -168,7 +168,7 @@ function confirmAction({ title, body, confirmLabel, danger = true, action = null
       cancel.removeEventListener("click", onCancel);
       confirmDlg.removeEventListener("cancel", onDlgCancel);
       confirmDlg.removeEventListener("close", onClose);
-      // Fokus vrátit až po zavření (během odchodové animace je zbytek stránky inertní).
+      // Return the focus only after closing (during the leaving animation the rest of the page is inert).
       const back = () => { if (returnFocus?.isConnected) returnFocus.focus(); };
       if (confirmDlg.open) { confirmDlg.addEventListener("close", back, { once: true }); confirmDlg.close(); }
       else back();
@@ -209,7 +209,7 @@ function confirmAction({ title, body, confirmLabel, danger = true, action = null
 }
 
 // ========================================================================
-// Dialog tagu (nový / úprava)
+// Tag dialog (new / edit)
 // ========================================================================
 const tagDialog = $("tag-dialog");
 let tagDlg = null;
@@ -240,7 +240,7 @@ function openTagDialog(tag = null, defaults = {}) {
     st.links = createTagLinksEditor(tag, cat);
 
     $("tag-dialog-title").textContent = tag ? tx("tagdlg.editTitle") : tx("tags.new");
-    $("tag-form-delete").hidden = !tag; // smazat jde jen existující tag
+    $("tag-form-delete").hidden = !tag; // only an existing tag can be deleted
     const submit = $("tag-form-submit");
     const labelInput = el("input", {
       class: "input", type: "text", id: "tag-dlg-label", maxlength: String(TAG_LABEL_MAX), autocomplete: "off",
@@ -284,7 +284,7 @@ function openTagDialog(tag = null, defaults = {}) {
     const catGroup = el("div", { class: "cat-cards", role: "radiogroup", "aria-label": tx("tagdlg.category") }, TAG_CATEGORIES.map((c) => {
       const input = el("input", { type: "radio", class: "sr-only", name: "tag-dlg-cat", value: c.id, checked: st.category === c.id });
       input.addEventListener("change", () => {
-        // Barva jde s kategorií, dokud ji uživatel sám nezměnil.
+        // The color follows the category until the user changes it.
         if (st.color === CATEGORY_DEFAULT_COLOR[st.category]) {
           st.color = CATEGORY_DEFAULT_COLOR[c.id];
           const sw = tagDialog.querySelector(`input[name="tag-dlg-color"][value="${st.color}"]`);
@@ -337,9 +337,9 @@ $("tag-form").addEventListener("submit", async (e) => {
   };
   const body = JSON.stringify(fields);
 
-  // Úprava existujícího tagu je okamžitá: změnu hned ukážeme, dialog
-  // zavřeme a uložíme na pozadí. Volající ukáže toast „Tag upraven“.
-  // Když uložení selže, vrátíme původní tag a ukážeme chybový toast.
+  // Editing an existing tag is instant: we show the change right away, close
+  // the dialog and save in the background. The caller shows the "Tag edited" toast.
+  // When saving fails, we put the original tag back and show an error toast.
   if (st.tag) {
     saveTagInBackground(st.tag, fields, body, st.links);
     st.result = { ...st.tag, ...fields };
@@ -347,7 +347,7 @@ $("tag-form").addEventListener("submit", async (e) => {
     return;
   }
 
-  // Nový tag ještě nemá ID (to přidělí backend), proto na uložení počkáme.
+  // A new tag has no ID yet (the backend assigns it), so we wait for the save.
   st.setBusy(true);
   try {
     const saved = await api("/api/tags", { method: "POST", body });
@@ -355,15 +355,15 @@ $("tag-form").addEventListener("submit", async (e) => {
     upsertTag(saved);
     st.result = saved;
 
-    // Propojení s Discordem se ukládají až k uloženému tagu (nový tag
-    // do té doby nemá ID). Když selžou, tag uložený zůstane.
+    // Links with Discord are only saved to an already saved tag (a new tag
+    // has no ID until then). When they fail, the tag stays saved.
     try {
       await st.links.apply(saved.id);
     } catch (err) {
       if (err.status === 401) return;
       toast(tx("taglink.err", { msg: err.message }), "error");
     }
-    loadTags(true); // načte propojení nového tagu
+    loadTags(true); // loads the links of the new tag
 
     st.busy = false;
     tagDialog.close();
@@ -375,14 +375,14 @@ $("tag-form").addEventListener("submit", async (e) => {
     st.labelInput.focus();
   }
 });
-// Uložení upraveného tagu na pozadí (dialog už je zavřený).
-//   original = tag před úpravou (pro vrácení při chybě),
-//   fields   = nové hodnoty, links = editor propojení s Discordem.
+// Saving an edited tag in the background (the dialog is already closed).
+//   original = the tag before the edit (to put it back on an error),
+//   fields   = new values, links = editor of the links with Discord.
 async function saveTagInBackground(original, fields, body, links) {
-  upsertTag({ ...original, ...fields }); // ukázat hned všude (seznamy, klipy)
+  upsertTag({ ...original, ...fields }); // show it everywhere right away (lists, clips)
   try {
     const saved = await api(`/api/tag?t=${encodeURIComponent(original.id)}`, { method: "PUT", body });
-    // Uložení tagu propojení nevrací: zatím necháme původní, níž se načtou znovu.
+    // Saving the tag doesn't return links: keep the original ones for now, they're loaded again below.
     saved.links = original.links || [];
     upsertTag(saved);
   } catch (err) {
@@ -394,8 +394,8 @@ async function saveTagInBackground(original, fields, body, links) {
     return;
   }
 
-  // Propojení s Discordem až po uložení tagu. Když selžou, tag uložený zůstane.
-  let reload = fields.category !== original.category; // backend mohl propojení smazat
+  // Links with Discord only after the tag is saved. When they fail, the tag stays saved.
+  let reload = fields.category !== original.category; // the backend could have deleted links
   try {
     if (await links.apply(original.id)) reload = true;
   } catch (err) {
@@ -408,7 +408,7 @@ async function saveTagInBackground(original, fields, body, links) {
 
 tagDialog.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => { if (!tagDlg?.busy) tagDialog.close(); }));
 
-// Smazání tagu přímo z dialogu úprav (potvrzení se zeptá, kolika klipů se týká).
+// Deleting a tag right from the edit dialog (the confirm says how many clips it affects).
 $("tag-form-delete").addEventListener("click", async () => {
   const st = tagDlg;
   if (!st?.tag || st.busy) return;
@@ -419,7 +419,7 @@ $("tag-form-delete").addEventListener("click", async () => {
   }
 });
 
-// Ctrl/⌘ + Enter = uložit tag (i z vyhledávání v propojení s Discordem)
+// Ctrl/⌘ + Enter = save the tag (also from the search in Discord links)
 tagDialog.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
     e.preventDefault();
@@ -451,7 +451,7 @@ async function deleteTagFlow(tag) {
       try {
         await api(`/api/tag?t=${encodeURIComponent(tag.id)}`, { method: "DELETE" });
       } catch (err) {
-        if (err.status !== 404) throw err; // už neexistuje → bereme jako smazaný
+        if (err.status !== 404) throw err; // doesn't exist anymore -> treat it as deleted
       }
     },
   });

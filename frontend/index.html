@@ -11,10 +11,10 @@
   <meta property="og:locale" content="cs_CZ">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Clipshare">
-  <!-- SEO: build-landing.js sem dosadí canonical, hreflang a náhled odkazu (potřebují doménu) -->
+  <!-- SEO: build-landing.js puts canonical, hreflang and the link preview here (they need the domain) -->
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <!-- Discord Activity: při spuštění z Discordu přesměruje na activity.html -->
+  <!-- Discord Activity: when opened from Discord it redirects to activity.html -->
   <script src="/js/activity-redirect.js?v=3"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -75,7 +75,7 @@
     .skip { position: absolute; left: 16px; top: -60px; z-index: 50; padding: 10px 14px; background: var(--elevated); border-radius: 8px; }
     .skip:focus { top: 12px; }
 
-    /* Tlačítka: žlutá jen jedna na obrazovku, obrys + text */
+    /* Buttons: only one yellow per screen, outline + text */
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 10px;
       min-height: 44px; padding: 0 18px; border-radius: 8px;
@@ -90,7 +90,7 @@
     .btn.go:active { background: var(--cta-press); }
     .btn.big { min-height: 52px; padding: 0 24px; font-size: 16px; }
 
-    /* Hlavička */
+    /* Header */
     .top {
       position: sticky; top: 0; z-index: 20;
       background: rgba(15, 15, 16, .88); backdrop-filter: blur(12px);
@@ -126,7 +126,7 @@
     }
 
     .ava { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font: 700 11px/1 var(--sans); color: #141413; flex: none; }
-    /* Příběh klipu: text vlevo se scrolluje, okno vpravo stojí (sticky) */
+    /* Clip story: the text on the left scrolls, the window on the right stays (sticky) */
     .story { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); column-gap: clamp(32px, 5vw, 72px); }
     .story > .txt { grid-column: 1; min-height: 76vh; display: flex; flex-direction: column; justify-content: center; gap: 18px; padding-block: 40px; }
     .story > .txt.intro { min-height: calc(100vh - 68px); gap: 28px; padding-block: 24px 64px; }
@@ -148,10 +148,10 @@
     .dots i { width: 28px; height: 3px; border-radius: 3px; background: var(--border-hover); transition: background-color .3s; }
     .dots i.on { background: var(--text); }
 
-    /* Na výšku: okno drží nahoře, text hned pod ním. Telefon na šířku má dva sloupce jako desktop */
+    /* Portrait: the window stays at the top, the text right below it. A phone in landscape has two columns like desktop */
     @media (max-width: 900px) and (orientation: portrait) {
       .story { grid-template-columns: minmax(0, 1fr); }
-      /* 11vh = kde začíná 78vh blok přichycený na střed; 62.5vw = výška okna 16:10 */
+      /* 11vh = where a 78vh block stuck to the center starts; 62.5vw = height of the 16:10 window */
       .story > .txt { min-height: 78vh; justify-content: flex-start; padding: calc(62.5vw - 11vh + 134px) 0 24px; }
       .story > .txt.intro { min-height: 0; padding-block: 24px 32px; scroll-snap-align: none; }
       .stage-col { grid-column: 1; grid-row: auto; position: sticky; top: 68px; z-index: 5; background: var(--bg); padding-block: 8px 12px; margin-inline: calc(var(--gutter) * -1); padding-inline: var(--gutter); }
@@ -159,7 +159,7 @@
       .dots { margin-top: 10px; }
     }
 
-    /* Okno (všechny rozměry v cqw, takže se celé škáluje) */
+    /* Window (all sizes in cqw, so the whole thing scales) */
     .screen {
       position: relative; aspect-ratio: 16 / 10; border-radius: 16px; overflow: hidden;
       background: #0b0b0c; border: 1px solid var(--border); container-type: inline-size;
@@ -188,7 +188,7 @@
     .ill svg, .hclip > video, .layer > video, .player > video, .pv > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
     .screen .ava { width: 3.6cqw; height: 3.6cqw; font-size: 1.7cqw; }
 
-    /* 1: hra + oznámení nahrávacího programu */
+    /* 1: game + notification of the recording program */
     .rec {
       position: absolute; right: 3cqw; top: 3cqw; display: flex; align-items: center; gap: 1.6cqw;
       padding: 1.4cqw 2.2cqw 1.4cqw 1.4cqw; border-radius: 1.4cqw; background: rgba(15, 15, 16, .88);
@@ -203,7 +203,7 @@
     .stage[data-step="1"] .flash { animation: flash .7s ease-out; }
     @keyframes flash { 0% { opacity: .5; } 100% { opacity: 0; } }
 
-    /* 2: klient po hře */
+    /* 2: client after the game */
     .l-up { background: radial-gradient(120% 90% at 50% 100%, #1d1d21, #0b0b0c); }
     .win { position: absolute; left: 12cqw; right: 12cqw; top: 9cqw; border-radius: 1.6cqw; background: var(--elevated); border: 1px solid var(--border-hover); overflow: hidden; }
     .win-bar { display: flex; align-items: center; gap: 1.4cqw; padding: 1.6cqw 2.2cqw; border-bottom: 1px solid var(--border); font-weight: 600; }
@@ -222,7 +222,7 @@
     .stage[data-step="2"] .prog i { animation: prog 3.2s ease-in-out infinite; }
     @keyframes prog { from { width: 8%; } to { width: 100%; } }
 
-    /* 3: knihovna party */
+    /* 3: the group's library */
     .l-lib { background: var(--bg); }
     .lib-bar { display: flex; align-items: center; gap: 2cqw; padding: 2cqw 3cqw; border-bottom: 1px solid var(--border); }
     .lib-bar img { width: 3cqw; height: 3cqw; }
@@ -244,7 +244,7 @@
     .avas .ava + :not(.ava) { margin-left: 1cqw; }
     .screen .avas .ava { width: 2.8cqw; height: 2.8cqw; font-size: 1.3cqw; }
 
-    /* 4: Activity ve vc */
+    /* 4: Activity in vc */
     .l-act { background: #0b0b0c; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
     .act-top { display: flex; align-items: center; gap: 1.2cqw; padding: 1.8cqw 3cqw; color: var(--text-2); font-size: 1.9cqw; }
     .act-top svg { width: 2.4cqw; height: 2.4cqw; }
@@ -274,7 +274,7 @@
     .tl > span:nth-child(2) { height: .7cqw; border-radius: 1cqw; background: var(--elevated); overflow: hidden; }
     .tl i { display: block; height: 100%; width: 30%; background: var(--work); }
 
-    /* Telefon na výšku: okno je malé, obsah v něm proto větší */
+    /* Phone in portrait: the window is small, so the content in it is bigger */
     @media (max-width: 600px) and (orientation: portrait) {
       .layer, .hclip { font-size: 3.5cqw; }
       .rec img { width: 7.5cqw; height: 7.5cqw; }
@@ -291,12 +291,12 @@
       .people .ava { width: 6.4cqw; height: 6.4cqw; font-size: 3cqw; }
     }
 
-    /* Čísla pod příběhem */
+    /* Numbers below the story */
     .numbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
     .numbers strong { display: block; font-size: clamp(36px, 4.4vw, 56px); line-height: 1; font-weight: 800; letter-spacing: -0.04em; margin-bottom: 12px; }
     .numbers p { color: var(--text-2); font-size: 15px; max-width: 22em; }
     @media (max-width: 760px) { .numbers { grid-template-columns: minmax(0, 1fr); } }
-    /* Srovnání */
+    /* Comparison */
     .cost { margin-bottom: 48px; display: grid; gap: 32px; }
     .cost-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 48px; }
     .cost-top h3 { font-size: 20px; font-weight: 600; }
@@ -322,7 +322,7 @@
     tbody th { font-weight: 500; color: var(--text-2); width: 26%; }
     td.us { color: var(--text); font-weight: 600; background: rgba(255, 255, 255, .03); }
     td.bad { color: var(--muted); }
-    /* Telefon: název řádku nad třemi sloupci, ať je Clipshare vidět bez posouvání */
+    /* Phone: row name above the three columns, so Clipshare is visible without scrolling */
     @media (max-width: 640px) {
       table { min-width: 0; font-size: 14px; line-height: 1.4; }
       table, thead, tbody { display: block; }
@@ -338,7 +338,7 @@
     .sources { margin-top: 18px; color: var(--muted); font-size: 13px; }
     .sources a { color: var(--text-2); }
 
-    /* Vlastní server */
+    /* Your own server */
     .costs { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--border); }
     .costs li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 24px; padding: 20px 0; border-bottom: 1px solid var(--border); }
     .costs b { font-size: 17px; font-weight: 600; }
@@ -363,7 +363,7 @@
     }
     @media (max-width: 520px) { .band h2 { font-size: clamp(24px, 7.4vw, 32px); } }
 
-    /* Pošli to */
+    /* Send it */
     .pass { text-align: center; }
     .pass .wrap { display: grid; justify-items: center; gap: 24px; }
     .pass .lead { margin: 0 auto; }
@@ -379,7 +379,7 @@
     .faq details[open] summary::after { transform: rotate(45deg); }
     .faq details p { padding: 0 0 24px; color: var(--text-2); max-width: 44em; }
 
-    /* Patička */
+    /* Footer */
     .foot { border-top: 1px solid var(--border); padding-block: 48px; }
     .foot .wrap { display: flex; flex-wrap: wrap; gap: 24px 48px; justify-content: space-between; align-items: flex-start; }
     .foot-brand { display: grid; gap: 12px; max-width: 360px; color: var(--muted); font-size: 14px; }
@@ -674,10 +674,10 @@
     </div>
   </footer>
 
-  <script src="/js/config.js?v=202612291233"></script>
-  <script src="/js/lang/cs.js?v=202612291233"></script>
-  <script src="/js/lang/en.js?v=202612291233"></script>
-  <script src="/js/i18n.js?v=202612291233"></script>
-  <script src="/js/landing.js?v=202612291233"></script>
+  <script src="/js/config.js?v=202612301104"></script>
+  <script src="/js/lang/cs.js?v=202612301104"></script>
+  <script src="/js/lang/en.js?v=202612301104"></script>
+  <script src="/js/i18n.js?v=202612301104"></script>
+  <script src="/js/landing.js?v=202612301104"></script>
 </body>
 </html>

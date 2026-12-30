@@ -1,22 +1,22 @@
 -- ============================================================================
--- Clipshare – multi-POV (momenty, klipy v momentu, odmítnutí kandidáti)
+-- Clipshare: multi-POV (moments, clips in a moment, dismissed candidates)
 -- ============================================================================
--- Pro existující databázi. Spuštění (jednou):
+-- For an existing database. How to run (once):
 --   psql "$DATABASE_URL" -f deploy/migrations/2026-12-02_multipov.sql
--- Nová prázdná DB to má rovnou v deploy/initdb/schema.sql.
--- Vše běží v jedné transakci: buď se založí všechno, nebo nic.
+-- A new empty DB already has this from deploy/initdb/schema.sql.
+-- Everything runs in one transaction: either everything gets created or nothing.
 
 BEGIN;
 
 -- ----------------------------------------------------------------------------
--- Multi-POV: momenty (víc klipů stejné chvíle z různých pohledů)
+-- Multi-POV: moments (several clips of the same thing from different views)
 -- ----------------------------------------------------------------------------
--- Jeden řádek = jeden moment. Klipy v něm jsou v `moment_clips`.
--- `audio_marks` = střih zvuku jako JSON seznam, seřazený podle času:
---   [{"t": 8.4, "c": "<public_id klipu>"}, ...]
---   „od času t (sekundy na ose momentu) hraje zvuk klipu c“.
---   Před první značkou hraje klip, který začíná nejdřív. Backend jen hlídá,
---   že každé `c` je klip z tohoto momentu, víc s tím nedělá.
+-- One row = one moment. Its clips are in `moment_clips`.
+-- `audio_marks` = the audio cut as a JSON list, sorted by time:
+--   [{"t": 8.4, "c": "<clip public_id>"}, ...]
+--   "from time t (seconds on the moment's timeline) the audio of clip c plays".
+--   Before the first mark the clip that starts first plays. The backend only checks
+--   that every `c` is a clip from this moment, it doesn't do anything else with it.
 CREATE TABLE public.moments (
     id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     audio_marks jsonb NOT NULL DEFAULT '[]'::jsonb,
@@ -24,16 +24,16 @@ CREATE TABLE public.moments (
     updated_at  timestamptz NOT NULL DEFAULT now()
 );
 
--- Klipy v momentu.
---   offset_sec: kde na ose momentu začíná video klipu (jeho 0. sekunda,
---               bez ohledu na ořez). Osa začíná nulou u klipu, který
---               začíná nejdřív, takže žádný klip není „hlavní“.
---   volume:     hlasitost klipu v multi-POV, 0–100 %.
--- Primární klíč je `clip_id`: jeden klip může být nejvýš v jednom momentu.
--- Když dva lidi propojí stejný klip naráz, druhý INSERT spadne na tomhle
--- klíči a backend vrátí 409 `clip_in_moment`.
--- Smazání momentu smaže i jeho řádky tady (CASCADE). Smazat klip, který je
--- v momentu, databáze nedovolí (RESTRICT): nejdřív se musí z momentu odebrat.
+-- Clips in a moment.
+--   offset_sec: where the clip's video starts on the moment's timeline (its second 0,
+--               no matter the trim). The timeline starts at zero with the clip that
+--               starts first, so no clip is the "main" one.
+--   volume:     volume of the clip in multi-POV, 0-100 %.
+-- The primary key is `clip_id`: a clip can be in at most one moment.
+-- When two people link the same clip at once, the second INSERT fails on this
+-- key and the backend returns 409 `clip_in_moment`.
+-- Deleting a moment deletes its rows here too (CASCADE). The database won't let you delete
+-- a clip that is in a moment (RESTRICT): it has to be removed from the moment first.
 CREATE TABLE public.moment_clips (
     clip_id    bigint PRIMARY KEY REFERENCES public.clips (id) ON DELETE RESTRICT,
     moment_id  bigint NOT NULL REFERENCES public.moments (id) ON DELETE CASCADE,
@@ -42,14 +42,14 @@ CREATE TABLE public.moment_clips (
     CONSTRAINT moment_clips_volume_check CHECK (volume BETWEEN 0 AND 100)
 );
 
--- Načtení všech klipů jednoho momentu.
+-- Loading all clips of one moment.
 CREATE INDEX moment_clips_moment_idx ON public.moment_clips (moment_id);
 
--- Odmítnutí kandidáti („Nepatří do tohoto momentu“).
--- Dvojice: klip, na který se uživatel díval (`clip_id`), a klip, který
--- odmítl (`candidate_id`). Kandidát se nenabízí, když je odmítnutý vůči
--- kterémukoli klipu momentu (v obou směrech dvojice).
--- Smazáním kteréhokoli z klipů zmizí i odmítnutí (CASCADE).
+-- Dismissed candidates ("Doesn't belong to this moment").
+-- A pair: the clip the user was looking at (`clip_id`) and the clip they
+-- dismissed (`candidate_id`). A candidate isn't offered when it's dismissed against
+-- any clip of the moment (in both directions of the pair).
+-- Deleting either of the clips deletes the dismissal too (CASCADE).
 CREATE TABLE public.moment_dismissed (
     clip_id      bigint NOT NULL REFERENCES public.clips (id) ON DELETE CASCADE,
     candidate_id bigint NOT NULL REFERENCES public.clips (id) ON DELETE CASCADE,
@@ -58,7 +58,7 @@ CREATE TABLE public.moment_dismissed (
     CONSTRAINT moment_dismissed_not_self CHECK (clip_id <> candidate_id)
 );
 
--- Hledání odmítnutí v opačném směru (candidate_id → clip_id).
+-- Searching dismissals in the other direction (candidate_id -> clip_id).
 CREATE INDEX moment_dismissed_candidate_idx ON public.moment_dismissed (candidate_id);
 
 COMMIT;

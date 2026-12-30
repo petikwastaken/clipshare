@@ -1,5 +1,5 @@
-// Clipshare – English strings
-// Key → text. {name} is replaced with a value from the code (e.g. {n}, {name}, {msg}).
+// Clipshare: English texts
+// Key -> text. {name} is replaced with a value from the code (e.g. {n}, {name}, {msg}).
 // Plurals: an object with the forms one (1) and other (everything else).
 // A missing key falls back to the default language (config.defaultLanguage).
 "use strict";
@@ -161,10 +161,10 @@
 
     "cp.exitFsF": "Exit full screen (F)",
     "cp.fsF": "Full screen (F)",
-    "cp.mode.full": "Full video · back to trim",
+    "cp.mode.full": "Back to trim · {len}",
     "cp.mode.fullTitle": "Play only the trimmed part {a}–{b}",
-    "cp.mode.trim": "Trim {len} · full video",
-    "cp.mode.trimTitle": "Trimmed {a}–{b} of {d}. Click to show the full video.",
+    "cp.mode.trim": "Full clip · {len}",
+    "cp.mode.trimTitle": "Trimmed {a}–{b} of {d}. Click to show the full clip.",
     "cp.muteM": "Mute (M)",
     "cp.muted": "Muted",
     "cp.pauseK": "Pause (K)",
@@ -471,6 +471,30 @@
     "mine.sub": "Clips you've uploaded.",
     "mine.visFilter": "Filter by visibility",
 
+    "mp.add": "Add",
+    "mp.open": "Open",
+    "mp.openClipTab": "Open the clip in a new tab",
+    "mp.remove": "Remove from the multiclip (the clip stays)",
+    "mp.dontOffer": "Don't offer again, it's not from this moment",
+    "mp.more": "Other clips from around that time ({n})",
+    "mp.moreNoTime": "clip time looks wrong",
+    "mp.moreSame": "at the same time",
+    "mp.moreAfter": "{s} s later",
+    "mp.moreBefore": "{s} s earlier",
+    "mp.candidatesNew": "Create a new multiclip ({n})",
+    "mp.joinHead": "Add to multiclip",
+    "mp.joinNote": "You're editing an existing multiclip, this won't create a new one.",
+    "mp.autoRunning": "Aligning…",
+    "mp.key.volume": "volume",
+    "mp.key.mute": "mute",
+    "mp.sync.ok": "audio matches",
+    "mp.sync.okTitle": "The same sounds were found in the other clips",
+    "mp.sync.miss": "no audio match",
+    "mp.sync.missTitle": "No matching sounds found. Align the clip by hand, or remove it if it doesn't belong here.",
+    "mp.sync.apart": "no overlap",
+    "mp.sync.apartTitle": "The clip stayed where its clip time puts it, there's no audio to compare.",
+    "mp.sync.noAudio": "no audio",
+    "mp.sync.noAudioTitle": "This clip can't be aligned by audio, move it by hand.",
     "mp.addNone": "Nothing found",
     "mp.addPlaceholder": "Search by title or author",
     "mp.addTitle": "Add another clip",
@@ -532,8 +556,6 @@
     "mp.fullscreen": "Full screen",
     "mp.fullscreenKey": "Full screen (F)",
     "mp.hidden": "Hidden clips ({n})",
-    "mp.include": "Link clip: {name}",
-    "mp.includeTitle": "Link this clip",
     "mp.join": "Might belong to a multiclip ({names})",
     "mp.joinTitle": "This clip overlaps an existing multiclip in time. Click to add and align it.",
     "mp.key.back": "back",
@@ -561,7 +583,6 @@
     "mp.save": "Save",
     "mp.saved": "Saved",
     "mp.seekHere": "Click = jump here",
-    "mp.selfTitle": "The clip you're linking from is always included",
     "mp.speed": "Speed",
     "mp.startsIn": "{name} starts recording in {s} s",
     "mp.unzoom": "Back to grid",

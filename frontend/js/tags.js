@@ -1,10 +1,10 @@
-// Clipshare SPA – tags.js
-// Tagy: sdílené úložiště a výběr tagů (picker).
-// Soubory se načítají v pevném pořadí (viz spa.html) a sdílejí jeden globální obor.
+// Clipshare SPA: tags.js
+// Tags: shared store and the tag picker.
+// Files load in a fixed order (see spa.html) and share one global scope.
 "use strict";
 
 // ========================================================================
-// Tagy – sdílené úložiště + výběr (tag picker)
+// Tags: shared store + picker
 // ========================================================================
 const TAG_CATEGORIES = [
   { id: "members", label: tx("tagcat.members"), hint: tx("tagcat.members.hint") },
@@ -12,7 +12,7 @@ const TAG_CATEGORIES = [
   { id: "events", label: tx("tagcat.events"), hint: tx("tagcat.events.hint") },
   { id: "other", label: tx("tagcat.other"), hint: tx("tagcat.other.hint") },
 ];
-// Paleta pro nové tagy. Všechny kombinace mají kontrast textu ≥ 4.5:1.
+// Palette for new tags. All combinations have a text contrast ≥ 4.5:1.
 const TAG_COLORS = [
   { bg: "#6a3eff", name: tx("color.violet") },
   { bg: "#1d4ed8", name: tx("color.blue") },
@@ -44,8 +44,8 @@ function textColorFor(bg) {
   return lum > 0.4 ? "#101113" : "#ffffff";
 }
 
-// Porovnávání bez ohledu na velikost písmen a diakritiku („pe“ najde „Petík“).
-// Zobrazení tagu: první písmeno velké (uložená hodnota se nemění).
+// Compares without case and diacritics ("pe" finds "Petík").
+// Showing a tag: first letter uppercase (the saved value doesn't change).
 const cap = (s) => (s ? s.charAt(0).toLocaleUpperCase("cs") + s.slice(1) : "");
 const tl = (t) => cap(t?.label || "");
 const fold = (s) => (s || "").toLocaleLowerCase("cs").normalize("NFD").replace(/[̀-ͯ]/g, "");
@@ -65,7 +65,7 @@ function highlightMatch(label, query) {
   return [chars.slice(0, from).join(""), el("mark", { text: chars.slice(from, to).join("") }), chars.slice(to).join("")];
 }
 
-// Jak přesně tag odpovídá hledání: 0 = shoda, 1 = začíná, 2 = začíná slovo, 3 = obsahuje, null = nic.
+// How closely the tag matches the search: 0 = match, 1 = starts with, 2 = a word starts with, 3 = contains, null = nothing.
 function tagRel(label, query) {
   const fq = fold((query || "").trim());
   if (!fq) return null;
@@ -76,22 +76,22 @@ function tagRel(label, query) {
   if (fl.includes(fq)) return 3;
   return null;
 }
-// Čím přesnější shoda, tím větší štítek (viz [data-rel] v CSS).
+// The closer the match, the bigger the badge (see [data-rel] in CSS).
 function markRel(node, tag, query) {
   const r = tagRel(tag.label, query);
   if (r !== null) node.dataset.rel = String(r);
   return node;
 }
 
-// Text bubliny při najetí na tag: název + kategorie.
+// Text of the bubble when hovering a tag: name + category.
 function tagTip(tag, prefix = "") {
-  // Kategorii nemusí mít tag u klipu v odpovědi API → doplnit z načtených tagů.
+  // A clip's tag in the API response may not have a category -> fill it in from the loaded tags.
   const category = tag?.category || tagStore.all?.find((t) => t.id === tag?.id)?.category;
   const cat = TAG_CATEGORIES.find((c) => c.id === category)?.label;
   return `${prefix}${tl(tag)}${cat ? ` · ${tx("tag.categoryNamed", { cat })}` : ""}`;
 }
 
-// Tag u klipu a v seznamech: bublina se kategorií se dopočítá při najetí (tagy se načtou na pozadí).
+// Tag on a clip and in lists: the bubble with the category is worked out on hover (tags load in the background).
 function tagHoverTip(node, tag, prefix = "") {
   node.addEventListener("mouseenter", () => {
     if (!tagStore.all && !tagStore.loading) loadTags().then(() => { node.title = tagTip(tag, prefix); });
@@ -131,7 +131,7 @@ function klipy(n) {
   return tx("clips.count", { n });
 }
 
-// Segmentový přepínač kategorií (Vše / Lidé / Hry / …) s počty.
+// Segmented category switch (All / People / Games / ...) with counts.
 function renderCategorySeg(box, tags, current, onPick) {
   const opts = [{ id: "all", label: tx("tagcat.all"), n: tags.length }, ...TAG_CATEGORIES.map((c) => ({ ...c, n: tags.filter((t) => t.category === c.id).length }))];
   const focused = box.contains(document.activeElement) ? document.activeElement.dataset.cat : null;
@@ -144,12 +144,12 @@ function renderCategorySeg(box, tags, current, onPick) {
   if (focused) box.querySelector(`[data-cat="${focused}"]`)?.focus();
 }
 
-// barExtra: prvky (např. tlačítko auto-taggingu), které patří do lišty
-// s hledáním. Jsou vidět jen při úpravě tagů (u skládací varianty až po rozbalení).
-// belowBar: prvky hned pod lištou (např. chybová hláška auto-taggingu).
+// barExtra: elements (e.g. the auto-tagging button) that belong to the bar
+// with the search. Only visible while editing tags (in the folding variant after opening it).
+// belowBar: elements right below the bar (e.g. the auto-tagging error message).
 function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat = false, barExtra = [], belowBar = [] } = {}) {
   const selected = new Set();
-  const known = new Map();  // tagy předané přes setSelected (než se načte seznam)
+  const known = new Map();  // tags passed through setSelected (before the tag list loads)
   let query = "";
   let category = "all";
   let manage = false;
@@ -162,7 +162,7 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
     autocomplete: "off", spellcheck: "false", "aria-controls": `${idPrefix}-list`,
     "aria-describedby": `${idPrefix}-hint`,
   });
-  let activeIdx = -1;   // plochý režim: zvýrazněná položka (↑/↓, Enter)
+  let activeIdx = -1;   // flat mode: highlighted item (↑/↓, Enter)
   let flatItems = [];
   const manageBtn = el("button", {
     class: "btn btn-ghost btn-sm", type: "button", "aria-pressed": "false",
@@ -179,7 +179,7 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
   root.replaceChildren(selectedBox, panel);
   root.classList.toggle("is-collapsible", collapsible);
 
-  // Skládací varianta: pod názvem jen štítky + „Přidat tagy“, výběr se rozbalí.
+  // Folding variant: only badges + "Add tags" below the title, the picker unfolds.
   let expanded = !collapsible;
   const addBtn = collapsible
     ? el("button", { type: "button", class: "tag-add-btn", "aria-controls": `${idPrefix}-panel`, onclick: () => setExpanded(!expanded) })
@@ -231,7 +231,7 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
     if (saved) toast(tx("tags.updated", { tag: tl(saved) }));
   }
 
-  // ---- vybrané ----
+  // ---- selected ----
   function renderSelected() {
     const tags = sortTags([...selected].map(byId).filter(Boolean));
     if (addBtn) {
@@ -259,7 +259,7 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
     }), ...(addBtn ? [addBtn] : []));
   }
 
-  // ---- seznam: kategorie vedle sebe ve sloupcích, tagy pod sebou ----
+  // ---- list: categories next to each other in columns, tags below each other ----
   async function addInCategory(catId) {
     const tag = await openTagDialog(null, { label: query.trim(), category: catId });
     if (tag) {
@@ -297,7 +297,7 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
     return opt;
   }
 
-  // ---- plochý režim: všechny tagy, nejlepší shoda je větší, Enter ji přidá ----
+  // ---- flat mode: all tags, the best match is bigger, Enter adds it ----
   function rankTags(q) {
     const fq = fold(q.trim());
     const pool = (tagStore.all || []).filter((t) => !selected.has(t.id));
@@ -323,7 +323,7 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
     const exact = q ? exactMatch(q) : null;
     flatItems = tags.map((t) => ({ tag: t }));
     if (q && !exact && tagStore.all) flatItems.push({ create: true });
-    if (q && activeIdx < 0 && flatItems.length) activeIdx = 0;   // nejlepší shoda
+    if (q && activeIdx < 0 && flatItems.length) activeIdx = 0;   // best match
     if (activeIdx >= flatItems.length) activeIdx = flatItems.length - 1;
 
     const nodes = [];
@@ -351,7 +351,7 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
           tagChipColors(node, it.tag);
           markRel(node, it.tag, q);
         }
-        node.addEventListener("mousedown", (e) => e.preventDefault()); // fokus zůstane v hledání
+        node.addEventListener("mousedown", (e) => e.preventDefault()); // the focus stays in the search
         node.addEventListener("click", () => { activeIdx = i; activateFlat(it); search.focus(); });
         box.append(node);
       });
@@ -385,7 +385,7 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
       return true;
     }
     if (e.key === "Backspace" && !search.value && selected.size) {
-      // Backspace v prázdném hledání odebere poslední přidaný tag
+      // Backspace in an empty search removes the last added tag
       const last = [...selected].pop();
       selected.delete(last);
       render();
@@ -459,12 +459,12 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
     renderList();
   }
 
-  // ---- klávesnice ----
+  // ---- keyboard ----
   search.addEventListener("input", () => { query = search.value; activeIdx = -1; render(); });
   search.addEventListener("keydown", (e) => {
     if (flat && handleFlatKey(e)) return;
     if (e.key === "Enter") {
-      e.preventDefault(); // nesmí odeslat formulář
+      e.preventDefault(); // must not submit the form
       const q = query.trim();
       if (!q || !tagStore.all) return;
       const exact = exactMatch(q);
@@ -504,7 +504,7 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
   });
 
   tagStore.listeners.add(() => {
-    // Smazané tagy vyřadit z výběru (jen nad kompletním, čerstvým seznamem).
+    // Remove deleted tags from the selection (only with a complete, fresh list).
     if (tagStore.all && !tagStore.loading) {
       for (const id of [...selected]) if (!tagStore.all.some((t) => t.id === id)) { selected.delete(id); known.delete(id); }
     }

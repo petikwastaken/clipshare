@@ -1,10 +1,10 @@
-// Clipshare SPA – views.js
-// Přihlášení, uživatel, karty klipů, seznam nejnovějších klipů, kopírování odkazu.
-// Soubory se načítají v pevném pořadí (viz spa.html) a sdílejí jeden globální obor.
+// Clipshare SPA: views.js
+// Login, user, clip cards, list of the latest clips, copying the link.
+// Files load in a fixed order (see spa.html) and share one global scope.
 "use strict";
 
-// ---- Přepínač jazyka ------------------------------------------------------
-// Tlačítka pro ostatní jazyky z js/lang/ (přepnutí stránku znovu načte).
+// ---- Language switch ------------------------------------------------------
+// Buttons for the other languages from js/lang/ (switching reloads the page).
 function langSwitchButtons(cls) {
   return availableLangs().filter((l) => l.code !== LANG).map((l) => el("button", {
     class: cls, type: "button", lang: l.code, onclick: () => setLang(l.code),
@@ -16,13 +16,13 @@ function setupLogin() {
   $("login-lang").replaceChildren(...langSwitchButtons("btn btn-ghost btn-sm"));
   $("login-btn").href = `${API_BASE_URL}/login`;
   if (window.CLIPSHARE_ACTIVITY) {
-    // Discord přihlašovací stránku do iframe nepustí → přihlášení přes SDK na activity.html.
+    // Discord doesn't allow its login page in an iframe -> login through the SDK on activity.html.
     let back = "";
-    try { back = sessionStorage.getItem("clipshare.activityParams") || ""; } catch { /* nevadí */ }
+    try { back = sessionStorage.getItem("clipshare.activityParams") || ""; } catch { /* doesn't matter */ }
     $("login-btn").href = `activity.html${back}`;
   }
 
-  // Chyba z GET /callback přijde jako ?error=<kód>; zobrazíme ji a uklidíme URL.
+  // An error from GET /callback comes as ?error=<code>; we show it and clean up the URL.
   const params = new URLSearchParams(location.search);
   const code = params.get("error");
   if (code) {
@@ -34,7 +34,7 @@ function setupLogin() {
   }
 }
 
-// ---- Uživatel -----------------------------------------------------------
+// ---- User ---------------------------------------------------------------
 function renderUser() {
   const u = state.user;
   $$("[data-user-name]").forEach((n) => (n.textContent = displayName(u)));
@@ -63,7 +63,7 @@ async function logout(btn) {
   endSession();
 }
 
-// Po odhlášení: zahodit data přihlášeného uživatele a ukázat login.
+// After logout: throw away the logged in user's data and show the login.
 function endSession() {
   closeMenu();
   state.user = null;
@@ -76,8 +76,8 @@ function endSession() {
   showView("login");
 }
 
-// Tlačítko „pracuje“: obsah nahradí spinner (u ikonových jen spinner, jinak
-// spinner + text), tlačítko je neaktivní. setBusy(btn, false) vrátí původní obsah.
+// Button is "working": a spinner replaces the content (icon buttons only a spinner, otherwise
+// spinner + text), the button is disabled. setBusy(btn, false) puts the original content back.
 function setBusy(btn, busy, text = null) {
   if (busy) {
     if (btn._busyNodes) return;
@@ -95,7 +95,7 @@ function setBusy(btn, busy, text = null) {
   }
 }
 
-// ---- Klipy --------------------------------------------------------------
+// ---- Clips --------------------------------------------------------------
 function clipCard(clip) {
   const title = clip.title?.trim() || clip.filename || tx("clip.untitled");
   const duration = formatDuration(clip.duration);
@@ -106,15 +106,15 @@ function clipCard(clip) {
   const thumbBtn = el("button", { class: "clip-thumb", type: "button", "aria-label": tx("clip.playNamed", { title }), onclick: open });
   if (clip.thumbnail_url) {
     const gif = isGifUrl(clip.thumbnail_url);
-    // Už načtený náhled použijeme znovu (stejný <img>). Při přepnutí filtru
-    // se karty skládají znovu a nový <img> by na chvíli problikl prázdný.
+    // We reuse an already loaded thumbnail (the same <img>). When a filter changes
+    // the cards are built again and a new <img> would flash empty for a moment.
     const reused = clip._thumbImg?._url === clip.thumbnail_url && !clip._thumbImg._failed ? clip._thumbImg : null;
-    // GIF: napřed jen první snímek, animace až po najetí (gif-thumb.js)
+    // GIF: first only the first frame, animation on hover (gif-thumb.js)
     const img = reused || el("img", gif ? { alt: "", decoding: "async" } : { src: clip.thumbnail_url, alt: "", loading: "lazy", decoding: "async" });
     img._url = clip.thumbnail_url;
     clip._thumbImg = img;
     if (gif) setupGifThumb(img, clip.thumbnail_url, thumbBtn);
-    // Chyba se hlídá na aktuální kartě (img._thumbBtn), i když je <img> převzatý ze starší.
+    // The error is watched on the current card (img._thumbBtn), even when the <img> is taken from an older one.
     img._thumbBtn = thumbBtn;
     if (!reused) {
       img.addEventListener("error", () => {
@@ -133,7 +133,7 @@ function clipCard(clip) {
   if (clip.can_be_public === false) {
     thumbBtn.append(el("span", { class: "badge badge-private" }, [icon("lock", "icon-sm"), tx("vis.private")]));
   }
-  const povBadge = mpCardBadge(clip); // multi-POV: „3 POV“ (multipov.js)
+  const povBadge = mpCardBadge(clip); // multi-POV: "3 POV" (multipov.js)
   if (povBadge) thumbBtn.append(povBadge);
 
   const meta = el("div", { class: "clip-meta" }, [
@@ -257,7 +257,7 @@ async function loadClips(reset = false) {
       renderState("error", err.message);
       $("load-more-wrap").hidden = true;
     } else {
-      state.autoLoadPaused = true; // bez nekonečného opakování – dál jen tlačítkem
+      state.autoLoadPaused = true; // don't retry forever, from here only with the button
       toast(tx("latest.moreFailed", { msg: err.message }), "error");
     }
   } finally {
@@ -270,7 +270,7 @@ async function loadClips(reset = false) {
   }
 }
 
-// ---- Sdílení ------------------------------------------------------------
+// ---- Sharing ------------------------------------------------------------
 async function getShareUrl(clip) {
   if (clip._shareUrl) return clip._shareUrl;
   const data = await api("/api/clip/share", { method: "POST", body: JSON.stringify({ public_id: clip.public_id }) });
@@ -285,8 +285,8 @@ function announce(text) {
   requestAnimationFrame(() => { live.textContent = text; });
 }
 
-// Potvrzení „Zkopírováno“ přímo na tlačítku (místo toastu). Přehraje se hned
-// po kliknutí; kdyby kopírování selhalo, unflash() tlačítko vrátí a zatřese jím.
+// "Copied" confirmation right on the button (instead of a toast). Plays right after
+// the click; if copying fails, unflash() puts the button back and shakes it.
 function flashCopied(btn) {
   announce(tx("share.copied"));
   if (!btn || !btn.isConnected) { toast(tx("share.copied")); return; }
@@ -298,7 +298,7 @@ function flashCopied(btn) {
   btn.replaceChildren(check, ...(iconOnly ? [] : [tx("share.copiedShort")]));
   if (iconOnly) { btn.setAttribute("aria-label", tx("share.copied")); btn.title = tx("share.copied"); }
   btn.classList.remove("is-copied");
-  void btn.offsetWidth; // restart animace při opakovaném kliknutí
+  void btn.offsetWidth; // restart the animation when clicked repeatedly
   btn.classList.add("is-copied");
   celebrate(btn);
   btn._flashT = setTimeout(() => unflash(btn), 1800);
@@ -323,7 +323,7 @@ function unflash(btn, failed = false) {
   }
 }
 
-// Malá „oslava“: z tlačítka vyletí tečky v barvách značky.
+// Small "celebration": dots in the brand colors fly out of the button.
 function celebrate(btn) {
   if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
   const r = btn.getBoundingClientRect();
@@ -348,9 +348,9 @@ function celebrate(btn) {
   setTimeout(() => burst.remove(), 1000);
 }
 
-// Zápis do schránky; text může ještě čekat na server. ClipboardItem s Promise
-// zápis „zamluví“ hned při kliknutí – Safari by jinak po čekání na síť
-// kopírování odmítl. Kde to nejde, zapíše se text až po jeho získání.
+// Writing to the clipboard; the text can still be waiting for the server. ClipboardItem with a Promise
+// "reserves" the write right on the click. Safari would otherwise refuse to copy after
+// waiting for the network. Where that doesn't work, the text is written once we have it.
 async function writeClipboard(textOrPromise) {
   const textP = Promise.resolve(textOrPromise);
   if (window.ClipboardItem && navigator.clipboard?.write) {
@@ -359,12 +359,12 @@ async function writeClipboard(textOrPromise) {
       blob.catch(() => {});
       await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
       return;
-    } catch { /* zkusíme obyčejný zápis textu */ }
+    } catch { /* we'll try a normal text write */ }
   }
   await navigator.clipboard.writeText(await textP);
 }
 
-// Kopírování odkazu: odezva na tlačítku hned, odkaz se dotáhne na pozadí.
+// Copying a link: feedback on the button right away, the link is loaded in the background.
 async function copyShareLink(clip, btn, fallbackField) {
   if (btn._copying) return;
   btn._copying = true;
@@ -374,7 +374,7 @@ async function copyShareLink(clip, btn, fallbackField) {
   try {
     await writeClipboard(urlP);
     return;
-  } catch { /* níže rozlišíme, co selhalo */ } finally {
+  } catch { /* below we tell apart what failed */ } finally {
     btn._copying = false;
   }
   let url;
@@ -386,7 +386,7 @@ async function copyShareLink(clip, btn, fallbackField) {
     return;
   }
   unflash(btn, true);
-  // Clipboard API selhalo → nabídneme ruční zkopírování.
+  // The Clipboard API failed -> we offer copying by hand.
   if (fallbackField) {
     fallbackField.input.value = url;
     fallbackField.wrap.hidden = false;

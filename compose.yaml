@@ -1,4 +1,4 @@
-# Clipshare – production stack. Guide: docs/DEPLOYMENT.md
+# Clipshare production stack. Guide: docs/DEPLOYMENT.md
 # Settings come from .env next to this file (created by ./setup.sh).
 #
 # The website is not part of this stack: it is hosted on Cloudflare (see the guide).

@@ -1,10 +1,10 @@
-// Clipshare SPA – clip-index.js
-// Počty klipů (facets), stránkované seznamy klipů a propisování změn klipů.
-// Soubory se načítají v pevném pořadí (viz spa.html) a sdílejí jeden globální obor.
+// Clipshare SPA: clip-index.js
+// Clip counts (facets), paged clip lists and passing clip changes around.
+// Files load in a fixed order (see spa.html) and share one global scope.
 "use strict";
 
 // ========================================================================
-// Počty klipů u tagů a autorů (megasearch facets, bez stahování klipů)
+// Clip counts for tags and authors (megasearch facets, without downloading clips)
 // ========================================================================
 const clipCounts = { tags: null, owners: null, loading: false, error: null, promise: null, listeners: new Set() };
 
@@ -27,7 +27,7 @@ function loadClipCounts(force = false) {
   return clipCounts.promise;
 }
 
-// Odhlášení: zahodit počty i načtené seznamy.
+// Logout: throw away the counts and the loaded lists.
 function resetClipData() {
   invalidateClipCounts();
   for (const f of clipFeeds) { f.clips = []; f.stale = true; }
@@ -38,16 +38,16 @@ function invalidateClipCounts() {
   clipCounts.owners = null;
 }
 
-// Počty: Map(tag id → n) / Map(discord uid → n). Prázdné, dokud se nenačtou.
+// Counts: Map(tag id -> n) / Map(discord uid -> n). Empty until they load.
 function tagCounts() { return clipCounts.tags || new Map(); }
 function ownerCounts() { return clipCounts.owners || new Map(); }
 
 // ========================================================================
-// Stránkovaný seznam klipů z megasearch (Moje klipy, profil člena, tag)
+// Paged clip list from megasearch (My clips, member profile, tag)
 // ========================================================================
-// params() vrátí URLSearchParams filtru; scope() identitu stránky (jiný člověk /
-// tag = kostra místo ztlumených starých výsledků); renderEmpty(f) uzly prázdného
-// stavu; onUpdate(f) po každé změně (podtitulky, počty).
+// params() returns the filter's URLSearchParams; scope() the identity of the page (another
+// person / tag = skeleton instead of dimmed old results); renderEmpty(f) nodes of the empty
+// state; onUpdate(f) after every change (subtitles, counts).
 const FEED_PAGE = 24;
 const clipFeeds = [];
 
@@ -126,7 +126,7 @@ function createClipFeed({ box, params, scope = () => "", renderEmpty, onUpdate }
         el("button", { class: "btn btn-secondary", type: "button", onclick: () => load(true) }, [icon("refresh", "icon-sm"), tx("common.retry")]),
       ]));
     } else if (!f.loaded) {
-      // Nový filtr na stejné stránce: staré výsledky zůstanou ztlumené, jinak kostra.
+      // New filter on the same page: old results stay dimmed, otherwise a skeleton.
       const grid = content.querySelector(".grid:not(.is-skeleton)");
       if (grid) grid.classList.add("is-stale");
       else content.replaceChildren(el("div", { class: "grid is-skeleton" }, Array.from({ length: 8 }, skeletonCard)));
@@ -143,9 +143,9 @@ function createClipFeed({ box, params, scope = () => "", renderEmpty, onUpdate }
   }
   new IntersectionObserver(autoLoad, { rootMargin: "600px 0px" }).observe(more);
 
-  // Zobrazit: načíst, když se změnil filtr (nebo jsou data zastaralá), jinak překreslit.
+  // Show: load when the filter changed (or the data is outdated), otherwise redraw.
   f.ensure = () => { if (f.stale || baseParams().toString() !== f.key) load(true); else render(); };
-  // Psaní do hledání: krátká pauza před dotazem.
+  // Typing in the search: short pause before the request.
   f.schedule = () => { clearTimeout(f.timer); f.timer = setTimeout(f.ensure, 250); };
   f.render = () => render();
   f.reload = () => load(true);
@@ -154,7 +154,7 @@ function createClipFeed({ box, params, scope = () => "", renderEmpty, onUpdate }
 }
 
 // ========================================================================
-// Změny klipů – propsání do všech seznamů
+// Clip changes, passed to all lists
 // ========================================================================
 function isOwner(clip) {
   const owner = clip?.owner_discord_uid ?? clip?.owner?.discord_uid;
@@ -170,8 +170,8 @@ function rerenderCard(c) {
   if (c._card?.isConnected) c._card.replaceWith(clipCard(c));
 }
 
-// fn(clip) vrátí true, když klip změnila → překreslí se jeho karta.
-// Všechny seznamy klipů v paměti (hlavní feed, hledání, stránkované seznamy).
+// fn(clip) returns true when it changed the clip -> its card gets redrawn.
+// All clip lists in memory (main feed, search, paged lists).
 function clipLists() { return [state.clips, searchPage.clips, ...clipFeeds.map((f) => f.clips)]; }
 
 function forEachClip(fn) {
@@ -208,10 +208,10 @@ function removeClipEverywhere(id) {
   renderIndexPages();
 }
 
-// Po uploadu: seznamy i počty u tagů a lidí jsou zastaralé.
+// After an upload: the lists and the counts for tags and people are outdated.
 function onClipsChanged() {
   invalidateClipCounts();
-  searchPage.lastKey = null; // příští vstup na Hledání načte výsledky znovu
+  searchPage.lastKey = null; // the next visit to Search loads the results again
   for (const f of clipFeeds) f.stale = true;
   if (state.route?.page === "latest") loadClips(true);
   else state.latestStale = true;

@@ -1,26 +1,26 @@
 """
-Auto-tagging: navrhne tagy pro klip podle reportů z Discord bota.
+Auto-tagging: suggests tags for a clip based on reports from the Discord bot.
 
 Endpoint:
   POST /api/autotag
-  vstup:  {"discord_uid": "<autor klipu>",
+  input:  {"discord_uid": "<clip author>",
            "start": "2026-11-27T18:24:00Z", "end": "2026-11-27T18:25:00Z"}
-  výstup: {"tags": [{"id", "label", "category", "text_color", "background_color"}, …]}
+  output: {"tags": [{"id", "label", "category", "text_color", "background_color"}, ...]}
 
-Na klip nic neukládá: frontend vrácené tagy jen předvyplní, jako by je tam
-dal autor sám. Chybějící tagy ale vytvoří a propojí hned (ušetří to práci,
-i kdyby je autor nakonec nepoužil).
+It doesn't save anything to the clip: the frontend only prefills the returned tags,
+as if the author put them there. Missing tags do get created and linked right away
+though (saves work, even if the author doesn't use them in the end).
 
-Postup (každý krok je jedna funkce níž):
-  1. load_reports       reporty v rozsahu + poslední report před ním
-  2. build_segments     úseky: každý report platí do dalšího
-  3. find_author_game   hra, kterou autor hrál nejdéle
-  4. find_people        kdo byl s autorem ve stejném kanálu
-  5. pick_people        koho z nich tagovat
-  6. resolve_tag        najít / propojit / vytvořit tag
+Steps (each one is a function below):
+  1. load_reports       reports in the range + the last report before it
+  2. build_segments     segments: each report is valid until the next one
+  3. find_author_game   the game the author played the longest
+  4. find_people        who was in the same channel as the author
+  5. pick_people        which of them to tag
+  6. resolve_tag        find / link / create the tag
 
-Když nic nenajde (bot neběžel, rozsah je starší než 5 dní, autor nebyl
-ve voicu), vrátí prázdný seznam.
+When it finds nothing (the bot wasn't running, the range is older than 5 days,
+the author wasn't in voice), it returns an empty list.
 """
 
 from datetime import datetime, timedelta
@@ -34,26 +34,26 @@ from bot import is_discord_id
 
 bp = Blueprint("autotag", __name__)
 
-# Jak starý smí být poslední report před začátkem klipu, aby ještě platil.
-# Bot posílá stav nejpozději každých 5 minut, +1 minuta rezerva na zpoždění.
-# Starší report znamená, že bot neběžel, a takovému stavu nevěříme.
+# How old the last report before the clip can be to still count.
+# The bot sends its state at least every 5 minutes, +1 minute in case of a delay.
+# An older report means the bot wasn't running, so we don't trust it.
 LOOKBACK = timedelta(minutes=6)
 
-# Pojistka: nejdelší povolený rozsah. Klipy jsou krátké; delší rozsah by
-# zbytečně načítal tisíce reportů.
+# Safety limit: the longest allowed range. Clips are short, a longer range
+# would just load thousands of reports for nothing.
 MAX_RANGE = timedelta(hours=1)
 
 TAG_LABEL_MAX = 32
 
 
 # ==============================================================================
-# Pomocné funkce
+# Helper functions
 # ==============================================================================
 def parse_time(value):
-    """Převede text "2026-11-27T18:25:00Z" na datum a čas, nebo vrátí None.
+    """Turns the text "2026-11-27T18:25:00Z" into a datetime, or returns None.
 
-    Čas musí obsahovat časové pásmo (Z = UTC, nebo +01:00), jinak by nebylo
-    jasné, kterou hodinu frontend myslí.
+    The time has to include a timezone (Z = UTC, or +01:00), otherwise we wouldn't
+    know which hour the frontend means.
     """
     if not isinstance(value, str):
         return None
@@ -67,7 +67,7 @@ def parse_time(value):
 
 
 def find_user(users, discord_uid):
-    """Najde člověka v reportu podle Discord ID, nebo vrátí None (není ve voicu)."""
+    """Finds a person in the report by Discord ID, or returns None (not in voice)."""
     for user in users:
         if user["discord_uid"] == discord_uid:
             return user
@@ -75,14 +75,14 @@ def find_user(users, discord_uid):
 
 
 def same_game(a, b):
-    """Je to stejná hra? Podle ID, nebo podle názvu (Discord ID někdy nepošle)."""
+    """Is it the same game? By ID, or by name (Discord sometimes doesn't send the ID)."""
     if a["id"] and b["id"]:
         return a["id"] == b["id"]
     return a["name"].lower() == b["name"].lower()
 
 
 def is_ignored_game(game):
-    """Je hra v config.AUTOTAG_IGNORED_GAMES? Shoda podle ID nebo názvu."""
+    """Is the game in config.AUTOTAG_IGNORED_GAMES? Matches by ID or name."""
     for ignored in config.AUTOTAG_IGNORED_GAMES:
         if ignored.get("id") and ignored["id"] == game["id"]:
             return True
@@ -92,13 +92,13 @@ def is_ignored_game(game):
 
 
 # ==============================================================================
-# 1.–2. Reporty a úseky
+# 1.-2. Reports and segments
 # ==============================================================================
 def load_reports(start, end):
-    """Reporty v rozsahu klipu + poslední report před ním (nejvýš LOOKBACK starý).
+    """Reports in the clip's range + the last report before it (at most LOOKBACK old).
 
-    Ten před klipem je potřeba, aby bylo jasné, kdo byl ve voicu hned od
-    začátku klipu (report platí, dokud nepřijde další).
+    We need the one before the clip to know who was in voice right from
+    the start of the clip (a report is valid until the next one comes).
     """
     with config.pool.connection() as c:
         return c.execute("""
@@ -114,12 +114,12 @@ def load_reports(start, end):
 
 
 def build_segments(reports, start, end):
-    """Rozdělí klip na úseky: [(délka v sekundách, lidé ve voicu), …].
+    """Splits the clip into segments: [(length in seconds, people in voice), ...].
 
-    Každý report platí od svého času (nejdřív od začátku klipu) do dalšího
-    reportu (nejdéle do konce klipu). Příklad pro klip 18:24:00–18:25:00:
-        report 18:20:00 → úsek 18:24:00–18:24:30 (30 s)
-        report 18:24:30 → úsek 18:24:30–18:25:00 (30 s)
+    Each report is valid from its own time (at the earliest from the clip start) until
+    the next report (at the latest until the clip end). Example for a clip 18:24:00-18:25:00:
+        report 18:20:00 -> segment 18:24:00-18:24:30 (30 s)
+        report 18:24:30 -> segment 18:24:30-18:25:00 (30 s)
     """
     segments = []
     for i, report in enumerate(reports):
@@ -135,15 +135,15 @@ def build_segments(reports, start, end):
 
 
 # ==============================================================================
-# 3. Hra autora
+# 3. Author's game
 # ==============================================================================
 def find_author_game(segments, author_uid):
-    """Hra, kterou autor hrál nejdéle (kromě ignorovaných), nebo None.
+    """The game the author played the longest (except ignored ones), or None.
 
-    Při shodě vyhraje ta hraná později. Úseky, kdy autor nebyl ve voicu,
-    se nepočítají (bot o nich nic neví).
+    On a tie the one played later wins. Segments where the author wasn't in voice
+    don't count (the bot knows nothing about them).
     """
-    played = []  # [{"game": hra, "seconds": jak dlouho, "last": poslední úsek}]
+    played = []  # [{"game": game, "seconds": how long, "last": last segment}]
 
     for index, (seconds, users) in enumerate(segments):
         author = find_user(users, author_uid)
@@ -167,15 +167,15 @@ def find_author_game(segments, author_uid):
 
 
 # ==============================================================================
-# 4.–5. Lidé
+# 4.-5. People
 # ==============================================================================
 def find_people(segments, author_uid):
-    """Kdo byl s autorem ve stejném kanálu (v kterémkoliv úseku), včetně autora.
+    """Who was in the same channel as the author (in any segment), including the author.
 
-    Vrací {discord_uid: {"games": [hry], "mic_on": True/False}}.
-    Kanál se porovnává v každém úseku zvlášť: když autor během klipu přejde
-    do jiného kanálu, počítají se lidé z obou. Úseky, kdy autor nebyl
-    ve voicu, se přeskočí (nikdo v nich nebyl „s ním“).
+    Returns {discord_uid: {"games": [games], "mic_on": True/False}}.
+    The channel is compared in each segment separately: when the author moves to
+    another channel during the clip, people from both count. Segments where the author
+    wasn't in voice are skipped (nobody was "with them" there).
     """
     people = {}
 
@@ -196,11 +196,11 @@ def find_people(segments, author_uid):
 
 
 def pick_people(people, author_uid, game):
-    """Koho z lidí s autorem tagovat (autor první).
+    """Which of the people with the author to tag (author first).
 
-    - autor hrál hru: ty, kdo tu hru kdykoliv hráli
-    - autor nehrál nic: ty, kdo aspoň chvíli měli zapnutý mikrofon
-    - autor vždy (pokud byl ve voicu)
+    - the author played a game: those who played that game at any point
+    - the author played nothing: those who had their mic on at least for a while
+    - the author always (if they were in voice)
     """
     chosen = []
     for uid, person in people.items():
@@ -215,13 +215,13 @@ def pick_people(people, author_uid, game):
 
 
 # ==============================================================================
-# 6. Tagy
+# 6. Tags
 # ==============================================================================
 TAG_COLUMNS = "t.id, t.label, t.category, t.text_color, t.background_color"
 
 
 def find_linked_tag(c, links):
-    """Tag propojený s některou z věcí v links [(kind, external_id)], nebo None."""
+    """Tag linked to one of the things in links [(kind, external_id)], or None."""
     for kind, external_id in links:
         tag = c.execute(f"""
             SELECT {TAG_COLUMNS}
@@ -234,7 +234,7 @@ def find_linked_tag(c, links):
 
 
 def find_tag_by_label(c, label):
-    """Tag se stejným názvem (bez ohledu na velikost písmen), nebo None."""
+    """Tag with the same name (case doesn't matter), or None."""
     return c.execute(
         f"SELECT {TAG_COLUMNS} FROM tags t WHERE lower(t.label) = lower(%s)",
         (label,),
@@ -242,7 +242,7 @@ def find_tag_by_label(c, label):
 
 
 def belongs_to_someone_else(c, tag, links):
-    """Má tag už propojení, kterého smí mít jen jedno (člověka)?"""
+    """Does the tag already have a link of the kind it can only have one of (a person)?"""
     for kind, _ in links:
         if not config.TAG_LINK_KINDS[kind]["one_per_tag"]:
             continue
@@ -256,7 +256,7 @@ def belongs_to_someone_else(c, tag, links):
 
 
 def create_tag(c, category, label):
-    """Vytvoří nový tag v barvách kategorie (config.AUTOTAG_TAG_COLORS)."""
+    """Creates a new tag in the colors of its category (config.AUTOTAG_TAG_COLORS)."""
     colors = config.AUTOTAG_TAG_COLORS[category]
     return c.execute("""
         INSERT INTO tags (label, category, text_color, background_color)
@@ -266,7 +266,7 @@ def create_tag(c, category, label):
 
 
 def link_tag(c, tag, links):
-    """Propojí tag s věcmi v links (co už propojené je, přeskočí)."""
+    """Links the tag to the things in links (skips what is already linked)."""
     for kind, external_id in links:
         c.execute("""
             INSERT INTO tag_links (tag_id, kind, external_id)
@@ -276,14 +276,14 @@ def link_tag(c, tag, links):
 
 
 def resolve_tag(c, category, label, links):
-    """Vrátí id tagu pro hru / člověka, nebo None (pak se tiše přeskočí).
+    """Returns the tag id for a game / person, or None (then it's silently skipped).
 
-    1. Tag propojený s tou věcí → použít.
-    2. Tag se stejným názvem ve stejné kategorii, který nepatří nikomu
-       jinému → propojit a použít.
-    3. Žádný tag s tím názvem → vytvořit a propojit.
-    Přeskočí se: neznámé jméno (člověk už není na serveru), stejný název
-    v jiné kategorii, stejnojmenný tag jiného člověka.
+    1. A tag linked to that thing -> use it.
+    2. A tag with the same name in the same category that doesn't belong to
+       anyone else -> link it and use it.
+    3. No tag with that name -> create it and link it.
+    Skipped: unknown name (the person is no longer on the server), the same name
+    in another category, another person's tag with the same name.
     """
     tag = find_linked_tag(c, links)
     if tag:
@@ -295,7 +295,7 @@ def resolve_tag(c, category, label, links):
 
     tag = find_tag_by_label(c, label)
     if tag is None:
-        tag = create_tag(c, category, label) # VYTVARENI TAGU
+        tag = create_tag(c, category, label) # CREATING THE TAG
     elif tag["category"] != category or belongs_to_someone_else(c, tag, links):
         return None
 
@@ -304,7 +304,7 @@ def resolve_tag(c, category, label, links):
 
 
 def wanted_tags(c, game, people):
-    """Seznam tagů k vyřešení: [(kategorie, název, propojení), …], hra první."""
+    """List of tags to resolve: [(category, name, links), ...], game first."""
     wanted = []
 
     if game is not None:
@@ -313,7 +313,7 @@ def wanted_tags(c, game, people):
             links.insert(0, ("game", game["id"]))
         wanted.append(("games", game["name"], links))
 
-    # Jména lidí bereme ze seznamu členů serveru (posílá ho bot).
+    # People's names come from the server member list (the bot sends it).
     rows = c.execute(
         "SELECT discord_uid, nickname FROM discord_members WHERE discord_uid = ANY(%s)",
         (people,),
@@ -331,12 +331,12 @@ def wanted_tags(c, game, people):
 @bp.route("/api/autotag", methods=["POST"])
 @login_required
 def autotag():
-    """Navrhne tagy pro klip: hru autora a lidi, kteří s ním byli ve voicu."""
+    """Suggests tags for a clip: the author's game and the people who were in voice with them."""
     data = request.get_json(silent=True) or {}
     author_uid = data.get("discord_uid")
     start = parse_time(data.get("start"))
     end = parse_time(data.get("end"))
-    # 1. Kontrola vstupu (chyby jako kódy, frontend je přeloží)
+    # 1. Check the input (errors as codes, the frontend translates them)
     if not is_discord_id(author_uid):
         return jsonify({"error": "invalid_discord_uid"}), 400
     if start is None or end is None:
@@ -344,13 +344,13 @@ def autotag():
     if not start < end <= start + MAX_RANGE:
         return jsonify({"error": "invalid_range"}), 400
     
-    # 2. Výpočet: hra a lidé
+    # 2. Work out the game and people
     segments = build_segments(load_reports(start, end), start, end)
     game = find_author_game(segments, author_uid)
     people = pick_people(find_people(segments, author_uid), author_uid, game)
 
-    # 3. Tagy. Každý tag má vlastní transakci: když se jeden nepovede
-    #    (třeba ho ve stejnou chvíli vytvořil někdo jiný), ostatní se uloží.
+    # 3. Tags. Each tag has its own transaction: when one fails
+    #    (for example someone else created it at the same moment), the others still get saved.
     tags = []
     try:
         with config.pool.connection() as c:

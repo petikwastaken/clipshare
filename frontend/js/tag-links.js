@@ -1,17 +1,17 @@
-// Clipshare SPA – tag-links.js
-// Propojení tagu s Discordem v dialogu tagu (sekce „Propojení s Discordem“).
-//   members tag → jeden člen Discord serveru (seznam posílá bot backendu)
-//   games tag   → jedna nebo víc her ze seznamu her Discordu
-// Podle propojení auto-tagging pozná, komu nebo jaké hře tag patří.
-// Změny se uloží až s tagem (applyTagLinks po uložení tagu).
-// Soubory se načítají v pevném pořadí (viz spa.html) a sdílejí jeden globální obor.
+// Clipshare SPA: tag-links.js
+// Linking a tag with Discord in the tag dialog (the "Link with Discord" section).
+//   members tag -> one member of the Discord server (the bot sends the list to the backend)
+//   games tag   -> one or more games from Discord's game list
+// Auto-tagging uses the link to know which person or game the tag belongs to.
+// Changes are only saved with the tag (applyTagLinks after the tag is saved).
+// Files load in a fixed order (see spa.html) and share one global scope.
 "use strict";
 
 const LINK_RESULTS_MAX = 30;
 const LINKABLE_CATEGORIES = ["members", "games"];
 
-// Seznam her Discordu (~25 000 her) stahujeme jen jednou za načtení stránky
-// a jen když je opravdu potřeba (otevřený games tag). Adresa je v config.js.
+// We only download Discord's game list (~25 000 games) once per page load
+// and only when it's really needed (a games tag is open). The address is in config.js.
 let discordGamesPromise = null;
 
 function loadDiscordGames() {
@@ -27,18 +27,18 @@ function loadDiscordGames() {
           id: g.id,
           name: g.name,
           iconHash: typeof g.icon_hash === "string" ? g.icon_hash : null,
-          // Hledá se v názvu i v alternativních názvech („CS2“, „LoL“…).
+          // Searches the name and the alternative names ("CS2", "LoL"...).
           folded: [g.name, ...(Array.isArray(g.aliases) ? g.aliases : [])].map(fold),
         })))
       .catch((err) => {
-        discordGamesPromise = null; // příště to zkusíme znovu
+        discordGamesPromise = null; // we'll try again next time
         throw err;
       });
   }
   return discordGamesPromise;
 }
 
-// Ikona hry z CDN Discordu (nebo null, když ji hra nemá).
+// Game icon from Discord's CDN (or null when the game has none).
 function gameIconUrl(game) {
   return game?.iconHash ? `https://cdn.discordapp.com/app-icons/${game.id}/${game.iconHash}.png?size=64` : null;
 }
@@ -47,13 +47,13 @@ function gameIconNode(game, size = "") {
   return avatarNode({ avatar_url: gameIconUrl(game), global_name: game.name }, `avatar avatar-game${size ? ` avatar-${size}` : ""}`);
 }
 
-// Kterému tagu (kromě `exceptTagId`) patří propojení kind + externalId?
+// Which tag (except `exceptTagId`) does the link kind + externalId belong to?
 function linkOwner(kind, externalId, exceptTagId) {
   return (tagStore.all || []).find((t) => t.id !== exceptTagId
     && (t.links || []).some((l) => l.kind === kind && l.external_id === externalId)) || null;
 }
 
-// Hledání: nejdřív to, co hledaným textem začíná, pak to, co ho obsahuje.
+// Search: first what starts with the searched text, then what contains it.
 function searchByName(items, query, getNames) {
   const q = fold(query.trim());
   if (!q) return [];
@@ -69,15 +69,15 @@ function searchByName(items, query, getNames) {
 }
 
 // ========================================================================
-// Vyhledávací pole se seznamem výsledků (combobox)
+// Search input with a result list (combobox)
 // ========================================================================
-// search(query) vrací položky:
+// search(query) returns items:
 //   { key, lead, label, sub, badge, plain, onPick }
-//   lead  = obrázek vlevo (profilovka / ikona hry)
-//   sub   = šedý text pod názvem (@username)
-//   badge = upozornění vpravo (např. „u tagu Petík“)
-//   plain = vedlejší volba (např. „Přidat jen podle názvu“)
-// Šipky nahoru/dolů vybírají, Enter potvrdí, Esc smaže hledaný text.
+//   lead  = picture on the left (avatar / game icon)
+//   sub   = gray text below the name (@username)
+//   badge = notice on the right (e.g. "on tag Petík")
+//   plain = secondary option (e.g. "Add by name only")
+// Up/down arrows select, Enter confirms, Esc clears the searched text.
 function createLinkSearch({ placeholder, search, emptyText }) {
   const listId = `link-list-${Math.random().toString(36).slice(2, 8)}`;
   const input = el("input", {
@@ -121,7 +121,7 @@ function createLinkSearch({ placeholder, search, emptyText }) {
     list.replaceChildren(...items.map((item, i) => el("div", {
       class: `link-option${item.plain ? " is-plain" : ""}`, id: `${listId}-${i}`,
       role: "option", "aria-selected": String(i === 0),
-      onmousedown: (e) => e.preventDefault(), // fokus zůstane v poli
+      onmousedown: (e) => e.preventDefault(), // the focus stays in the input
       onclick: () => item.onPick(),
       onmousemove: () => { if (active !== i) setActive(i); },
     }, [
@@ -133,7 +133,7 @@ function createLinkSearch({ placeholder, search, emptyText }) {
       item.badge ? el("span", { class: "link-option-badge", text: item.badge }) : null,
     ])));
     setActive(0);
-    // Tělo dialogu roluje: výsledky posunout do zorného pole, ať nejsou schované pod okrajem.
+    // The dialog body scrolls: move the results into view so they aren't hidden below the edge.
     if (document.activeElement === input) node.scrollIntoView({ block: "nearest" });
   }
 
@@ -142,10 +142,10 @@ function createLinkSearch({ placeholder, search, emptyText }) {
     if (e.key === "ArrowDown") { e.preventDefault(); setActive(active + 1); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setActive(active - 1); }
     else if (e.key === "Enter") {
-      e.preventDefault(); // neodeslat formulář tagu
+      e.preventDefault(); // don't submit the tag form
       items[active]?.onPick();
     } else if (e.key === "Escape" && input.value) {
-      e.preventDefault(); // nezavírat dialog, jen smazat hledání
+      e.preventDefault(); // don't close the dialog, just clear the search
       e.stopPropagation();
       input.value = "";
       refresh();
@@ -157,26 +157,26 @@ function createLinkSearch({ placeholder, search, emptyText }) {
 }
 
 // ========================================================================
-// Editor propojení (vloží se do dialogu tagu)
+// Link editor (gets inserted into the tag dialog)
 // ========================================================================
 function createTagLinksEditor(tag, category) {
   const tagId = tag?.id ?? null;
   const original = tag?.links || [];
 
-  // Požadovaný stav (co se uloží):
-  //   person: Discord ID člena, nebo null
-  //   games:  [{ id, name, iconHash }] (id je null u hry přidané jen podle názvu)
+  // Wanted state (what will be saved):
+  //   person: Discord ID of a member, or null
+  //   games:  [{ id, name, iconHash }] (id is null for a game added only by name)
   const originalUser = original.find((l) => l.kind === "user") || null;
   const st = {
     category,
     person: originalUser?.external_id || null,
-    games: null,          // vyplní se při prvním zobrazení her (potřebuje názvy)
-    members: null,        // seznam členů od backendu
+    games: null,          // filled in when games are shown for the first time (needs the names)
+    members: null,        // member list from the backend
     membersError: null,
-    gamesList: null,      // seznam her Discordu
+    gamesList: null,      // Discord's game list
     gamesError: false,
-    wantOpen: original.length > 0, // otevřenost si pamatujeme i přes přepnutí kategorie
-    reveal: false,        // po rozkliknutí sekce posunout dialog k vyhledávání
+    wantOpen: original.length > 0, // we remember if it's open even when the category changes
+    reveal: false,        // after opening the section scroll the dialog to the search
   };
 
   const summaryHint = el("span", { class: "hint" });
@@ -187,7 +187,7 @@ function createTagLinksEditor(tag, category) {
   ]);
   const linkable = () => LINKABLE_CATEGORIES.includes(st.category);
 
-  // ---- Lidé ----
+  // ---- People ----
   async function ensureMembers() {
     if (st.members || st.membersError) return;
     try {
@@ -222,11 +222,11 @@ function createTagLinksEditor(tag, category) {
   function memberItems(q) {
     let found;
     if (/^\d{15,20}$/.test(q)) {
-      // Vložené Discord ID: musí patřit někomu na serveru.
+      // Pasted Discord ID: has to belong to someone on the server.
       const m = memberById(q);
       found = m ? [m] : [];
     } else if (!q) {
-      found = st.members; // bez hledání ukážeme všechny (seznam je malý)
+      found = st.members; // without a search we show everyone (the list is small)
     } else {
       found = searchByName(st.members, q, (m) => [fold(m.nickname), fold(m.username)]);
     }
@@ -258,7 +258,7 @@ function createTagLinksEditor(tag, category) {
     return [hint, search.node];
   }
 
-  // ---- Hry ----
+  // ---- Games ----
   async function ensureGames() {
     if (st.gamesList || st.gamesError) return;
     try {
@@ -269,8 +269,8 @@ function createTagLinksEditor(tag, category) {
     render();
   }
 
-  // Z propojení tagu sestaví seznam her: ID + název ze seznamu Discordu,
-  // názvy bez ID zvlášť. Propojení 'game' a 'game_name' téže hry se spojí.
+  // Builds a list of games from the tag's links: ID + name from Discord's list,
+  // names without an ID separately. 'game' and 'game_name' links of the same game are merged.
   function gamesFromLinks() {
     const games = [];
     const names = new Set(original.filter((l) => l.kind === "game_name").map((l) => l.external_id));
@@ -309,7 +309,7 @@ function createTagLinksEditor(tag, category) {
         onPick: () => addGame({ id: g.id, name: g.name, iconHash: g.iconHash }),
       };
     });
-    // Hra, kterou Discord nezná (nebo seznam nejde načíst): jen podle názvu.
+    // A game Discord doesn't know (or the list can't be loaded): by name only.
     const exact = found.some((g) => g.name.toLowerCase() === q.toLowerCase());
     if (!exact && !isChosen({ id: null, name: q })) {
       items.push({
@@ -360,9 +360,9 @@ function createTagLinksEditor(tag, category) {
     return el("p", { class: "hint link-loading" }, [el("span", { class: "spinner", "aria-hidden": "true" }), text]);
   }
 
-  // ---- Vykreslení ----
-  // Sekce je vidět u všech kategorií, aby dialog neměnil velikost. U událostí
-  // a ostatních je jen neaktivní nadpis s vysvětlením.
+  // ---- Rendering ----
+  // The section is visible for all categories so the dialog doesn't change its size. For events
+  // and others it's just an inactive heading with an explanation.
   function render() {
     node.classList.toggle("is-disabled", !linkable());
     if (!linkable()) {
@@ -387,11 +387,11 @@ function createTagLinksEditor(tag, category) {
     if (st.reveal) revealSearch();
   }
 
-  // Po rozkliknutí sekce posune tělo dialogu tak, aby bylo vidět vyhledávání
-  // i s výsledky, a dá do něj kurzor. Seznam členů/her se může ještě načítat,
-  // proto se to zkusí znovu po načtení (render se zavolá znovu).
+  // After opening the section it scrolls the dialog body so the search is visible
+  // with its results, and puts the cursor in it. The member/game list can still be loading,
+  // so it tries again once loaded (render gets called again).
   function revealSearch() {
-    if (body.querySelector(".link-loading")) return; // počkat na data
+    if (body.querySelector(".link-loading")) return; // wait for the data
     st.reveal = false;
     const input = body.querySelector(".link-search-input");
     requestAnimationFrame(() => {
@@ -404,17 +404,17 @@ function createTagLinksEditor(tag, category) {
     if (!linkable()) { if (node.open) node.open = false; return; }
     if (st.wantOpen === node.open) return;
     st.wantOpen = node.open;
-    st.reveal = node.open; // tělo dialogu má pevnou výšku a roluje
+    st.reveal = node.open; // the dialog body has a fixed height and scrolls
     render();
   });
-  // Neaktivní sekce nejde rozkliknout.
+  // An inactive section can't be opened.
   node.querySelector("summary").addEventListener("click", (e) => { if (!linkable()) e.preventDefault(); });
   render();
 
   return {
     node,
     setCategory(category) { st.category = category; render(); },
-    // Uloží změny propojení u uloženého tagu. Vrátí true, když se něco změnilo.
+    // Saves the link changes of a saved tag. Returns true when something changed.
     async apply(savedTagId) {
       return applyTagLinks(savedTagId, original, st);
     },
@@ -422,11 +422,11 @@ function createTagLinksEditor(tag, category) {
 }
 
 // ========================================================================
-// Uložení propojení (po uložení tagu)
+// Saving the links (after the tag is saved)
 // ========================================================================
-// Pošle jen rozdíl proti původnímu stavu. "force": uživatel u věci, která
-// patří jinému tagu, viděl upozornění „uložením se přesune sem“.
-// Propojení jiné kategorie (po změně kategorie tagu) maže backend sám.
+// Only sends the difference from the original state. "force": for a thing that belongs
+// to another tag the user saw the notice "saving will move it here".
+// Links of another category (after the tag category changes) are deleted by the backend itself.
 async function applyTagLinks(tagId, original, st) {
   const calls = [];
   const link = (kind, externalId) => api("/api/tag/link", {
@@ -434,11 +434,11 @@ async function applyTagLinks(tagId, original, st) {
     body: JSON.stringify({ tag_id: tagId, kind, external_id: externalId, force: true }),
   });
   const unlink = (l) => api(`/api/tag/link?id=${encodeURIComponent(l.id)}`, { method: "DELETE" })
-    .catch((err) => { if (err.status !== 404) throw err; }); // už neexistuje → v pořádku
+    .catch((err) => { if (err.status !== 404) throw err; }); // doesn't exist anymore -> fine
 
   if (st.category === "members") {
     const before = original.find((l) => l.kind === "user") || null;
-    // Nový člověk nahradí předchozího (backend ho odpojí sám).
+    // A new person replaces the previous one (the backend unlinks them itself).
     if (st.person && st.person !== before?.external_id) calls.push(() => link("user", st.person));
     if (!st.person && before) calls.push(() => unlink(before));
   }
@@ -455,13 +455,13 @@ async function applyTagLinks(tagId, original, st) {
         calls.push(() => unlink(l));
       }
     }
-    // U hry ze seznamu Discordu ukládáme ID i název: Discord někdy pošle
-    // stejnou hru bez ID, jen s názvem.
+    // For a game from Discord's list we save both the ID and the name: Discord sometimes sends
+    // the same game without an ID, only with its name.
     for (const id of wantIds) if (!haveIds.has(id)) calls.push(() => link("game", id));
     for (const name of wantNames) if (!haveNames.has(name)) calls.push(() => link("game_name", name));
   }
 
-  // Postupně, ne naráz: odpojení musí proběhnout dřív než nové propojení.
+  // One by one, not all at once: the unlink has to happen before the new link.
   for (const call of calls) await call();
   return calls.length > 0;
 }

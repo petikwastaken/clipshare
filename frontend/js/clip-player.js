@@ -1,10 +1,10 @@
-// Clipshare SPA – clip-player.js
-// Vlastní přehrávač (ořez, celá osa, hlasitost, celá obrazovka) a formát času.
-// Soubory se načítají v pevném pořadí (viz spa.html) a sdílejí jeden globální obor.
+// Clipshare SPA: clip-player.js
+// Custom player (trim, full timeline, volume, fullscreen) and time format.
+// Files load in a fixed order (see spa.html) and share one global scope.
 "use strict";
 
 // ========================================================================
-// Ořez – formát času a vlastní přehrávač
+// Trim: time format and the custom player
 // ========================================================================
 function formatTime(sec, decimals = 1) {
   if (!isFinite(sec)) return "";
@@ -16,7 +16,7 @@ function formatTime(sec, decimals = 1) {
   return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
 }
 
-// Hodiny přehrávače (celé sekundy, zaokrouhlení dolů).
+// Player clock (whole seconds, rounded down).
 function clock(sec) {
   const t = Math.max(0, Math.floor(isFinite(sec) ? sec : 0));
   const h = Math.floor(t / 3600);
@@ -25,27 +25,27 @@ function clock(sec) {
   return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
 }
 
-// Je klip ořezaný? (start > 0 nebo konec před koncem videa)
+// Is the clip trimmed? (start > 0 or the end is before the end of the video)
 function trimInfo(clip) {
   const d = Number(clip?.duration);
   const s = Number(clip?.start_time);
   const e = Number(clip?.end_time);
   if (!isFinite(s) || !isFinite(e) || e <= s) return null;
-  // duration může být v DB už délka ořezu (konec za ní) – pak celou délku neznáme
+  // duration in the DB can already be the trimmed length (end is after it), then we don't know the full length
   const full = d > e + 0.05 || (d > 0 && Math.abs(d - e) <= 0.05) ? d : null;
   if (s < 0.05 && (full == null ? true : e > full - 0.05)) return null;
   return { start: s, end: e, length: e - s, duration: full };
 }
 
 // ------------------------------------------------------------------------
-// createClipPlayer – vlastní přehrávač
-//  • časová osa ukazuje jen ořezaný úsek (start_time–end_time) a přehrávání
-//    se v něm drží,
-//  • tažení za levý/pravý okraj osy (nebo tlačítko) ukáže celou osu; části
-//    mimo ořez jsou tmavší a přehrávání už omezené není,
-//  • editable: na celé ose jsou táhla začátku a konce (ořez v úpravě klipu).
+// createClipPlayer: custom player
+//  • the timeline only shows the trimmed part (start_time to end_time) and playback
+//    stays inside it,
+//  • dragging the left/right edge of the timeline (or the button) shows the full timeline;
+//    the parts outside the trim are darker and playback isn't limited anymore,
+//  • editable: the full timeline has start and end handles (trim in clip editing).
 // ------------------------------------------------------------------------
-// fullscreenTarget: prvek, který jde na celou obrazovku (výchozí je samotný přehrávač).
+// fullscreenTarget: the element that goes fullscreen (the player itself by default).
 function createClipPlayer(root, { editable = false, onTrimChange = null, fullscreenTarget = null } = {}) {
   const VOLUME_KEY = "clipshare.volume";
   const TRIM_MIN_LEN = 0.5;
@@ -80,7 +80,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
   const playBtn = el("button", { class: "cp-btn", type: "button" });
   const timeEl = el("span", { class: "cp-time" });
   const modeBtn = el("button", { class: "cp-chip", type: "button", hidden: true });
-  // Rychlost: čip s hodnotou otevře panel (posuvník + rychlé volby), jako u běžných přehrávačů.
+  // Speed: a chip with the value opens a panel (slider + quick options), like in normal players.
   const PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 2];
   const speedBtn = el("button", {
     class: "cp-chip cp-speed", type: "button", title: tx("cp.speedKeys"),
@@ -98,8 +98,8 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
   const muteBtn = el("button", { class: "cp-btn cp-mute", type: "button" });
   const vol = el("input", { class: "cp-volume", type: "range", min: "0", max: "1", step: "0.05", "aria-label": tx("cp.volume") });
   const fsBtn = el("button", { class: "cp-btn", type: "button" });
-  // Discord Activity: iframe nemá Fullscreen API, tlačítko proto přepíná „pseudo celou obrazovku“
-  // (přehrávač zaplní okno aktivity, třída is-pfs).
+  // Discord Activity: the iframe has no Fullscreen API, so the button toggles a "pseudo fullscreen"
+  // (the player fills the Activity window, class is-pfs).
   const pseudoFs = !!window.CLIPSHARE_ACTIVITY && !document.fullscreenEnabled;
   const canFullscreen = !!(document.fullscreenEnabled || video.webkitEnterFullscreen || pseudoFs);
   fsBtn.hidden = !canFullscreen;
@@ -115,20 +115,20 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
   try {
     const saved = JSON.parse(localStorage.getItem(VOLUME_KEY) || "null");
     if (saved && isFinite(saved.v)) { video.volume = Math.min(1, Math.max(0, saved.v)); video.muted = !!saved.m; }
-  } catch { /* bez uložené hlasitosti */ }
+  } catch { /* no saved volume */ }
 
   const s = { start: 0, end: 0, duration: 0, trimmed: false, mode: "trim", ready: false, autoplay: false, previewing: false, initStart: 0, initEnd: 0 };
   let raf = 0;
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-  // Délka celého videa: ze souboru (metadata); duration z API jen dokud se nenačte.
+  // Length of the whole video: from the file (metadata); duration from the API only until it loads.
   const dur = () => (isFinite(video.duration) && video.duration > 0 ? video.duration : s.duration);
   const limited = () => !editable && s.trimmed && s.mode === "trim";
   const domain = () => (limited() ? [s.start, s.end] : [0, dur()]);
 
-  // Přepnutí ořez ↔ celá osa se animuje plynule: vykreslený rozsah osy se
-  // v JS posouvá k cílovému (všechny prvky osy v jednom snímku spolu, bez CSS
-  // přechodů, které by se při přehrávání restartovaly každý snímek).
-  // Logika (posun, klávesy) používá vždy cílový rozsah domain().
+  // Switching trim <-> full timeline is animated smoothly: the drawn range of the timeline
+  // moves to the target one in JS (all timeline elements together in one frame, without CSS
+  // transitions, which would restart every frame during playback).
+  // The logic (seeking, keys) always uses the target range domain().
   const VIEW_MS = 300;
   let viewAnim = null; // { from: [a, b], t0 }
   function viewDomain() {
@@ -147,7 +147,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
     s.trimmed = !!d && s.end > s.start && (s.start > 0.05 || s.end < d - 0.05);
   }
 
-  // Načtené úseky videa na ose (podle video.buffered), překreslí se jen při změně.
+  // Loaded parts of the video on the timeline (from video.buffered), only redrawn on a change.
   let bufKey = "";
   function bufferedRanges() {
     const out = [];
@@ -158,7 +158,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
   function isBuffered(t) {
     return bufferedRanges().some(([a, b]) => t >= a - 0.05 && t <= b + 0.05);
   }
-  // Zápis atributu jen při změně (každý zbytečný zápis navíc zatěžuje prohlížeč, hlavně Firefox s přístupností).
+  // Only write the attribute on a change (every extra write slows the browser down, mainly Firefox with accessibility on).
   const setAttr = (n, k, v) => { if (n.getAttribute(k) !== v) n.setAttribute(k, v); };
 
   function renderBuffer(va, vb, pct) {
@@ -182,9 +182,9 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
       : el("div", { style: "display:flex;gap:12px;align-items:center" }, [el("span", { class: "spinner", "aria-hidden": "true" }), text]));
   }
 
-  // Obsah tlačítka se mění jen při změně stavu. Překreslení každý snímek by
-  // vyměnilo ikonu pod kurzorem mezi stiskem a puštěním myši → prohlížeč
-  // zahodí „click“ a tlačítko by šlo zmáčknout jen občas.
+  // The button content only changes when the state changes. Redrawing it every frame would
+  // swap the icon under the cursor between mouse down and mouse up -> the browser
+  // throws away the "click" and the button would only work sometimes.
   function setBtn(btn, key, build) {
     if (btn.dataset.key === key) return;
     btn.dataset.key = key;
@@ -199,7 +199,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
     const pct = (x) => (span > 0 ? clamp(((x - va) / span) * 100, 0, 100) : 0);
     const cur = video.currentTime || 0;
     const fullView = !limited();
-    // V režimu ořezu leží tmavé části mimo rozsah osy (šířka 0), při animaci vyjedou.
+    // In trim mode the dark parts are outside the timeline range (width 0), they slide out during the animation.
     const showOut = editable || s.trimmed;
 
     outL.style.width = showOut ? `${pct(s.start)}%` : "0%";
@@ -247,7 +247,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
     modeBtn.hidden = editable || !s.trimmed;
     if (!modeBtn.hidden) {
       modeBtn.setAttribute("aria-pressed", String(fullView));
-      const modeText = fullView ? tx("cp.mode.full") : tx("cp.mode.trim", { len: clock(s.end - s.start) });
+      const modeText = fullView ? tx("cp.mode.full", { len: clock(s.end - s.start) }) : tx("cp.mode.trim", { len: clock(d) });
       setBtn(modeBtn, modeText, () => [icon("scissors", "icon-xs"), modeText]);
       modeBtn.title = fullView
         ? tx("cp.mode.fullTitle", { a: formatTime(s.start), b: formatTime(s.end) })
@@ -266,12 +266,12 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
     }
   }
 
-  // Přepnutí ořez ↔ celá osa (s plynulou animací osy).
+  // Switching trim <-> full timeline (with a smooth timeline animation).
   function setMode(mode) {
     if (s.mode === mode) return;
     const from = viewDomain();
     s.mode = mode;
-    viewAnim = { from, t0: performance.now() }; // krátký vodorovný přesun osy, nechává se i při „omezit pohyb“
+    viewAnim = { from, t0: performance.now() }; // short horizontal move of the timeline, stays on even with "reduce motion"
     if (limited() && (video.currentTime < s.start || video.currentTime > s.end)) video.currentTime = s.start;
     render();
     if (viewAnim && !raf) raf = requestAnimationFrame(tick);
@@ -279,7 +279,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
 
   function enforceLimits() {
     if (limited() && video.currentTime >= s.end) { video.pause(); video.currentTime = s.end; }
-    // Editor: začal-li přehrávání uvnitř ořezu, hraje se jen ořez; z vnějšku se přehraje celý klip.
+    // Editor: if playback started inside the trim, only the trim plays; from outside the whole clip plays.
     if (s.previewing && video.currentTime >= (s.end || dur())) { video.pause(); s.previewing = false; video.currentTime = s.start; }
   }
 
@@ -332,15 +332,15 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
       document.exitFullscreen?.();
     } else if (target.requestFullscreen) {
       target.requestFullscreen().then(() => {
-        // focus do přehrávače: klávesy fungují dál a postranní panel nezůstane vysunutý kvůli focusu
+        // focus into the player: keys keep working and the sidebar doesn't stay open because of focus
         if (!wrap.contains(document.activeElement)) wrap.focus({ preventScroll: true });
-        // na telefonu otočit na šířku, pokud je video na šířku
+        // on a phone rotate to landscape if the video is landscape
         if (matchMedia?.("(pointer: coarse)").matches && video.videoWidth > video.videoHeight) {
           screen.orientation?.lock?.("landscape").catch(() => {});
         }
       }).catch(() => {});
     } else {
-      video.webkitEnterFullscreen?.(); // iPhone: celou obrazovku umí jen samotné video
+      video.webkitEnterFullscreen?.(); // iPhone: only the video itself can go fullscreen
     }
   }
 
@@ -348,7 +348,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
   const SPEED_MAX = 2;
   function setSpeed(v, osd = true) {
     v = clamp(Math.round(v * 20) / 20, SPEED_MIN, SPEED_MAX);
-    if (Math.abs(v - 1) < 0.04) v = 1; // kolem 1× to „drží“
+    if (Math.abs(v - 1) < 0.04) v = 1; // it "sticks" around 1x
     video.playbackRate = video.defaultPlaybackRate = v;
     if (osd) showOsd(tx("cp.speedOsd", { v }));
     render();
@@ -382,8 +382,8 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
   video.addEventListener("seeked", render);
   video.addEventListener("progress", render);
   video.addEventListener("loadeddata", render);
-  // Přeskok do už načteného úseku se nemá tvářit jako načítání; točící kolečko jen když data chybí.
-  // Lokální soubor (blob:) je k dispozici hned, takže žádné „načítání“ ukazovat nemá.
+  // Jumping to an already loaded part shouldn't look like loading; spinner only when data is missing.
+  // A local file (blob:) is available right away, so there's no "loading" to show.
   const isLocalSrc = () => /^blob:/.test(video.currentSrc || video.getAttribute("src") || "");
   let seekSpin = 0;
   video.addEventListener("seeking", () => {
@@ -393,13 +393,13 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
   video.addEventListener("seeked", () => clearTimeout(seekSpin));
   video.addEventListener("volumechange", () => {
     render();
-    try { localStorage.setItem(VOLUME_KEY, JSON.stringify({ v: video.volume, m: video.muted })); } catch { /* nevadí */ }
+    try { localStorage.setItem(VOLUME_KEY, JSON.stringify({ v: video.volume, m: video.muted })); } catch { /* doesn't matter */ }
   });
   video.addEventListener("waiting", () => { if (!isLocalSrc()) wrap.classList.add("is-buffering"); });
   for (const ev of ["playing", "canplay", "seeked", "pause", "emptied"]) video.addEventListener(ev, () => wrap.classList.remove("is-buffering"));
   video.addEventListener("error", () => { if (video.getAttribute("src")) setStatus(tx("cp.playFailed"), true); });
   document.addEventListener("fullscreenchange", render);
-  // Esc ukončí pseudo celou obrazovku dřív, než zavře dialog s klipem
+  // Esc closes the pseudo fullscreen before it closes the clip dialog
   if (pseudoFs) {
     document.addEventListener("keydown", (e) => {
       const t = fsEl();
@@ -411,8 +411,8 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
     }, true);
   }
 
-  // Celá obrazovka: ovládání je průhledné přes video a po 3 s bez pohybu myši / doteku zajede dolů.
-  // Na dotyku první klepnutí na skryté ovládání ho jen ukáže (video nezastaví).
+  // Fullscreen: the controls are transparent over the video and slide down after 3 s without mouse movement / touch.
+  // On touch the first tap on hidden controls only shows them (doesn't pause the video).
   let idleT = 0;
   let revealOnly = false;
   function wake() {
@@ -420,7 +420,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
     wrap.classList.remove("is-idle");
     if (wrap.classList.contains("is-fs") && !video.paused && speedPop.hidden) {
       idleT = setTimeout(() => {
-        if (controls.matches(":hover") || controls.contains(document.activeElement)) wake(); // myš je nad ovládáním
+        if (controls.matches(":hover") || controls.contains(document.activeElement)) wake(); // the mouse is over the controls
         else wrap.classList.add("is-idle");
       }, 3000);
     }
@@ -435,9 +435,9 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
     wake();
   }, true);
 
-  // ---- ovládání ----
-  // Myš: klik = play/pauza, dvojklik = celá obrazovka.
-  // Dotyk: klepnutí = play/pauza, dvojité klepnutí vlevo/vpravo = −10 s / +10 s.
+  // ---- controls ----
+  // Mouse: click = play/pause, double click = fullscreen.
+  // Touch: tap = play/pause, double tap left/right = -10 s / +10 s.
   let pointerType = "mouse";
   let lastTap = 0;
   let tapTimer = 0;
@@ -475,7 +475,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
     } else document.removeEventListener("pointerdown", outsidePop, true);
   }
   function outsidePop(e) { if (!speedBox.contains(e.target)) setSpeedPop(false); }
-  // Po použití myši se fokus vrací na přehrávač (mezerník pak přehrává/pauzuje), po klávesnici na čip.
+  // After using the mouse the focus goes back to the player (space then plays/pauses), after the keyboard to the chip.
   const refocus = (e) => (e.detail > 0 ? timeline : speedBtn).focus({ preventScroll: true });
   speedBtn.addEventListener("click", (e) => {
     const open = speedPop.hidden;
@@ -492,7 +492,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
   });
   modeBtn.addEventListener("click", () => setMode(s.mode === "trim" ? "full" : "trim"));
 
-  // Posun po ose. Tažení za okraj ořezaného úseku → celá osa.
+  // Seeking on the timeline. Dragging past the edge of the trimmed part -> full timeline.
   timeline.addEventListener("pointerdown", (e) => {
     if (!s.ready || e.button > 0 || e.target === hS || e.target === hE) return;
     e.preventDefault();
@@ -525,7 +525,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
     const cur = video.currentTime;
     const step = e.shiftKey ? 1 : 5;
     if (e.key === "ArrowLeft") {
-      // Na začátku ořezu další krok doleva odkryje celou osu.
+      // At the start of the trim another step to the left shows the full timeline.
       if (limited() && cur <= s.start + 0.05) setMode("full");
       seekTo(cur - step);
     } else if (e.key === "ArrowRight") {
@@ -539,7 +539,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
   });
   wrap.addEventListener("keydown", (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    // Posuvníky mezerník nepoužívají, takže jím jde přehrávat/pauzovat i po změně rychlosti či hlasitosti.
+    // Sliders don't use space, so it can play/pause even after changing the speed or volume.
     if (e.target === vol || e.target === speedSlider) {
       if (e.key === " " || e.key.toLowerCase() === "k") { e.preventDefault(); e.stopPropagation(); toggle(); }
       return;
@@ -556,7 +556,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
     else if (k === "l") { e.preventDefault(); seekBy(10); }
   });
 
-  // ---- táhla ořezu (editable) ----
+  // ---- trim handles (editable) ----
   function setTrimValue(which, v, seek) {
     const d = dur();
     if (!d) return;
@@ -569,7 +569,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
     onTrimChange?.();
   }
 
-  // Po puštění táhla se výběr sám přehraje: od začátku, u konce poslední 3 s.
+  // After releasing a handle the selection plays by itself: from the start, for the end the last 3 s.
   let previewTimer = 0;
   function autoPreview(which) {
     clearTimeout(previewTimer);
@@ -627,7 +627,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
     }
   }
 
-  // GIF jako plakát by se přehrával pořád → použije se jen jeho první snímek.
+  // A GIF as the poster would keep playing -> only its first frame is used.
   let posterSeq = 0;
   function setPoster(url) {
     const seq = ++posterSeq;
@@ -644,7 +644,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
     load({ src, start = 0, end = 0, duration = 0, autoplay = false, poster = null }) {
       s.start = Number(start) || 0;
       s.end = Number(end) > s.start ? Number(end) : 0;
-      s.duration = Math.max(Number(duration) || 0, s.end); // nikdy kratší než konec ořezu
+      s.duration = Math.max(Number(duration) || 0, s.end); // never shorter than the end of the trim
       s.mode = "trim";
       viewAnim = null;
       s.ready = true;
@@ -659,7 +659,7 @@ function createClipPlayer(root, { editable = false, onTrimChange = null, fullscr
       video.src = src;
       render();
     },
-    // Pauza, která platí i pro video, které se teprve načítá: zruší autoplay.
+    // Pause that also works for a video that is still loading: cancels autoplay.
     hold() {
       s.autoplay = false;
       video.pause();

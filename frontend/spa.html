@@ -16,11 +16,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/app.css?v=202612291233">
+  <link rel="stylesheet" href="css/app.css?v=202612301104">
 </head>
 <body>
 
-  <!-- Ikony (Lucide, stroke 2) -->
+  <!-- Icons (Lucide, stroke 2) -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
       <symbol id="i-discord-login" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></symbol>
@@ -69,7 +69,7 @@
     </defs>
   </svg>
 
-  <!-- ===================== Boot (ověřuji přihlášení) ===================== -->
+  <!-- ===================== Boot (checking login) ===================== -->
   <div id="view-boot" class="boot" role="status">
     <div class="boot-inner" data-i18n="boot.loading"><span class="spinner" aria-hidden="true"></span> Načítám Clipshare…</div>
   </div>
@@ -216,7 +216,7 @@
         </section>
         </section>
 
-        <!-- Moje klipy -->
+        <!-- My clips -->
         <section id="page-mine" aria-labelledby="mine-title" hidden>
           <div class="page-head">
             <div>
@@ -249,7 +249,7 @@
           <div id="mine-clips" aria-live="polite"></div>
         </section>
 
-        <!-- Hledání -->
+        <!-- Search -->
         <section id="page-search" aria-labelledby="search-title" hidden>
           <h2 id="search-title" class="sr-only" data-i18n="title.search">Hledání</h2>
           <div class="ms-head" role="search">
@@ -279,7 +279,7 @@
           </div>
         </section>
 
-        <!-- Tagy -->
+        <!-- Tags -->
         <section id="page-tags" aria-labelledby="tags-title" hidden>
           <div class="page-head">
             <div>
@@ -304,7 +304,7 @@
           <div id="tags-content"></div>
         </section>
 
-        <!-- Lidé -->
+        <!-- People -->
         <section id="page-people" aria-labelledby="people-title" hidden>
           <div class="page-head">
             <div>
@@ -331,7 +331,7 @@
           <div id="people-content" aria-live="polite"></div>
         </section>
 
-        <!-- Profil člena -->
+        <!-- Member profile -->
         <section id="page-person" hidden>
           <a class="back-link" href="#people" data-i18n="person.allPeople">
             <svg class="icon-sm" aria-hidden="true"><use href="#i-arrow-left"/></svg>
@@ -349,7 +349,7 @@
           <div id="person-clips-list" aria-live="polite"></div>
         </section>
 
-        <!-- Detail tagu -->
+        <!-- Tag detail -->
         <section id="page-tag" hidden>
           <a class="back-link" href="#tags" data-i18n="tag.allTags">
             <svg class="icon-sm" aria-hidden="true"><use href="#i-arrow-left"/></svg>
@@ -370,7 +370,7 @@
     </div>
   </div>
 
-  <!-- ===================== Sdílený klip ===================== -->
+  <!-- ===================== Shared clip ===================== -->
   <div id="view-share" class="share-page" hidden>
     <header class="share-top">
       <a class="share-brand" href="index.html" aria-label="Clipshare – úvodní stránka" data-i18n-attr="aria-label:a11y.home">
@@ -407,7 +407,7 @@
         </header>
 
         <div class="modal-body">
-          <!-- Výběr souborů -->
+          <!-- Picking files -->
           <div id="up-step-pick" class="field">
             <label class="dropzone" id="up-drop">
               <input type="file" id="up-file" class="sr-only" accept=".mp4,.webm,video/mp4,video/webm" multiple>
@@ -420,9 +420,9 @@
             <p class="field-error" id="up-pick-error" role="alert" hidden></p>
           </div>
 
-          <!-- Údaje klipu (video se mezitím nahrává) -->
+          <!-- Clip details (the video uploads in the meantime) -->
           <div id="up-step-form" class="up-form" hidden>
-            <!-- Přehrávač s ořezem: video jde přehrát a oříznout hned, i když se ještě nahrává -->
+            <!-- Player with trim: the video can be played and trimmed right away, even while it's uploading -->
             <div class="up-player">
               <div class="trim" id="up-trim"></div>
               <p class="hint up-trim-hint" id="up-trim-hint" data-i18n="up.trim.hint">Chceš klip zkrátit? Táhni úchyty na časové ose. Video se nestříhá, ořez se jen uloží.</p>
@@ -482,8 +482,8 @@
 
             <div class="field">
               <label for="up-tags-search" data-i18n="field.tags">Tagy <span class="optional" data-i18n="field.optional">(nepovinné)</span></label>
-              <!-- Auto-tagging: podle Discord bota přidá hru a lidi z voicu (js/autotag.js).
-                   Tlačítko i hlášku přesune tag picker do lišty s hledáním. -->
+              <!-- Auto-tagging: adds the game and people from voice based on the Discord bot (js/autotag.js).
+                   The tag picker moves both the button and the message into the bar with the search. -->
               <button type="button" class="btn btn-secondary btn-sm btn-autotag" id="up-autotag"></button>
               <p class="autotag-status" id="up-autotag-status" role="alert" hidden></p>
               <div class="tag-picker" id="up-tags"></div>
@@ -539,7 +539,7 @@
     </div>
   </dialog>
 
-  <!-- ===================== Úprava klipu ===================== -->
+  <!-- ===================== Clip editing ===================== -->
   <dialog id="edit" class="modal clip-dialog clip-dialog-edit" aria-labelledby="edit-heading">
     <form id="edit-form" class="clip-layout" novalidate>
       <div class="clip-media">
@@ -569,8 +569,8 @@
           </p>
           <label class="sr-only" for="edit-tags-search" data-i18n="tags.searchLabel">Hledat tagy</label>
           <div class="tag-picker" id="edit-tags"></div>
-          <!-- Auto-tagging: podle Discord bota přidá hru a lidi z voicu (js/autotag.js).
-               Tag picker ho přesune do lišty s hledáním, takže je vidět jen při úpravě tagů. -->
+          <!-- Auto-tagging: adds the game and people from voice based on the Discord bot (js/autotag.js).
+               The tag picker moves it into the bar with the search, so it's only visible while editing tags. -->
           <button type="button" class="btn btn-secondary btn-sm btn-autotag" id="edit-autotag"></button>
           <p class="autotag-status" id="edit-autotag-status" role="alert" hidden></p>
           <div class="clip-meta" id="edit-meta"></div>
@@ -693,7 +693,7 @@
     </form>
   </dialog>
 
-  <!-- ===================== Tag (nový / úprava) ===================== -->
+  <!-- ===================== Tag (new / edit) ===================== -->
   <dialog id="tag-dialog" class="modal modal-sm" aria-labelledby="tag-dialog-title">
     <form id="tag-form" novalidate>
       <header class="modal-head">
@@ -719,7 +719,7 @@
     </form>
   </dialog>
 
-  <!-- ===================== Přesun klipů do jiného tagu (js/tag-migrate.js) ===================== -->
+  <!-- ===================== Moving clips to another tag (js/tag-migrate.js) ===================== -->
   <dialog id="migrate-dialog" class="modal modal-sm" aria-labelledby="migrate-dialog-title">
     <form id="migrate-form" novalidate>
       <header class="modal-head">
@@ -736,7 +736,7 @@
     </form>
   </dialog>
 
-  <!-- ===================== Přidat člena (admin) ===================== -->
+  <!-- ===================== Add a member (admin) ===================== -->
   <dialog id="member-dialog" class="modal modal-sm" aria-labelledby="member-dialog-title">
     <form id="member-form" novalidate>
       <header class="modal-head">
@@ -763,7 +763,7 @@
     </form>
   </dialog>
 
-  <!-- ===================== Potvrzení ===================== -->
+  <!-- ===================== Confirm ===================== -->
   <dialog id="confirm" class="modal modal-sm" role="alertdialog" aria-labelledby="confirm-title" aria-describedby="confirm-body">
     <div class="modal-head"><h2 id="confirm-title"></h2></div>
     <div class="modal-body">
@@ -780,7 +780,7 @@
     </div>
   </dialog>
 
-  <!-- ===================== Přehrávač ===================== -->
+  <!-- ===================== Player ===================== -->
   <dialog id="player" class="player clip-dialog" aria-labelledby="player-title">
     <div class="clip-layout">
       <div class="clip-media">
@@ -850,35 +850,35 @@
   <div class="toasts" id="toasts" role="status" aria-live="polite" popover="manual"></div>
   <div class="sr-only" id="sr-status" role="status" aria-live="polite"></div>
 
-  <!-- Aplikace: pořadí souborů je důležité (sdílený obor, žádný build) -->
-  <script src="js/config.js?v=202612291233"></script>
-  <script src="js/lang/cs.js?v=202612291233"></script>
-  <script src="js/lang/en.js?v=202612291233"></script>
-  <script src="js/i18n.js?v=202612291233"></script>
-  <script src="js/activity-env.js?v=202612291233"></script>
-  <script src="js/core.js?v=202612291233"></script>
-  <script src="js/celebrate.js?v=202612291233"></script>
-  <script src="js/gif-thumb.js?v=202612291233"></script>
-  <script src="js/clip-player.js?v=202612291233"></script>
-  <script src="js/views.js?v=202612291233"></script>
-  <script src="js/player.js?v=202612291233"></script>
-  <script src="js/share-page.js?v=202612291233"></script>
-  <script src="js/tags.js?v=202612291233"></script>
-  <script src="js/gif.js?v=202612291233"></script>
-  <script src="js/autotag.js?v=202612291233"></script>
-  <script src="js/upload.js?v=202612291233"></script>
-  <script src="js/clip-index.js?v=202612291233"></script>
-  <script src="js/tag-links.js?v=202612291233"></script>
-  <script src="js/dialogs.js?v=202612291233"></script>
-  <script src="js/tag-migrate.js?v=202612291233"></script>
-  <script src="js/tags-page.js?v=202612291233"></script>
-  <script src="js/router.js?v=202612291233"></script>
-  <script src="js/edit-clip.js?v=202612291233"></script>
-  <script src="js/search.js?v=202612291233"></script>
-  <script src="js/people.js?v=202612291233"></script>
-  <script src="js/multipov.js?v=202612291233"></script>
-  <script src="js/sidebar.js?v=202612291233"></script>
-  <script src="js/install.js?v=202612291233"></script>
-  <script src="js/app.js?v=202612291233"></script>
+  <!-- App: the order of the files matters (shared scope, no build) -->
+  <script src="js/config.js?v=202612301104"></script>
+  <script src="js/lang/cs.js?v=202612301104"></script>
+  <script src="js/lang/en.js?v=202612301104"></script>
+  <script src="js/i18n.js?v=202612301104"></script>
+  <script src="js/activity-env.js?v=202612301104"></script>
+  <script src="js/core.js?v=202612301104"></script>
+  <script src="js/celebrate.js?v=202612301104"></script>
+  <script src="js/gif-thumb.js?v=202612301104"></script>
+  <script src="js/clip-player.js?v=202612301104"></script>
+  <script src="js/views.js?v=202612301104"></script>
+  <script src="js/player.js?v=202612301104"></script>
+  <script src="js/share-page.js?v=202612301104"></script>
+  <script src="js/tags.js?v=202612301104"></script>
+  <script src="js/gif.js?v=202612301104"></script>
+  <script src="js/autotag.js?v=202612301104"></script>
+  <script src="js/upload.js?v=202612301104"></script>
+  <script src="js/clip-index.js?v=202612301104"></script>
+  <script src="js/tag-links.js?v=202612301104"></script>
+  <script src="js/dialogs.js?v=202612301104"></script>
+  <script src="js/tag-migrate.js?v=202612301104"></script>
+  <script src="js/tags-page.js?v=202612301104"></script>
+  <script src="js/router.js?v=202612301104"></script>
+  <script src="js/edit-clip.js?v=202612301104"></script>
+  <script src="js/search.js?v=202612301104"></script>
+  <script src="js/people.js?v=202612301104"></script>
+  <script src="js/multipov.js?v=202612301104"></script>
+  <script src="js/sidebar.js?v=202612301104"></script>
+  <script src="js/install.js?v=202612301104"></script>
+  <script src="js/app.js?v=202612301104"></script>
 </body>
 </html>

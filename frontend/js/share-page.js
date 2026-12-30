@@ -1,20 +1,20 @@
-// Clipshare SPA – share-page.js
-// Veřejná stránka sdíleného klipu (?s=<token>) pro nepřihlášené.
-// Soubory se načítají v pevném pořadí (viz spa.html) a sdílejí jeden globální obor.
+// Clipshare SPA: share-page.js
+// Public page of a shared clip (?s=<token>) for people who aren't logged in.
+// Files load in a fixed order (see spa.html) and share one global scope.
 "use strict";
 
 // ========================================================================
-// Sdílený klip (?s=<token>)
+// Shared clip (?s=<token>)
 // ========================================================================
-// Backend: GET /s/<token> → redirect na spa.html?s=<token>.
-// Veřejný klip se přehraje bez loginu přes /s/<token>/stream.
-// Soukromý klip po loginu přes /api/clip/stream?c=<public_id>.
+// Backend: GET /s/<token> -> redirect to spa.html?s=<token>.
+// A public clip plays without login through /s/<token>/stream.
+// A private clip after login through /api/clip/stream?c=<public_id>.
 const PENDING_SHARE_KEY = "clipshare.pendingShare";
 const PENDING_SHARE_TTL = 15 * 60 * 1000;
 let shareLoadSeq = 0;
 
 function rememberPendingShare(token) {
-  try { sessionStorage.setItem(PENDING_SHARE_KEY, JSON.stringify({ token, ts: Date.now() })); } catch { /* bez sessionStorage se po loginu jen vrátíme do knihovny */ }
+  try { sessionStorage.setItem(PENDING_SHARE_KEY, JSON.stringify({ token, ts: Date.now() })); } catch { /* without sessionStorage we just go back to the library after login */ }
 }
 
 function takePendingShare() {
@@ -36,7 +36,7 @@ function shareLoginButton(cls, label) {
 }
 
 
-// Nepřihlášený návštěvník: jen výzva k přihlášení (žádné odkazy do knihovny ani profil).
+// Visitor who isn't logged in: only the login prompt (no links to the library or profile).
 function renderShareTop() {
   $("share-top-actions").replaceChildren(...langSwitchButtons("btn btn-ghost btn-sm"), shareLoginButton("btn btn-primary", tx("share.signIn")));
 }
@@ -106,7 +106,7 @@ function renderShareClip(info) {
       poster: info.thumbnail_url || null,
     });
   } else {
-    // Soukromý klip: přehrát ho jde až po přihlášení.
+    // Private clip: can only be played after login.
     const locked = el("div", { class: "share-locked" });
     if (info.thumbnail_url) {
       const img = el("img", { src: info.thumbnail_url, alt: "" });
@@ -141,7 +141,7 @@ function renderShareClip(info) {
     onclick: async (e) => {
       const url = info.share_url || location.href;
       const btn = e.currentTarget;
-      flashCopied(btn); // odezva hned, zápis do schránky doběhne
+      flashCopied(btn); // feedback right away, writing to the clipboard finishes later
       try {
         await writeClipboard(url);
       } catch {
@@ -155,7 +155,7 @@ function renderShareClip(info) {
     },
   }, [icon("link", "icon-sm"), tx("clip.copyLink")]);
 
-  // CTA na login u veřejného klipu (u soukromého je přímo v přehrávači).
+  // Login CTA for a public clip (for a private one it's right in the player).
   const cta = isPublic
     ? el("section", { class: "share-cta", "aria-labelledby": "share-cta-title" }, [
         el("div", {}, [
@@ -180,7 +180,7 @@ function renderShareClip(info) {
   );
 }
 
-// Přihlášený uživatel otevřel sdílený odkaz → knihovna + klip v přehrávači.
+// A logged in user opened a share link -> library + the clip in the player.
 async function openSharedClipInApp(token) {
   try {
     const info = await api(`/s/${encodeURIComponent(token)}/info`);
