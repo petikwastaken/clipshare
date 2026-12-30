@@ -1883,7 +1883,24 @@ a.mp-title.is-shown:hover { text-decoration: underline; }
 /* Multi-POV: grid, timeline, speed */
 .mp-body { position: relative; flex: 1; min-height: 300px; height: calc(100vh - 230px); background: #000; display: flex; flex-wrap: wrap; justify-content: center; align-content: center; gap: 4px; padding: 4px; overflow: hidden; }
 .mp-body .mp-tile { width: var(--tile-w, 100%); }
-.mp-body:fullscreen { height: 100vh; }
+.mp-screen { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--color-elevated); }
+/* Fullscreen: controls over the videos like in the normal player, they slide down when idle */
+.mp-screen.is-fs { position: relative; width: 100%; height: 100%; background: #000; }
+.mp-screen.is-pfs { position: fixed; inset: 0; z-index: 10; }
+.mp-screen.is-fs .mp-body { height: 100%; min-height: 0; }
+.mp-screen.is-fs .mp-transport {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; border-top: 0; color: #fff;
+  padding: 36px max(var(--space-4), env(safe-area-inset-right)) calc(var(--space-3) + env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-left));
+  background: linear-gradient(to top, rgba(0, 0, 0, .78), transparent);
+  transition: opacity 250ms var(--ease-out), transform 250ms var(--ease-out);
+}
+.mp-screen.is-fs .mp-axis { opacity: .85; }
+.mp-screen.is-fs .mp-axis:hover, .mp-screen.is-fs .mp-axis:focus-visible { opacity: 1; }
+.mp-screen.is-fs .mp-zoom { bottom: auto; top: 8px; } /* at the bottom it would be under the controls */
+.mp-screen.is-fs.is-idle { cursor: none; }
+.mp-screen.is-fs.is-idle .mp-transport { opacity: 0; transform: translateY(100%); pointer-events: none; }
+.mp-screen.is-fs.is-idle .mp-zoom { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .mp-screen.is-fs .mp-transport { transition: opacity 150ms linear; } .mp-screen.is-fs.is-idle .mp-transport { transform: none; } }
 .mp-body:focus { outline: none; }
 .mp-transport { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--color-border); }
 .mp-axis { position: relative; flex: 1 1 240px; height: 20px; border-radius: 6px; background: rgba(255, 255, 255, .05); cursor: pointer; user-select: none; touch-action: none; overflow: hidden; }

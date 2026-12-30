@@ -10,13 +10,12 @@
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   // ── Real recordings ───────────────────────────────────────────────────────────
-  // Once there are recordings, fill in the path (e.g. "landing/clip.mp4") and the window plays
-  // the video instead of the drawing: short, no sound, looped. Empty or not loaded = drawing.
+  // The window plays these instead of the drawing: short, no sound, looped. Empty or not loaded = drawing.
   // All three videos: same length and starting at the same moment of the game.
   const MEDIA = {
-    clip: "", // the main clip that goes through the whole story (from the game to multi-POV)
-    pov2: "", // two more views of the same moment (step 5)
-    pov3: "",
+    clip: "landing/clip.mp4", // the main clip that goes through the whole story (from the game to multi-POV)
+    pov2: "landing/pov2.mp4", // two more views of the same moment (step 5)
+    pov3: "landing/pov3.mp4",
   };
 
   // Made up names in the demos by language (1 Karel, 2 Míša, 3 Ondra, 4 Tom)
@@ -94,6 +93,12 @@
     v.src = `/${src}`; // from the root, the page runs on /en/ too
     ill.after(v);
   });
+  document.querySelectorAll("[data-thumb]").forEach((el) => {
+    const img = new Image();
+    img.alt = "";
+    img.onload = () => el.replaceChildren(img); // until then (or without the file) the drawing stays
+    img.src = `/landing/${el.dataset.thumb}.webp`;
+  });
 
   // ── Story: step based on the text in the middle of the screen ─────────────────
   const stage = $("stage");
@@ -144,6 +149,23 @@
   if (mainVideo && !reduced) {
     mainVideo.addEventListener("timeupdate", syncPov);
     mainVideo.play().catch(() => {});
+  }
+  // The bars under the video (steps 4 and 5) show its real position
+  if (mainVideo) {
+    const bars = stage.querySelectorAll(".hbar i, .tl i");
+    const clock = (t) => `0:${String(Math.floor(t)).padStart(2, "0")}`;
+    const showTime = () => {
+      if (Number(stage.dataset.step) >= 4 && mainVideo.duration) {
+        for (const b of bars) b.style.width = `${(mainVideo.currentTime / mainVideo.duration) * 100}%`;
+        $("tl-now").textContent = clock(mainVideo.currentTime);
+      }
+      requestAnimationFrame(showTime);
+    };
+    mainVideo.addEventListener("loadeddata", () => {
+      for (const b of bars) b.style.animation = "none";
+      $("tl-len").textContent = clock(mainVideo.duration);
+      showTime();
+    }, { once: true });
   }
 
   if ("IntersectionObserver" in window) {

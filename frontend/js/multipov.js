@@ -782,6 +782,8 @@ function mpEnsureViewDialog() {
       el("button", { class: "btn btn-ghost btn-sm", type: "button", id: "mp-view-edit" }, [mpIcon("clock"), tx("mp.editAlign")]),
       el("button", { class: "icon-btn", type: "button", id: "mp-view-close", "aria-label": tx("common.close") }, mpIcon("x", "icon")),
     ]),
+    // The videos and the controls go fullscreen together.
+    el("div", { class: "mp-screen", id: "mp-view-screen" }, [
     el("div", { class: "mp-body", id: "mp-view-body", tabindex: "-1" }),
     el("div", { class: "mp-transport" }, [
       el("button", { class: "icon-btn", type: "button", id: "mp-view-play" }),
@@ -795,6 +797,7 @@ function mpEnsureViewDialog() {
       el("button", { class: "icon-btn", type: "button", id: "mp-view-mute" }),
       el("input", { class: "mp-volume", id: "mp-view-vol", type: "range", min: "0", max: "1", step: "0.05", "aria-label": tx("cp.volume") }),
       el("button", { class: "icon-btn", type: "button", id: "mp-view-fs", "aria-label": tx("mp.fullscreen"), title: tx("mp.fullscreenKey") }, mpIcon("maximize", "icon")),
+    ]),
     ]),
     el("div", { class: "mp-keys" }, [
       el("span", {}, [kbd(tx("mp.key.space")), tx("mp.key.play")]),
@@ -846,8 +849,19 @@ function mpEnsureViewDialog() {
   document.addEventListener("keydown", (e) => {
     if (dlg.open && document.fullscreenElement && dlg.contains(document.fullscreenElement) && !dlg.contains(e.target)) mpViewKeys(e);
   });
+  const box = $("mp-view-screen");
+  box.addEventListener("pointermove", mpViewWake);
+  box.addEventListener("keydown", mpViewWake, true);
+  // On touch the first tap on hidden controls only shows them (doesn't pin the audio).
+  let revealOnly = false;
+  box.addEventListener("pointerdown", (e) => {
+    revealOnly = e.pointerType === "touch" && box.classList.contains("is-idle");
+    mpViewWake();
+  }, true);
+  box.addEventListener("click", (e) => { if (revealOnly) { revealOnly = false; e.stopPropagation(); e.preventDefault(); } }, true);
   document.addEventListener("fullscreenchange", () => {
     const fs = document.fullscreenElement;
+    mpViewFsChanged();
     if (dlg.open && fs && dlg.contains(fs)) $("mp-view-body").focus({ preventScroll: true });
     else if (dlg.open && dlg.contains(document.activeElement) === false) $("mp-view-play").focus({ preventScroll: true });
   });
@@ -855,13 +869,16 @@ function mpEnsureViewDialog() {
   // Esc: first shrink an enlarged clip, only then close.
   dlg.addEventListener("cancel", (e) => {
     if (!$("mp-view-speed").hidden) { e.preventDefault(); mpSpeedPop(false); $("mp-view-speed-btn").focus(); return; }
-    if (mpv.zoom) { e.preventDefault(); mpViewZoom(null); }
+    if (mpv.zoom) { e.preventDefault(); mpViewZoom(null); return; }
+    if (box.classList.contains("is-pfs")) { e.preventDefault(); mpViewFullscreen(); }
   });
   dlg.addEventListener("close", () => {
     mpv.token++;
     mpv.zoom = null;
     mpv.pb.stop();
     if (document.fullscreenElement && dlg.contains(document.fullscreenElement)) document.exitFullscreen?.();
+    box.classList.remove("is-pfs");
+    mpViewFsChanged();
     for (const v of mpv.views) { v.video?.removeAttribute("src"); v.video?.load(); }
     mpv.views = [];
     $("mp-view-body").replaceChildren();
@@ -955,6 +972,7 @@ function mpViewSetPlaying(on) {
   const b = $("mp-view-play");
   b.replaceChildren(mpIcon(on ? "pause" : "play", "icon"));
   b.setAttribute("aria-label", on ? tx("mp.pause") : tx("mp.play"));
+  mpViewWake();
 }
 
 const mpSpeedText = (s) => `${String(s).replace(".", ",")}×`;
@@ -991,8 +1009,34 @@ function mpRenderVolume() {
 }
 
 function mpViewFullscreen() {
+  const box = $("mp-view-screen");
   if (document.fullscreenElement) { document.exitFullscreen?.(); return; }
-  $("mp-view-body").requestFullscreen?.();
+  if (document.fullscreenEnabled) { box.requestFullscreen().catch(() => {}); return; }
+  // Discord Activity and iPhone can't do fullscreen: at least fill the whole window.
+  box.classList.toggle("is-pfs");
+  mpViewFsChanged();
+}
+function mpViewFsChanged() {
+  const box = $("mp-view-screen"), on = document.fullscreenElement === box || box.classList.contains("is-pfs");
+  box.classList.toggle("is-fs", on);
+  const b = $("mp-view-fs");
+  b.replaceChildren(mpIcon(on ? "minimize" : "maximize", "icon"));
+  b.title = on ? tx("cp.exitFsF") : tx("mp.fullscreenKey");
+  b.setAttribute("aria-label", b.title);
+  mpViewWake();
+}
+// Fullscreen: the controls lie over the video and hide after 3 s without moving the mouse,
+// the same as in the normal player. They stay while paused.
+let mpIdleTimer = 0;
+function mpViewWake() {
+  const box = $("mp-view-screen"), bar = box.querySelector(".mp-transport");
+  clearTimeout(mpIdleTimer);
+  box.classList.remove("is-idle");
+  if (!box.classList.contains("is-fs") || !mpv.pb.playing) return;
+  mpIdleTimer = setTimeout(() => {
+    if (bar.matches(":hover") || bar.querySelector(":focus-visible") || !$("mp-view-speed").hidden) mpViewWake();
+    else box.classList.add("is-idle");
+  }, 3000);
 }
 
 let mpLastAxisKey = "";
@@ -1848,9 +1892,10 @@ function mpFindLag(a, b, current) {
   for (const s of scores) if (Math.abs(s.lag - best.lag) > 50 && s.score > second) second = s.score;
   if (best.score < 0.15 || best.score < second * 1.25) return null;
   // Two unrelated clips always match somewhere a bit by accident. Clip times are usually only a few
-  // seconds off, so a match further away has to be a lot stronger to be believed.
+  // seconds off, so a match further away has to be a lot stronger, or stand on many sounds, to be believed.
   const far = Math.abs(best.lag - center) > MP_SYNC_NEAR * MP_ENV_RATE;
-  if (best.match < (far ? 10.5 : 7) || mpMatchEvents(A, B, best.lag) < 3) return null;
+  const sounds = mpMatchEvents(A, B, best.lag);
+  if (sounds < 3 || best.match < (far && sounds < 15 ? 10.5 : 7)) return null;
   return { lag: best.lag / MP_ENV_RATE, score: best.score };
 }
 

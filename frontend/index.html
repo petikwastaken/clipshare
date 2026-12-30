@@ -212,6 +212,7 @@
     .job { display: grid; grid-template-columns: 13cqw minmax(0, 1fr) auto; gap: 2cqw; align-items: center; padding: 1.8cqw 2.2cqw; }
     .job + .job { border-top: 1px solid var(--border); }
     .job .th { aspect-ratio: 16 / 9; border-radius: .8cqw; overflow: hidden; }
+    .th img { display: block; width: 100%; height: 100%; object-fit: cover; }
     .job .th svg { width: 100%; height: 100%; }
     .job b { display: block; font-weight: 600; }
     .job small { display: block; font-size: 1.8cqw; color: var(--muted); margin-top: .4cqw; }
@@ -454,8 +455,8 @@
               <div class="win">
                 <div class="win-bar"><img src="/brand/mark.svg" alt="">Clipshare<span data-i18n="land.st.gameOver">Hra skončila · 3 klipy</span></div>
                 <div class="job"><div class="th" data-slot="2"></div><div><b data-i18n="land.demo.clip">Poslední kolo, 3 proti 1</b><small class="ok-t" data-i18n="land.st.done">Nahráno</small></div><span class="size">184 → 110 MB</span></div>
-                <div class="job"><div class="th" data-scene="0" data-nomark></div><div><b data-i18n="land.lib.c2">Ten skok přes střechu</b><small data-i18n="land.st.converting">Převod do AV1</small><div class="prog"><i></i></div></div><span class="size">96 MB</span></div>
-                <div class="job"><div class="th" data-scene="2" data-nomark></div><div><b data-i18n="land.lib.c3">Ondra a granát</b><small data-i18n="land.st.queued">Ve frontě</small></div><span class="size">71 MB</span></div>
+                <div class="job"><div class="th" data-scene="0" data-nomark data-thumb="c2"></div><div><b data-i18n="land.lib.c2">Ten skok přes střechu</b><small data-i18n="land.st.converting">Převod do AV1</small><div class="prog"><i></i></div></div><span class="size">96 MB</span></div>
+                <div class="job"><div class="th" data-scene="2" data-nomark data-thumb="c3"></div><div><b data-i18n="land.lib.c3">Ondra a granát</b><small data-i18n="land.st.queued">Ve frontě</small></div><span class="size">71 MB</span></div>
               </div>
             </div>
 
@@ -466,11 +467,11 @@
               </div>
               <div class="grid">
                 <div class="clip new"><div class="th" data-slot="3"></div><div class="m"><b data-i18n="land.demo.clip">Poslední kolo, 3 proti 1</b><div class="avas"><span class="ava" data-ini="1" style="background:#F2B8A0">K</span><span class="ava" data-ini="3" style="background:#C9B8F0">O</span><span class="ava" data-ini="2" style="background:#A8D8C8">M</span><span data-i18n="land.st.now">právě teď</span></div></div></div>
-                <div class="clip"><div class="th" data-scene="0" data-nomark></div><div class="m"><b data-i18n="land.lib.c2">Ten skok přes střechu</b><span data-i18n="land.lib.c2m">včera</span></div></div>
-                <div class="clip"><div class="th" data-scene="2" data-nomark></div><div class="m"><b data-i18n="land.lib.c3">Ondra a granát</b><span data-i18n="land.lib.c3m">pondělí</span></div></div>
-                <div class="clip"><div class="th" data-scene="2" data-nomark data-flip></div><div class="m"><b data-i18n="land.lib.c4">Ace na posledním bodě</b><span data-i18n="land.lib.c4m">minulý týden</span></div></div>
-                <div class="clip"><div class="th" data-scene="1" data-nomark data-flip></div><div class="m"><b data-i18n="land.lib.c5">Pád z mostu</b><span data-i18n="land.lib.c5m">minulý týden</span></div></div>
-                <div class="clip"><div class="th" data-scene="0" data-nomark data-flip></div><div class="m"><b data-i18n="land.lib.c6">Večerní session</b><span data-i18n="land.lib.c6m">před 2 týdny</span></div></div>
+                <div class="clip"><div class="th" data-scene="0" data-nomark data-thumb="c2"></div><div class="m"><b data-i18n="land.lib.c2">Ten skok přes střechu</b><span data-i18n="land.lib.c2m">včera</span></div></div>
+                <div class="clip"><div class="th" data-scene="2" data-nomark data-thumb="c3"></div><div class="m"><b data-i18n="land.lib.c3">Ondra a granát</b><span data-i18n="land.lib.c3m">pondělí</span></div></div>
+                <div class="clip"><div class="th" data-scene="2" data-nomark data-flip data-thumb="c4"></div><div class="m"><b data-i18n="land.lib.c4">Ace na posledním bodě</b><span data-i18n="land.lib.c4m">minulý týden</span></div></div>
+                <div class="clip"><div class="th" data-scene="1" data-nomark data-flip data-thumb="c5"></div><div class="m"><b data-i18n="land.lib.c5">Pád z mostu</b><span data-i18n="land.lib.c5m">minulý týden</span></div></div>
+                <div class="clip"><div class="th" data-scene="0" data-nomark data-flip data-thumb="c6"></div><div class="m"><b data-i18n="land.lib.c6">Večerní session</b><span data-i18n="land.lib.c6m">před 2 týdny</span></div></div>
               </div>
             </div>
 
@@ -496,7 +497,7 @@
                 <div class="pv" data-media="pov2"><div class="ill" data-scene="0"></div><span class="who" data-n="3">Ondra</span></div>
                 <div class="pv" data-media="pov3"><div class="ill" data-scene="2"></div><span class="who" data-n="2">Míša</span></div>
               </div>
-              <div class="tl"><span>0:07</span><span><i></i></span><span>0:14</span></div>
+              <div class="tl"><span id="tl-now">0:07</span><span><i></i></span><span id="tl-len">0:14</span></div>
             </div>
             <div class="hclip" id="hclip" data-media="clip">
               <div class="ill" data-scene="1"></div>
@@ -674,10 +675,10 @@
     </div>
   </footer>
 
-  <script src="/js/config.js?v=202612301104"></script>
-  <script src="/js/lang/cs.js?v=202612301104"></script>
-  <script src="/js/lang/en.js?v=202612301104"></script>
-  <script src="/js/i18n.js?v=202612301104"></script>
-  <script src="/js/landing.js?v=202612301104"></script>
+  <script src="/js/config.js?v=202612301139"></script>
+  <script src="/js/lang/cs.js?v=202612301139"></script>
+  <script src="/js/lang/en.js?v=202612301139"></script>
+  <script src="/js/i18n.js?v=202612301139"></script>
+  <script src="/js/landing.js?v=202612301139"></script>
 </body>
 </html>
