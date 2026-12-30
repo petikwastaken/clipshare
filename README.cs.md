@@ -95,6 +95,10 @@ Backend potřebuje `.env` s lokálními adresami, databázi PostgreSQL a lokáln
 
 Rozhraní je česky a anglicky. Texty jsou v [`frontend/js/lang/`](frontend/js/lang), pro každý jazyk jeden soubor.
 
+## Poděkování
+
+Speciální poděkování patří **louze.cz** za UX testování.
+
 ## Licence
 
 Clipshare je svobodný software pod licencí [GNU Affero General Public License v3.0](LICENSE). Můžeš ho používat, měnit a sdílet. Když provozuješ upravenou verzi pro další lidi, musíš jim nabídnout její zdrojový kód.

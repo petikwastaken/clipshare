@@ -95,6 +95,10 @@ The backend needs a `.env` with local URLs, a PostgreSQL database and local cert
 
 The interface is in Czech and English. Texts live in [`frontend/js/lang/`](frontend/js/lang), one file per language.
 
+## Special thanks
+
+Special thanks to **louze.cz** for UX testing.
+
 ## License
 
 Clipshare is free software under the [GNU Affero General Public License v3.0](LICENSE). You can use, change and share it. If you run a modified version for other people, you must offer them its source code.
