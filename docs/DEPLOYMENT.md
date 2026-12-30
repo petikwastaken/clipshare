@@ -255,9 +255,20 @@ You do this once. Later updates deploy by themselves.
 
 <img src="images/cf-workers-setup.png" alt="Set up your application: project name, build and deploy commands" width="450">
 
-5. Scroll down in *Advanced settings*. Leave **API token** as it is and add the variables that `setup.sh` printed at the end, one by one, as **build variables** (name and value, for example `DOMAIN` and `example.com`). Then press **Deploy**. You can also add them later: **Workers & Pages** → your `clipshare` project → **Settings → Build** (then start a new build).
+5. Scroll down in *Advanced settings*. Leave **API token** as it is and add the variables from the table below, one by one, as **build variables**. `setup.sh` printed them with your values at the end. Then press **Deploy**. You can also add them later: **Workers & Pages** → your `clipshare` project → **Settings → Build** (then start a new build).
 
 <img src="images/cf-workers-variables.png" alt="Build variables DOMAIN and API_DOMAIN" width="450">
+
+| Variable | Example | What it is |
+|---|---|---|
+| `INSTANCE_NAME` | `My group` | Name of your group, shown on the sign-in button |
+| `DOMAIN` | `example.com` | Domain of the website |
+| `API_DOMAIN` | `api.example.com` | Domain of the API |
+| `S3_ENDPOINT` | `https://s3.eu-central-003.backblazeb2.com` | Your storage, only for the Discord Activity |
+| `DISCORD_CLIENT_ID` | `123456789012345678` | Your Discord application |
+| `DEFAULT_LANGUAGE` | `en` | `en` or `cs` |
+
+Write the values without quotes. None of them is secret.
 
 After the build finishes, the log ends with `Success! Build completed.` The warnings about `workers_dev` and `preview_urls` are harmless.
 
@@ -268,6 +279,8 @@ After the build finishes, the log ends with `Success! Build completed.` The warn
 **Optional:** if you want to keep developing on the same repository, use a separate branch for your live site. In the project open **Settings → Build** and set that branch as the **production branch** (look for *Branch control*). Clone the server from the same branch. Pushes to other branches then do not change your live site.
 
 `INSTANCE_NAME` is the name of your group. The sign-in button on the home page then says *Sign in to …*. The Windows app gets the name from the backend (`INSTANCE_NAME` in `.env`, written by `setup.sh`), so after a change update it in both places.
+
+**Installed Clipshare before `INSTANCE_NAME` existed?** Add the variable in Cloudflare and start a new build, add the line `INSTANCE_NAME='My group'` to `.env` on the server and run `docker compose up -d`.
 
 The home page is built in Czech and English, each with its own address. `DEFAULT_LANGUAGE` (`cs` or `en`) decides which one is at `example.com/`; the other is at `example.com/en/` or `example.com/cs/`. The build also creates `sitemap.xml` for Google Search Console.
 
