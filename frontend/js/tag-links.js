@@ -165,7 +165,7 @@ function createTagLinksEditor(tag, category) {
 
   // Wanted state (what will be saved):
   //   person: Discord ID of a member, or null
-  //   games:  [{ id, name, iconHash }] (id is null for a game added only by name)
+  //   games:  [{ id, name, iconHash, noName }] (id is null for a game added only by name)
   const originalUser = original.find((l) => l.kind === "user") || null;
   const st = {
     category,
@@ -278,7 +278,7 @@ function createTagLinksEditor(tag, category) {
       if (l.kind !== "game") continue;
       const known = st.gamesList?.find((g) => g.id === l.external_id);
       if (known) names.delete(known.name.toLowerCase());
-      games.push({ id: l.external_id, name: known?.name || tx("taglink.gameId", { id: l.external_id }), iconHash: known?.iconHash || null });
+      games.push({ id: l.external_id, name: known?.name || tx("taglink.gameId", { id: l.external_id }), noName: !known, iconHash: known?.iconHash || null });
     }
     for (const n of names) games.push({ id: null, name: n, iconHash: null });
     return games;
@@ -445,7 +445,8 @@ async function applyTagLinks(tagId, original, st) {
 
   if (st.category === "games" && st.games) {
     const wantIds = new Set(st.games.filter((g) => g.id).map((g) => g.id));
-    const wantNames = new Set(st.games.map((g) => g.name.toLowerCase()));
+    // "Game 123" is only a label for a game that isn't in the list, it never gets saved as a name.
+    const wantNames = new Set(st.games.filter((g) => !g.noName).map((g) => g.name.toLowerCase()));
     const haveIds = new Set();
     const haveNames = new Set();
     for (const l of original) {

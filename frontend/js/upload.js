@@ -455,7 +455,7 @@ async function saveItem(item) {
         item.savedTags = key;
       } catch (err) {
         if (err.status === 401) throw err;
-        warnings.push(`tagy (${err.message})`);
+        warnings.push(tx("up.warn.tags", { msg: err.message }));
       }
     }
     // The animated thumbnail is still being made -> wait (otherwise only the still frame would be uploaded).

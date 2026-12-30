@@ -149,6 +149,7 @@ function createClipFeed({ box, params, scope = () => "", renderEmpty, onUpdate }
   f.schedule = () => { clearTimeout(f.timer); f.timer = setTimeout(f.ensure, 250); };
   f.render = () => render();
   f.reload = () => load(true);
+  f.isVisible = () => !box.closest("[hidden]");
   clipFeeds.push(f);
   return f;
 }
@@ -206,6 +207,14 @@ function removeClipEverywhere(id) {
   }
   if (playerClip?.public_id === id) closePlayer();
   renderIndexPages();
+}
+
+// After clips got different tags: new counts, and lists filtered by tag load again. The list
+// the user is looking at stays (it would jump back to the first page), unless all = true.
+function clipTagsChanged({ all = false } = {}) {
+  for (const f of clipFeeds) if (all || !f.isVisible()) f.stale = true;
+  searchPage.lastKey = null;
+  if (clipCounts.tags) loadClipCounts(true);
 }
 
 // After an upload: the lists and the counts for tags and people are outdated.

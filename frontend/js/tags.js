@@ -151,7 +151,6 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
   const selected = new Set();
   const known = new Map();  // tags passed through setSelected (before the tag list loads)
   let query = "";
-  let category = "all";
   let manage = false;
 
   const selectedBox = el("div", { class: "tag-selected", "aria-live": "polite" });
@@ -525,7 +524,6 @@ function createTagPicker(root, idPrefix, { onChange, collapsible = false, flat =
       selected.clear();
       known.clear();
       query = "";
-      category = "all";
       manage = false;
       activeIdx = -1;
       search.value = "";

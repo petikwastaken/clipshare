@@ -48,7 +48,7 @@ document.documentElement.lang = LANG;
 function tx(key, vars) {
   let s = I18N.strings[key] ?? I18N.fbStrings[key];
   if (s == null) {
-    console.warn(`[i18n] chybí překlad: ${key}`);
+    console.warn(`[i18n] missing translation: ${key}`);
     return key;
   }
   if (typeof s === "object") {

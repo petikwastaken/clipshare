@@ -246,6 +246,7 @@ $("migrate-form").addEventListener("submit", async (e) => {
 
   if (deleted) tagStore.all = (tagStore.all || []).filter((t) => t.id !== source.id);
   notifyTags();
+  clipTagsChanged({ all: true });
   loadTags(true); // links with Discord moved to the target tag
 
   toast(deleted

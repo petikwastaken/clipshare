@@ -195,6 +195,8 @@
     "edit.copyNew": "Zkopírovat nový odkaz",
     "edit.date": "Datum klipu",
     "edit.dateHint": "Zobrazuje se na sdílené stránce a v náhledu na Discordu.",
+    "edit.file.anim": "animace",
+    "edit.file.frame": "snimek",
     "edit.frameTime": "Čas snímku",
     "edit.gifBtn": "GIF 5 s odsud",
     "edit.gifBtnTitle": "Udělá z videa animovaný náhled: 5 s od zvoleného místa",
@@ -1009,6 +1011,7 @@
     "up.trim.hintShort": "Chceš klip zkrátit? Táhni úchyty na časové ose.",
     "up.trim.set": "Ořez {a} – {b} ({len}). Celé video zůstane k dispozici.",
     "up.warn.partial": "Klip je uložený, ale nepovedlo se: {list}.",
+    "up.warn.tags": "tagy ({msg})",
     "up.warn.thumb": "náhled ({msg})",
 
     "upload.title": "Nahrát klip",

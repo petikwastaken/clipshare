@@ -2433,7 +2433,7 @@ async function mpSave() {
       await api("/api/clip/edit", { method: "POST", body: JSON.stringify({ public_id: f.v.id, clipped_at: iso }) });
       applyClipUpdate(f.v.id, { clipped_at: iso });
     } catch (err) {
-      if (err.status === 401) return;
+      if (err.status === 401) { mpe.busy = false; mpRenderSaveBtn(); return; }
       fixFailed++;
     }
   }

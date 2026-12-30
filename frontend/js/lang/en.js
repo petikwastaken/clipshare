@@ -193,6 +193,8 @@
     "edit.copyNew": "Copy new link",
     "edit.date": "Clip date",
     "edit.dateHint": "Shown on the shared page and in the Discord preview.",
+    "edit.file.anim": "animation",
+    "edit.file.frame": "frame",
     "edit.frameTime": "Frame time",
     "edit.gifBtn": "5 s GIF from here",
     "edit.gifBtnTitle": "Makes an animated thumbnail from the video: 5 s from the chosen point",
@@ -1007,6 +1009,7 @@
     "up.trim.hintShort": "Want to shorten the clip? Drag the handles on the timeline.",
     "up.trim.set": "Trim {a} – {b} ({len}). The full video stays available.",
     "up.warn.partial": "The clip is saved, but this failed: {list}.",
+    "up.warn.tags": "tags ({msg})",
     "up.warn.thumb": "thumbnail ({msg})",
 
     "upload.title": "Upload clip",

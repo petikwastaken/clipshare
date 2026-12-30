@@ -29,5 +29,5 @@ In Docker it is the `bot` profile, with variables in the root `.env`. By hand: `
 `530` in the bot log means the tunnel or the backend is not running. Details in `bot/README.md`.
 
 ## Discord Activity
-URL Mappings: `/backend` → `api.clipshare.tech`, `/s3` → storage host (R2/B2), `/` → `clipshare.tech` (root last).
+URL Mappings: `/backend` → `api.clipshare.tech`, `/s3` → storage host (R2/B2), `/games` → game-list proxy (see `DEPLOYMENT.md`), `/` → `clipshare.tech` (root last).
 When the storage changes, also update `storageHost` in `frontend/js/config.js`.

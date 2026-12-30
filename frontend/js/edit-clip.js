@@ -285,7 +285,7 @@ async function useFrame() {
     if (blob && blob.size <= THUMB_MAX_BYTES) break;
   }
   if (!blob || blob.size > THUMB_MAX_BYTES) { setFrameStatus(tx("frame.err.big"), true); return; }
-  ed.thumb = { type: "replace", file: new File([blob], `snimek-${formatTime(Number(frameRange.value)).replace(/[:,]/g, "-")}.jpg`, { type: "image/jpeg" }) };
+  ed.thumb = { type: "replace", file: new File([blob], `${tx("edit.file.frame")}-${formatTime(Number(frameRange.value)).replace(/[:,]/g, "-")}.jpg`, { type: "image/jpeg" }) };
   closeFramePicker();
   renderEditThumb();
   $("edit-thumb-undo").focus();
@@ -307,7 +307,7 @@ async function useGif() {
     });
     if (seq !== frame.seq) return;
     if (!blob) { setFrameStatus(tx("frame.gif.tooBig"), true); return; }
-    const name = `animace-${formatTime(start).replace(/[:,]/g, "-")}.gif`;
+    const name = `${tx("edit.file.anim")}-${formatTime(start).replace(/[:,]/g, "-")}.gif`;
     ed.thumb = { type: "replace", file: new File([blob], name, { type: "image/gif" }) };
     closeFramePicker();
     renderEditThumb();
@@ -400,12 +400,14 @@ $("edit-form").addEventListener("submit", async (e) => {
     const changed = Object.keys(patch).length > 0;
     Object.assign(clip, patch);
     if (changed) applyClipUpdate(id, patch);
+    if (patch.tags) clipTagsChanged();
     setEditBusy(false);
     ed.initial = null;
     editDialog.close();
     toast(changed || didSave ? tx("edit.saved") : tx("edit.noChange"));
   } catch (err) {
     if (Object.keys(patch).length) { Object.assign(clip, patch); applyClipUpdate(id, patch); }
+    if (patch.tags) clipTagsChanged();
     setEditBusy(false);
     if (err.status === 401) return;
     const partial = Object.keys(patch).length ? ` ${tx("edit.partial")}` : "";
