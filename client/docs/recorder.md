@@ -782,6 +782,11 @@ Zpětná vazba testerů a autora 2026-12-23 (0.2.10):
 - **Okno:** `get_state` odpoví jen `same`, když se od `stamp` nic nezměnilo. Příkazy démonovi jdou mimo hlavní vlákno a po jednom. V paměti zůstává nejvýš asi 400 náhledů. Zavření rozdělané úpravy se zeptá.
 - **Videa** se berou ze složky, kterou má Windows nastavenou, i když je na jiném disku.
 
+### 0.3.0: první vydání na GitHubu
+
+- Obsah je stejný jako u poslední 0.2.23, nová je jen verze a knihovna `cookie` 0.18.3 (oprava RUSTSEC-2026-0594). Klienta se ta chyba netýkala: šifrované cookies má vypnuté a `fork` ve Windows není.
+- `glib` 0.18.5 v `Cargo.lock` patří jen k linuxové části Tauri, ve verzi pro Windows není.
+
 ### 0.2.23: celá obrazovka v přehrávači, jednotky rychlosti
 
 - **Filtr v knihovně:** vedle hledání jsou „Nahrané“ a „Nenahrané“ (podle stavu `Done`, stejně jako mráček na kartě). Ukážou se jen s partou a jen když jsou v knihovně oba druhy. Jdou spojit s hledáním i hrou.

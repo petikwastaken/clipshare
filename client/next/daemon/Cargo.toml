@@ -1,6 +1,6 @@
 [package]
 name = "clipshare-next-daemon"
-version = "0.2.23"
+version = "0.3.0"
 edition = "2021"
 description = "Clipshare Next background client: records the screen or watches clip folders and uploads clips after the game ends."
 
