@@ -433,7 +433,7 @@ struct Saved {
 
 /// Saves the clip that ended at `end`. The file appears under its final name only when it is complete.
 fn save(buffer: &Buffer, dir: &Path, name: &str, end: i64, len: i64, after: i64) -> Result<Saved, (&'static str, String)> {
-    let mut clip = buffer.clip(end, len, after, Duration::from_secs(3)).ok_or(if after > 0 {
+    let mut clip = buffer.clip(end, len, after, Duration::from_secs(3)).ok_or_else(|| if after > 0 && !buffer.stalled(end) {
         ("nothing_new", "od minulého klipu nepřibylo nic nového".to_string())
     } else {
         ("empty", "v bufferu zatím nic není".to_string())
@@ -760,7 +760,7 @@ fn run(options: Options) -> Result<(), Fail> {
                 "Clipshare {:04}.{:02}.{:02} - {:02}.{:02}.{:02}.{:03}",
                 t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, t.wMilliseconds
             );
-            let (buffer, dir, last_end) = (&buffer, &options.out, &last_end);
+            let (buffer, dir, last_end, ipc) = (&buffer, &options.out, &last_end, options.ipc);
             scope.spawn(move || {
                 let started = Instant::now();
                 match save(buffer, dir, &name, end, len, after) {
@@ -792,7 +792,13 @@ fn run(options: Options) -> Result<(), Fail> {
                     Err((reason, text)) => {
                         // Nothing was saved, so the next clip has this moment too.
                         let _ = last_end.compare_exchange(end, before, Relaxed, Relaxed);
-                        say("skipped", &[("reason", q(reason)), ("detail", q(&text))], || format!("Klip se neuložil: {text}"))
+                        say("skipped", &[("reason", q(reason)), ("detail", q(&text))], || format!("Klip se neuložil: {text}"));
+                        if ipc && buffer.stalled(end) {
+                            // A thread is stuck in a driver, so it cannot be ended from here. The daemon starts the
+                            // recorder again.
+                            say("stuck", &[], String::new);
+                            std::process::exit(1);
+                        }
                     }
                 }
             });

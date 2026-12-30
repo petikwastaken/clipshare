@@ -784,7 +784,10 @@ Zpětná vazba testerů a autora 2026-12-23 (0.2.10):
 
 ### 0.3.0: první vydání na GitHubu
 
-- Obsah je stejný jako u poslední 0.2.23, nová je jen verze a knihovna `cookie` 0.18.3 (oprava RUSTSEC-2026-0594). Klienta se ta chyba netýkala: šifrované cookies má vypnuté a `fork` ve Windows není.
+- **Klip dlouhý 55 hodin (tester, 0.2.9):** obraz se zasekl a zvuk běžel dál. Klip začal posledním snímkem, který v bufferu byl, takže trval celou tu dobu, a další stisky už neuložily nic. Vyvoláno zmrazením vlákna s obrazem: z klipu na 5 s bylo 14,7 s. Proč se obraz zasekl u testera, se neví.
+- **Oprava:** klip nezačne o víc než 5 s dřív, než má (`EARLIER` v `buffer.rs`). Když enkodér 5 s nevezme snímek nebo počítač spal, obraz se spustí znovu (`feed` ve `video.rs`). Když klip nejde uložit a obraz nebo zvuk 10 s stojí (`Buffer::stalled`), recorder skončí s událostí `stuck`, daemon ho pustí znovu a uživatel dostane oznámení, že se klip neuložil.
+- Vyzkoušeno: zmrazený obraz, zmrazený zvuk a 40 s uspaný recorder. Zaseknutý enkodér se vyvolat nepodařilo.
+- Jinak je nová jen verze a knihovna `cookie` 0.18.3 (oprava RUSTSEC-2026-0594). Klienta se ta chyba netýkala: šifrované cookies má vypnuté a `fork` ve Windows není.
 - `glib` 0.18.5 v `Cargo.lock` patří jen k linuxové části Tauri, ve verzi pro Windows není.
 
 ### 0.2.23: celá obrazovka v přehrávači, jednotky rychlosti

@@ -14,6 +14,9 @@ const SEGMENT: i64 = 2 * SEC;
 /// Audio reaches the buffer later than video and a clip starts on the key frame before its range.
 const MARGIN: i64 = 2 * SEC;
 pub const OVERLAP: i64 = SEC / 20;
+/// Key frames are a second apart, or a bit more when the graphics card is busy. An older one is from before the
+/// computer slept or before pictures stopped coming, and a clip from it would last the whole gap.
+const EARLIER: i64 = 5 * SEC;
 pub const AUDIO_RATE: i64 = 48_000;
 pub const AUDIO_FRAME: i64 = 1024;
 
@@ -170,9 +173,18 @@ impl Buffer {
         Ok(())
     }
 
+    /// Pictures or sound stopped coming long ago. A still screen has a picture every second and silence is written too.
+    pub fn stalled(&self, at: i64) -> bool {
+        let b = self.inner.lock().unwrap();
+        let picture = b.segments.back().and_then(|s| s.video.last()).map(|v| v.pts);
+        let sound = b.audio_ends.iter().min().copied().filter(|end| *end > 0);
+        [picture, sound].into_iter().flatten().any(|last| last + 10 * SEC < at)
+    }
+
     /// Last `len` ending at `end`. Starts on a key frame, so it is up to one key frame interval longer.
     /// Never before `after` (the end of the previous clip, which asked for a key frame there): the same moment is not
     /// saved twice. A key frame up to `OVERLAP` before it still counts, it may come from a picture taken just before.
+    /// And never more than `EARLIER` before the asked start.
     pub fn clip(&self, end: i64, len: i64, after: i64, timeout: Duration) -> Option<Clip> {
         let mut b = self.inner.lock().unwrap();
         // Audio never stops (silence is written too) and it is the slower track: once it passes `end`, video is there.
@@ -182,7 +194,7 @@ impl Buffer {
             b = self.audio_moved.wait_timeout(b, left).unwrap().0;
         }
         let keys = || b.segments.iter().flat_map(|s| &s.video).filter(|v| v.key && v.pts < end);
-        let floor = after - OVERLAP;
+        let floor = (after - OVERLAP).max(end - len - EARLIER);
         let start = keys().rfind(|v| v.pts <= end - len && v.pts >= floor).or_else(|| keys().find(|v| v.pts >= floor))?.pts;
         // One extra packet before the start: AAC needs the previous one to decode cleanly.
         let lead = 2 * AUDIO_FRAME * SEC / AUDIO_RATE;
@@ -317,5 +329,24 @@ pub mod tests {
         assert_eq!(second.start, 30 * SEC);
         let third = b.clip(39 * SEC + SEC / 2, 30 * SEC, 39 * SEC + SEC / 3, Duration::ZERO);
         assert!(third.is_none(), "nothing new with a key frame since the last clip");
+    }
+
+    /// A clip once had 55 hours: pictures had stopped coming and its first one was the last that came.
+    #[test]
+    fn clip_is_never_longer_than_asked() {
+        let hours = 55 * 3600 * SEC;
+        let sound = |b: &Buffer, at: i64| Track::ALL.iter().for_each(|t| b.push_audio(*t, at, Some(&[1]), true).unwrap());
+        // Pictures stopped coming, sound did not.
+        let b = filled("stalled", 30, 40);
+        sound(&b, hours);
+        assert!(b.clip(hours, 30 * SEC, 0, Duration::ZERO).is_none());
+        assert!(b.stalled(hours) && !filled("works", 5, 40).stalled(41 * SEC));
+        // The computer slept and works again for 10 s.
+        for i in 0..10 {
+            b.push_video(hours + i * SEC, true, &[1], Some(format())).unwrap();
+        }
+        sound(&b, hours + 10 * SEC);
+        let c = b.clip(hours + 10 * SEC, 30 * SEC, 0, Duration::ZERO).unwrap();
+        assert_eq!((c.start, c.video.len()), (hours, 10));
     }
 }

@@ -383,6 +383,11 @@ pub fn record(choice: &Choice, monitor: HMONITOR, dda: bool, buffer: &Buffer, ke
     })
 }
 
+/// The loop below wakes up at least every 5 s. A longer pause means that the computer slept.
+const SLEPT: i64 = 10 * SEC;
+/// An encoder that takes no picture for so long will not take any more.
+const STUCK: i64 = 5 * SEC;
+
 /// Returns true after `stop`, false when the output side or the screen source broke.
 #[allow(clippy::too_many_arguments)]
 fn feed(
@@ -404,14 +409,21 @@ fn feed(
     let mut replaced = 0;
     let mut fresh = false;
     let (mut slot, mut key_slot) = (0, 0);
+    let (mut awake, mut taken) = (now(), now());
+    let stuck = |taken: i64| if now() - taken > STUCK { Err("enkodér přestal brát snímky") } else { Ok(()) };
     timer.set(5 * SEC);
     loop {
         let [arrived, closed, tick] = screen.events();
         let handles = [stop.0, broken.0, closed, arrived, timer.0, tick];
         // SAFETY: all handles are open: their owners live longer than this loop.
         let woke = unsafe { WaitForMultipleObjects(&handles, false, INFINITE) }.0 - WAIT_OBJECT_0.0;
+        if woke == 0 {
+            return Ok(true);
+        }
+        if now() - std::mem::replace(&mut awake, now()) > SLEPT {
+            return Err("počítač spal".into());
+        }
         match woke {
-            0 => return Ok(true),
             1 | 2 => return Ok(false),
             5 => screen.tick(),
             4 => fresh |= screen.watch()?,
@@ -441,17 +453,20 @@ fn feed(
         let (count, changed) = credits;
         let (mut free, _) = changed.wait_timeout_while(count.lock().unwrap(), Duration::from_micros(frame_time as u64 / 10), |c| *c == 0).unwrap();
         if *free == 0 {
+            stuck(taken)?;
             timer.set(frame_time);
             continue;
         }
         // The encoder may ask for a picture sooner than it gives the last ones back: one frame later then.
         let Some((sample, picture, slice)) = encoder.free_picture()? else {
             drop(free);
+            stuck(taken)?;
             timer.set(frame_time);
             continue;
         };
         *free -= 1;
         drop(free);
+        taken = now();
 
         converter.convert(&shown, &picture, slice)?;
         let key = key_now.swap(false, Relaxed) | (next - key_slot >= key_slots);
