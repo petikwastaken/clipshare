@@ -242,8 +242,10 @@
     login.hidden = false;
     login.parentElement.title = login.textContent; // a long name gets cut off
     $("foot-tag").textContent = tx("land.footer.instance", { name });
-    document.title = `${name} · Clipshare`;
   }
+
+  // The tab says only Clipshare, the longer title in index.html is for search engines and link previews
+  document.title = "Clipshare";
 
   // ── Language ──────────────────────────────────────────────────────────────────
   const langs = availableLangs();
